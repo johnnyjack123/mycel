@@ -1248,6 +1248,18 @@ between two snapshots, never a merge.
   | 0.9 | hardening and a security audit: signatures per author, every note live, durable writes on the server (fsync before the ack, a lock against the admin CLI), a clean slate, replacing every key, a name without "Obsidian" (Mycel); the audit by a separate agent once all of it is built |
   | 1.0.0 | all of the above done and verified on devices |
   | later | syncing plugins and their settings (moved back by the user, 2026-10-14) |
+- **An audit before every new minor or major version** (the user, 2026-11-29). Before the
+  first version of a new minor or major (`0.10.0`, `1.0.0`, `1.1.0`) reaches `main`, a fresh
+  agent audits everything changed since the last audit, for security and for data loss:
+  `git diff $(git describe --tags --abbrev=0 --match 'audit-*') HEAD`. It is briefed from
+  `docs/AUDIT-BRIEF.md`, works in a worktree of its own, and writes `docs/AUDIT<N>.md`
+  and a reproduction per finding under `packages/*/scripts/audit<N>/`. The commit it ran on
+  is tagged `audit-<N>` and pushed - the commit audited, not the one fixed: fixes are new
+  code, and the next audit reads them (the second audit found most of its findings in code
+  added after the first). Its findings are fixed before the version is merged, and what is
+  left is accepted in the report with its reason. The repository is public and every commit
+  is pushed: the report and its reproductions are committed together with their fixes,
+  never before.
 - **Rebuild after anything that swaps the sources.** A bundle built during a
   `git stash` check held the older settings screen and went to the user as
   the new one; `test:load` now fails when a source is newer than `main.js`.

@@ -3,7 +3,7 @@
 _Last updated: 2026-11-29 · **Phase: the device run before 1.0.0.** 0.9 - hardening and the
 security audit - is built. The user started afresh on 2026-11-13 and is trying everything on
 real devices. Each thing they find or ask for becomes the next patch: 0.9.19 to 0.9.34 so far.
-Current version: **0.9.34** (branch `fix/audit2-rest`; 0.9.33 is on `main`).
+Current version: **0.9.34**, on `main`.
 1.0.0 follows once everything is verified on devices, then publishing, if the user wants it._
 
 ## Where we are
@@ -69,10 +69,13 @@ the user runs the new setup and reports back. Each finding or wish was a version
    files - `security_opt`, `cap_drop`, `cap_add` - are worth taking over into their own) and tries
    what 0.9.33 and 0.9.34 bring ("Still to try on devices"). No more features are planned for
    1.0.0 (the user: "von meiner Seite für v1.0 ready").
-2. Recommended to the user (2026-11-29), not started: a third, focused audit of what 0.9.33 and
-   0.9.34 changed - the fixes of the second audit touched keys, epochs, joining and the backup
-   server's retention, and the second audit found most of its findings exactly in paths added after
-   the first. Only on the user's word.
+2. **The third audit is running** (started 2026-11-29 on the user's word, a fresh agent in a worktree of
+   its own, on `main` at 1470050): focused on what 0.9.33 and 0.9.34 changed since the second audit
+   (`audit-2`, 75b73f4) - the fixes touched keys, epochs, joining and the backup server's retention,
+   and the second audit found most of its findings exactly in paths added after the first. Its report
+   becomes `docs/AUDIT3.md`, committed with the fixes; then `audit-3` tags 1470050. From now on every
+   new minor or major version gets such an audit before it reaches `main` (`CLAUDE.md`, Conventions;
+   the brief in `docs/AUDIT-BRIEF.md`).
 3. Then 1.0.0. What it needs besides is the user's call: publishing, item 12 (a release tagged
    `x.y.z`, the README, the Docker images still private).
 
@@ -255,8 +258,8 @@ Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
 
 ## In flight / half-finished
 
-- **`fix/audit2-rest`** (2026-11-29): 0.9.34, to merge once CI is green - what the second audit
-  left (CHANGELOG). `fix/audit2` and `fix/cosmetics` (0.9.33) are merged.
+- **The third audit** (2026-11-29): running in a worktree of its own (Next, 2). `fix/audit2-rest`
+  (0.9.34), `fix/audit2` and `fix/cosmetics` (0.9.33) are merged.
 
 Besides it, every branch on the remote is merged into `main`, except `debug/start-race`. It holds
 only temporary logging from chasing a CI failure of 0.9.6 (CHANGELOG), and it can go. Deleting
@@ -455,7 +458,12 @@ How to run the end-to-end suites without touching the user's server is in CLAUDE
   `fix/audit2-rest`: H5, M6, M11, L8, L9 and L10 closed, Docker hardened and the network closing
   written up in `docs/BACKUP.md`; L6, the pairing of L8 and a note's past ties for a device new to
   it accepted with their reasons in `docs/AUDIT2.md`. The case check found a race of its own (two
-  pulls side by side). Recommended a third, focused audit of 0.9.33 and 0.9.34; not started.
+  pulls side by side). Recommended a third, focused audit of 0.9.33 and 0.9.34. Merged; main's CI
+  green, both images published.
+- The user asked for the third audit, on the diff since the second, and for a rule: an audit before
+  every new minor or major version. Started; the rule is in `CLAUDE.md` (Conventions), its brief in
+  `docs/AUDIT-BRIEF.md`, and the commits the audits ran on are tagged (`audit-1` 5f92c33, `audit-2`
+  75b73f4; `audit-3` once its report is in).
 
 ### 2026-11-27
 - The second audit came back: 3 critical, 5 high, 12 medium, 10 low (`docs/AUDIT2.md`). Every
