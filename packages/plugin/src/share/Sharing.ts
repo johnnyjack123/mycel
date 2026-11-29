@@ -551,6 +551,12 @@ export class Sharing {
    */
   async catchUpEpoch(docId: string): Promise<void> {
     if (this.catchingUp.has(docId)) return
+    // Not while a rotation of it waits for the server's answer: started then, a catch-up took the revocation's place,
+    // and the floor never reached it (audit 6, M2). Asked again whenever the server names an epoch below the floor.
+    if (this.keys.rotating(docRoom(docId))) {
+      log.info(`${this.store.entry(docId)?.path ?? docId}: a rotation of it waits for the server's answer; not caught up meanwhile`)
+      return
+    }
     // Once a run: the server starts every catch-up, and each could move a note of a folder on by one (audit 5, L1).
     if (this.caughtUp.has(docId)) {
       log.warn(`${this.store.entry(docId)?.path ?? docId}: the server went back below its epoch again; not moved on again before the next start`)
@@ -560,8 +566,9 @@ export class Sharing {
     try {
       const members = await this.api.members(docId)
       if (members.epoch >= this.keys.epochFloor(docRoom(docId))) return
-      this.caughtUp.add(docId)
       await this.rotate(docId, true)
+      // Once it went through: marked before, one request lost left the note unwritable until a restart (audit 6, L2).
+      this.caughtUp.add(docId)
       log.info(`${this.store.entry(docId)?.path ?? docId}: moved on past the epoch the server went back from`)
     } catch (error) {
       log.error(`${this.store.entry(docId)?.path ?? docId}: moving it past the epoch the server went back from failed`, error)

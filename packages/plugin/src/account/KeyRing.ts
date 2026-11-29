@@ -39,6 +39,10 @@ import { log } from '../log.js'
 const SEALED_PREFIX = 'mycel:sealed:'
 const TIES_PREFIX = 'mycel:ties:'
 const FLOOR_PREFIX = 'mycel:epoch:'
+/** How long a rotation this device chose is kept for the server's answer, and how long it holds back a catch-up. */
+const PROPOSAL_KEPT_MS = 10 * 60_000
+const ROTATION_WAIT_MS = 60_000
+
 /** The highest epoch of a room this device has proof of (`provenEpoch`). */
 const PROVEN_PREFIX = 'mycel:epoch-proven:'
 /** How far a presence update's time may lie from this device's clock. */
@@ -123,10 +127,12 @@ export class KeyRing {
   /** Rooms already reported as moved back, so the log says it once per epoch. */
   private readonly toldBehind = new Map<string, number>()
   /**
-   * room -> the epoch this device last chose to move it to (`nextEpoch`), and whether it counts as proof once the server
-   * names it: only a step from an epoch already proven (audit 5, L1).
+   * room -> epoch -> a rotation this device chose (`nextEpoch`), until the server answers it: whether it counts as proof
+   * - only a step from an epoch already proven (audit 5, L1) - and whether it raises the floor - not a catch-up's. Every
+   * one is kept: with one per room, a catch-up the server started while a revocation waited took the slot, and the floor
+   * never reached the revocation (audit 6, M2).
    */
-  private readonly proposed = new Map<string, { epoch: number; proves: boolean }>()
+  private readonly proposed = new Map<string, Map<number, { proves: boolean; raises: boolean; at: number }>>()
   /** Rooms whose server named an epoch too far past any proven, so the log says it once per epoch. */
   private readonly toldUnproven = new Map<string, number>()
   private othersWroteListener: ((room: string) => void) | null = null
@@ -217,8 +223,24 @@ export class KeyRing {
   nextEpoch(room: string, serverEpoch: number, catchUp = false): number {
     const floor = this.epochFloor(room)
     const next = catchUp && serverEpoch < floor ? floor : Math.max(Math.min(serverEpoch, this.writable(room)), floor) + 1
-    this.proposed.set(room, { epoch: next, proves: next - 1 <= this.provenEpoch(room) })
+    const now = Date.now()
+    const open = this.proposed.get(room) ?? new Map<number, { proves: boolean; raises: boolean; at: number }>()
+    for (const [epoch, proposal] of open) if (now - proposal.at > PROPOSAL_KEPT_MS) open.delete(epoch)
+    // A catch-up raises no floor - nobody is removed by it, and the server starts it: each one a step past the floor let
+    // it creep, a note of a folder one past its own with every catch-up of the folder (audit 6, L1).
+    open.set(next, { proves: next - 1 <= this.provenEpoch(room), raises: !catchUp, at: now })
+    this.proposed.set(room, open)
     return next
+  }
+
+  /** The proposal for exactly this epoch, taken out: the server answered it. */
+  private answered(room: string, epoch: number): { proves: boolean; raises: boolean } | null {
+    const open = this.proposed.get(room)
+    const proposal = open?.get(epoch)
+    if (!open || !proposal) return null
+    open.delete(epoch)
+    if (open.size === 0) this.proposed.delete(room)
+    return proposal
   }
 
   /**
@@ -226,10 +248,25 @@ export class KeyRing {
    * not open here - a revocation is never gone back from, though the server never names the epoch on the socket.
    */
   moved(room: string, epoch: number): void {
-    const proposal = this.proposed.get(room)
-    if (proposal?.epoch !== epoch) return
-    this.proposed.delete(room)
-    this.raiseFloor(room, epoch, proposal.proves)
+    const proposal = this.answered(room, epoch)
+    if (proposal?.raises) this.raiseFloor(room, epoch, proposal.proves)
+    else if (proposal?.proves) this.prove(room, epoch)
+  }
+
+  /**
+   * Whether a rotation of the room this device chose - not a catch-up - waits for the server's answer: no catch-up
+   * meanwhile (audit 6, M2). A catch-up whose request failed holds nothing back: tried again, it takes its place.
+   */
+  rotating(room: string): boolean {
+    const now = Date.now()
+    for (const proposal of this.proposed.get(room)?.values() ?? []) if (proposal.raises && now - proposal.at < ROTATION_WAIT_MS) return true
+    return false
+  }
+
+  /** The epoch this account knows a room in, once the server's word for it was taken as any epoch it names. */
+  knownEpoch(room: string, serverEpoch: number): number {
+    if (Number.isSafeInteger(serverEpoch) && serverEpoch >= 0) this.learnEpoch(room, serverEpoch)
+    return this.epochFloor(room)
   }
 
   /**
@@ -238,7 +275,8 @@ export class KeyRing {
    * rose a jump further, round after round, until no jump the server takes reached past it (audit 4, L2).
    */
   private writable(room: string): number {
-    return Math.max(this.epochFloor(room), this.provenEpoch(room) + MAX_EPOCH_JUMP - 1)
+    // One past the floor too: where a catch-up of a folder moved a note that was not behind, raising no floor.
+    return Math.max(this.epochFloor(room) + 1, this.provenEpoch(room) + MAX_EPOCH_JUMP - 1)
   }
 
   /** Whether the server's epoch for a room is one this device may write under. */
@@ -329,11 +367,9 @@ export class KeyRing {
    */
   private learnEpoch(room: string, epoch: number): void {
     // The epoch this device moved the room to itself, taken - from one proven, its own decision the server cannot have made.
-    const proposal = this.proposed.get(room)
-    if (proposal?.epoch === epoch) {
-      this.proposed.delete(room)
-      this.raiseFloor(room, epoch, proposal.proves)
-    }
+    const proposal = this.answered(room, epoch)
+    if (proposal?.raises) this.raiseFloor(room, epoch, proposal.proves)
+    else if (proposal?.proves) this.prove(room, epoch)
     const floor = this.epochFloor(room)
     if (epoch > floor) {
       const proven = this.provenEpoch(room)
