@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { check, delay, Device, eventually, finish, useServer } from './harness.mjs'
 
 const { docRoom, frameAad } = await import('@mycel/shared')
+type InboxItem = import('@mycel/shared').InboxItem
 const { contentHash, decrypt, fromBase64 } = await import('@mycel/shared/crypto')
 const { KeyRing } = await import('../src/account/KeyRing.js')
 const { NoteHistory } = await import('../src/history/NoteHistory.js')
@@ -88,6 +89,22 @@ try {
   check(await eventually(() => A2.vault.text('Mine.md') === 'mine\nsecond version\n'), 'A2 follows an edit')
   await A1.folders?.share('Projects', C.accountId, 'write', true)
   check(await eventually(() => C.vault.text('Shared/Projects/Plan.md') === 'plan\n', 15_000), 'C has the folder A shared to write')
+
+  // --- the server's word alone ----------------------------------------------------------
+  // A replacement only ever makes a contact trust less - but on the server's word alone, it held every share with
+  // them until a new friend code (audit 2, M11). Only the word signed with the key pinned for them counts.
+  {
+    const contactsC = C.contacts as NonNullable<typeof C.contacts>
+    const inbox = (contactsC as unknown as { api: { contactInbox: () => Promise<{ items: InboxItem[] }> } }).api
+    const forged = (signature?: string): InboxItem => ({ id: `forged-${signature ?? 'none'}`, kind: 'replaced', from: A1.accountId, codeId: '', sealed: '', at: Date.now(), signedAt: Date.now(), signature })
+    inbox.contactInbox = async () => ({ items: [forged(), forged('MEUCIQ' + 'A'.repeat(90))] })
+    try {
+      await contactsC.processInbox()
+    } finally {
+      delete (inbox as { contactInbox?: unknown }).contactInbox
+    }
+    check(!contactsC.isReplaced(A1.accountId), "the server saying A replaced its keys, unsigned or signed by nobody A was, changes nothing")
+  }
 
   // --- every key replaced ---------------------------------------------------------------
   const before = A1.keys as Ring

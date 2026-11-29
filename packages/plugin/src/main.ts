@@ -1720,6 +1720,13 @@ export default class MycelPlugin extends Plugin {
       joining: this.joinHost(),
       askLinkedNote: (question) => this.askLinkedNote(question),
       contactConfirmed: (account) => void this.renewShares(account),
+      contactReplaced: (account) => {
+        new Notice(
+          `Mycel: ${this.contactName(account)} replaced all their keys. What you share with each other waits until you exchange a new friend code with them.`,
+          0
+        )
+        this.settingTab?.refresh()
+      },
       status: (sync, status) => {
         this.status = status
         this.renderStatus()
@@ -2808,14 +2815,8 @@ export default class MycelPlugin extends Plugin {
       return
     }
     if (kind === 'contact-replaced') {
-      const account = (payload as ContactNotice).account
-      if (this.contacts?.markReplaced(account)) {
-        new Notice(
-          `Mycel: ${this.contacts.name(account)} replaced all their keys. What you share with each other waits until you exchange a new friend code with them.`,
-          0
-        )
-        this.settingTab?.refresh()
-      }
+      // Their signed word waits in the inbox; the server's notice alone decides nothing.
+      void this.processContacts()
       return
     }
     if (kind === 'contact-removed') {

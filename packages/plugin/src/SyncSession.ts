@@ -119,6 +119,8 @@ export interface SyncHost {
   askLinkedNote(question: LinkQuestion): void
   /** A contact confirmed anew after they replaced their keys. */
   contactConfirmed(account: string): void
+  /** A contact replaced every key, on their signed word. */
+  contactReplaced(account: string): void
 
   // What the host draws again.
   status(session: SyncSession, status: SocketStatus): void
@@ -314,6 +316,7 @@ export class SyncSession {
     )
     this.contacts = contacts
     contacts.onConfirmed((account) => host.contactConfirmed(account))
+    contacts.onReplaced((account) => host.contactReplaced(account))
     // A contact another device of the account made, arrived: what they shared meanwhile comes in now.
     contacts.onKnown(() => {
       socket.retryStalled()

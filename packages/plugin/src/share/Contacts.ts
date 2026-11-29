@@ -2,6 +2,7 @@ import type { ContactNotice, InboxItem } from '@mycel/shared'
 import {
   signContactRemoval,
   verifyContactRemoval,
+  verifyContactReplacement,
   contactContext,
   contactKeys,
   contactMac,
@@ -85,12 +86,18 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 
 export class Contacts {
   private readonly confirmedListeners = new Set<(accountId: string) => void>()
+  private readonly replacedListeners = new Set<(accountId: string) => void>()
 
   constructor(
     private readonly api: ContactApi,
     private readonly me: Me,
     private readonly settings: AccountSettings
   ) {}
+
+  /** A contact replaced every key, on their signed word: told once, on the device that read it. */
+  onReplaced(listener: (accountId: string) => void): void {
+    this.replacedListeners.add(listener)
+  }
 
   /** A contact's keys were confirmed anew with a friend code - they replaced theirs: what is shared with them is sealed anew. */
   onConfirmed(listener: (accountId: string) => void): void {
@@ -146,9 +153,11 @@ export class Contacts {
   }
 
   /**
-   * The server says this contact replaced every key. Only ever a reason to
-   * trust less: their keys stay pinned, but nothing is sealed to them nor
-   * taken in their name until a new friend code confirmed them.
+   * This contact replaced every key. Only ever a reason to trust less: their
+   * keys stay pinned, but nothing is sealed to them nor taken in their name
+   * until a new friend code confirmed them. Taken only on their word, signed
+   * with the key pinned (`replaced`): on the server's alone, every share with
+   * them waited (audit 2, M11).
    */
   markReplaced(accountId: string, now = Date.now()): boolean {
     const contact = this.settings.contact(accountId)
@@ -305,8 +314,9 @@ export class Contacts {
     let changed = 0
     for (const item of items) {
       try {
-        const outcome = item.kind === 'request' ? await this.handleRequest(item) : await this.handleReply(item)
-        log.info(`contact ${item.kind} from ${item.from} for code ${item.codeId.slice(0, 8)}: ${outcome}`)
+        const outcome =
+          item.kind === 'replaced' ? await this.replaced(item) : item.kind === 'request' ? await this.handleRequest(item) : await this.handleReply(item)
+        log.info(`contact ${item.kind} from ${item.from}${item.codeId ? ` for code ${item.codeId.slice(0, 8)}` : ''}: ${outcome}`)
         if (outcome === 'wait' && now - item.at < CODE_LIFETIME_MS) continue
         if (outcome === 'added') changed += 1
       } catch (error) {
@@ -320,7 +330,25 @@ export class Contacts {
     return changed
   }
 
+  /** A contact says they replaced every key - if the signing key pinned for them says so. */
+  private async replaced(item: InboxItem): Promise<'replaced' | 'dropped'> {
+    const contact = this.settings.contact(item.from)
+    if (!contact || contact.replacedAt !== undefined) return 'dropped'
+    const signed =
+      typeof item.signedAt === 'number' &&
+      typeof item.signature === 'string' &&
+      (await verifyContactReplacement(fromBase64(contact.signingKey), item.from, item.signedAt, item.signature))
+    if (!signed) {
+      log.warn(`the server says ${item.from.slice(0, 8)} replaced their keys, without their signature; kept as they are`)
+      return 'dropped'
+    }
+    if (!this.markReplaced(item.from)) return 'dropped'
+    for (const listener of this.replacedListeners) listener(item.from)
+    return 'replaced'
+  }
+
   private async open(item: InboxItem): Promise<Introduction> {
+    if (item.kind === 'replaced') throw new Error('nothing sealed in a replacement')
     const plaintext = await unseal(this.me.privateKey, this.me.publicKey, item.sealed, contactContext(item.codeId, item.kind))
     return JSON.parse(fromUtf8(plaintext)) as Introduction
   }
