@@ -245,6 +245,15 @@ export class KeyRing {
   }
 
   /**
+   * A whole log read at once (*Replace all keys*): the epoch the room stands in, below which a folder's tie is the note's
+   * past. Without it every past epoch counted as the current one, and a note that ever left a shared folder stopped the
+   * replacement, and all sync, for good (audit 4, H1).
+   */
+  standsIn(room: string, epoch: number): void {
+    this.raiseFloor(room, epoch, false)
+  }
+
+  /**
    * What the server said a room's epoch is: the floor rises with it - but only so far past what this device has proof
    * of that the owner can still move the room past the floor in one jump the server takes. Named 1025 past it once, the
    * floor stood where no jump reached, and the room was blocked for good on every device of the account (audit 3, L1).

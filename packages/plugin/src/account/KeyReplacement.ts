@@ -36,8 +36,9 @@ import { log } from '../log.js'
 // Only what the keys before vouch for is signed anew: the account's own frames
 // with its new signing key, a writer's with a new certificate over the key they
 // signed with. Whatever no signature holds for was dropped by every device
-// anyway and becomes an empty change; whatever no key opens stops it all - it
-// is never thrown away.
+// anyway and becomes an empty change; whatever no key opens, or no device takes
+// yet, keeps its bytes - never thrown away, and never a reason to stop: a
+// replacement that stops is carried on at every start before anything syncs.
 
 const RETRIES = 5
 const ORDER = ['set', 'idx', 'fld', 'doc']
@@ -57,8 +58,8 @@ interface Rings {
   after: KeyRing
 }
 
-/** `unreadable`: keys of its epoch are here and open nothing of it. */
-type Opened = { ok: true; frame: OpenedFrame } | { ok: false; authorTs: number; unreadable?: true }
+/** `unreadable`: keys of its epoch are here and open nothing of it (`unopened`), or no device takes it (`untaken`). */
+type Opened = { ok: true; frame: OpenedFrame } | { ok: false; authorTs: number; unreadable?: 'unopened' | 'untaken' }
 
 /** The keys the replacement reads with are never kept on the device. */
 function memoryStore(): SecretStore {
@@ -75,6 +76,10 @@ function memoryStore(): SecretStore {
 const EMPTY_UPDATE = Y.encodeStateAsUpdate(new Y.Doc())
 
 export class KeyReplacement {
+  /** The folder the server names for a note room no index of this vault names (`room`). */
+  private readonly unnamed = new Map<string, string | null>()
+  private named: (docId: string) => boolean = () => false
+
   constructor(
     private readonly api: ConnectApi,
     private readonly unlocked: Unlocked,
@@ -106,6 +111,15 @@ export class KeyReplacement {
     }
     // Only the account's own rooms are written anew, and its folders' keys derive from its vault key.
     for (const ring of Object.values(rings)) ring.setFolderOwnership(() => true)
+    // Which folder each note is in, as the index says - rewritten before the notes: the server's tie alone chose a
+    // note's new key, and could have a private note written under a key a folder's member holds (audit 2, M12). A room
+    // the index does not name holds nothing of this vault's: a folder's writer made it in the folder - a note of theirs
+    // the owner's devices had not mirrored yet, or one made only to stop this. It is the folder's, as the server says;
+    // taken for a disagreement, it stopped the replacement for good (audit 4, H1).
+    let entries: Y.Map<IndexEntry> | null = null
+    this.named = (docId) => entries?.has(docId) === true
+    const folderOf = (docId: string): string | null => (this.named(docId) ? (entries?.get(docId)?.folder ?? null) : (this.unnamed.get(docId) ?? null))
+    for (const ring of Object.values(rings) as KeyRing[]) ring.setNoteFolders(folderOf)
     const lock = await this.lock(vault, rings.after)
     try {
       const rooms = (await this.api.ownedRooms(vault.vaultId)).rooms
@@ -123,10 +137,7 @@ export class KeyReplacement {
         }
         if (kind === 'idx' && doc) {
           index = doc
-          // Which folder each note is in, as the index says - rewritten before the notes: the server's tie alone chose
-          // a note's new key, and could have a private note written under a key a folder's member holds (audit 2, M12).
-          const entries = doc.getMap<IndexEntry>(INDEX_FIELD)
-          for (const ring of Object.values(rings) as KeyRing[]) ring.setNoteFolders((docId: string) => entries.get(docId)?.folder ?? null)
+          entries = doc.getMap<IndexEntry>(INDEX_FIELD)
         }
         done += 1
         this.options.progress?.({ vault: vault.name, what: 'notes', done, of: rooms.length })
@@ -178,6 +189,14 @@ export class KeyReplacement {
     const crypto = { before: this.cryptoOf(rings.before, room), after: this.cryptoOf(rings.after, room) }
     for (let attempt = 0; ; attempt += 1) {
       const whole = await this.api.wholeLog(room)
+      if (roomKind(room) === 'doc') {
+        const docId = roomSubject(room)
+        for (const ring of [rings.before, rings.after]) ring.standsIn(room, whole.epoch)
+        if (!this.named(docId)) {
+          this.unnamed.set(docId, whole.folder ?? null)
+          if (attempt === 0) log.warn(`${room}: no index of this vault names it; written anew as ${whole.folder ? `the folder ${whole.folder}'s` : 'it is'}`)
+        }
+      }
       const written = whole.rewrittenBy === previous.id
       const doc = keep ? new Y.Doc() : null
       const request: RewriteRequest = {
@@ -205,8 +224,9 @@ export class KeyReplacement {
       // tie lost the epoch (audit 2, H4); stopped at, a writer's garbage as an epoch's only item stopped the
       // replacement, and all sync, for good (audit 3, H3).
       const kept = (kind: string, seq: number, epoch: number, opened: Opened): boolean => {
-        if (!('unreadable' in opened)) return false
-        log.warn(`${room}: ${kind} #${seq} opens with no key of epoch ${epoch}; its bytes are kept as they are`)
+        if (opened.ok || !opened.unreadable) return false
+        const why = opened.unreadable === 'untaken' ? `is tied by the server to a folder this vault does not have the note in, in epoch ${epoch}` : `opens with no key of epoch ${epoch}`
+        log.warn(`${room}: ${kind} #${seq} ${why}; its bytes are kept as they are`)
         return true
       }
       for (const { snapshot, aad, opened } of snapshots) {
@@ -237,9 +257,10 @@ export class KeyReplacement {
 
   /**
    * A note is written anew under the folder epochs it was read under: the same tie for every epoch in both rings - the
-   * folder's membership does not change with the keys -, and for the epoch it is in now, the folder the index has it
-   * in. The server's word for the new ring alone had a private note rewritten under a key a folder's member holds
-   * (audit 2, M12).
+   * folder's membership does not change with the keys. The server's word for the new ring alone had a private note
+   * rewritten under a key a folder's member holds (audit 2, M12). Where the server ties the epoch the note is in to a
+   * folder the index does not have it in, nothing of that epoch is read (`open`, verdict `unknown`): its items keep their
+   * bytes, and the epoch after it is sealed to nobody (`sealKeys`). Stopped at, it stopped every device (audit 4, H1).
    */
   private async sameTies(room: string, whole: WholeLogResponse, rings: Rings, epochs: number[]): Promise<void> {
     const docId = roomSubject(room)
@@ -248,9 +269,6 @@ export class KeyReplacement {
       const after = await rings.after.ownNoteTie(docId, epoch)
       if (JSON.stringify(before) !== JSON.stringify(after)) {
         throw new KeyReplacementError(`${room}: the server names another folder epoch for epoch ${epoch} than before; nothing of it was changed`)
-      }
-      if (epoch >= whole.epoch && !rings.after.indexHasTie(docId, after)) {
-        throw new KeyReplacementError(`${room}: the server ties epoch ${epoch} to a folder this vault does not have the note in; nothing of it was changed`)
       }
     }
   }
@@ -281,7 +299,11 @@ export class KeyReplacement {
       }
       const frame = unpackFrame(plaintext)
       const verdict = frame ? await which.check(kind, seq, epoch, frame) : 'forged'
-      if (verdict === 'unknown') throw new KeyReplacementError(`${room}: a key or certificate of #${seq} cannot be had; nothing of it was changed`)
+      if (verdict === 'unknown') {
+        // No device takes it now - tied by the server to a folder the index does not have the note in (audit 2, M9) -,
+        // and none would once it was certified anew: its bytes go on as they are.
+        return { ok: false, authorTs: 0, unreadable: 'untaken' }
+      }
       if (verdict === 'ok' && frame) return { ok: true, frame }
       log.warn(`${room}: ${kind} #${seq} is signed by nobody who may write there; it goes on as an empty change`)
       return { ok: false, authorTs: frame?.authorTs ?? 0 }
@@ -289,7 +311,7 @@ export class KeyReplacement {
     // The epoch's keys are here and open nothing: bytes nobody sealed - pushed by anyone who may write,
     // or damaged on the server's disk. Every device drops such a frame; stopping at it here stopped the
     // replacement on every start, and with it all sync (audit 2, H4). Its bytes are kept as they are.
-    if (keyed) return { ok: false, authorTs: 0, unreadable: true }
+    if (keyed) return { ok: false, authorTs: 0, unreadable: 'unopened' }
     throw new KeyReplacementError(`${room}: no key opens ${kind} #${seq}; nothing of it was changed`)
   }
 
@@ -316,39 +338,46 @@ export class KeyReplacement {
     const subject = roomSubject(room)
     const sealAll = async (epochs: number[], recipient: Recipient, next?: { epoch: number; tie: FolderTie | null }): Promise<Record<string, string>> =>
       kind === 'fld' ? ring.sealFolderKeys(subject, epochs, recipient) : ring.sealEpochKeys(subject, epochs, recipient, next)
-    // The note's folder as this vault's index has it, never the server's word: a private note the server put in a
-    // folder had its keys sealed to that folder's members, and its next epoch tied to the folder (audit 3, H2).
-    const folder = kind === 'doc' ? ring.indexFolder(subject) : null
-    if (kind === 'doc' && (whole.folder ?? null) !== folder) {
-      throw new KeyReplacementError(
-        `${room}: the server has the note in ${whole.folder ? `the folder ${whole.folder}` : 'no folder'}, this vault's index ${folder ? `in the folder ${folder}` : 'in none'}; nothing of it was changed`
-      )
+    // The note's folder as this vault's index has it, never the server's word alone: a private note the server put in a
+    // folder had its keys sealed to that folder's members, and its next epoch tied to the folder (audit 3, H2). Where the
+    // two disagree, neither is taken: the note's own recorded members alone count. They disagree in ordinary use too - a
+    // tombstone keeps the folder whose share ended since -, and stopping there stopped every device (audit 4, H1).
+    const indexed = kind === 'doc' ? ring.indexFolder(subject) : null
+    const named = whole.folder ?? null
+    const agreed = indexed === named
+    const folder = agreed ? indexed : null
+    if (!agreed) {
+      log.warn(`${room}: the server has the note in ${named ? `the folder ${named}` : 'no folder'}, this vault's index ${indexed ? `in the folder ${indexed}` : 'in none'}; only its own members count`)
     }
     for (const [holder, epochs] of Object.entries(whole.keys)) {
       const recipient = this.recipient(settings, room, holder, folder, false)
       if (recipient) request.keys[holder] = await sealAll(epochs, recipient)
     }
-    if (whole.members.length === 0 && !folder) return
+    // The server moves a room others write in, or one in a folder, to a new epoch - tied to the folder it names.
+    if (whole.members.length === 0 && !named) return
     const epoch = whole.epoch + 1
     const rotation: Rotation = { epoch, keys: {} }
     let tie: FolderTie | null = null
-    if (kind === 'doc' && folder) {
+    if (kind === 'doc' && named) {
       const folderEpoch = await this.api
-        .keys(folderRoom(folder))
+        .keys(folderRoom(named))
         .then((keys) => keys.epoch)
         .catch(() => null)
       if (folderEpoch !== null) {
-        tie = { folder, epoch: folderEpoch }
         rotation.folderEpoch = folderEpoch
+        if (agreed) tie = { folder: named, epoch: folderEpoch }
       }
     }
+    request.rotation = rotation
+    // Tied to a folder the index does not have the note in, the next epoch is sealed to nobody: no device of this
+    // account writes under it either (`tieAgrees`).
+    if (named && !agreed) return
     for (const member of whole.members) {
       const recipient = this.recipient(settings, room, member, folder, true)
       if (!recipient) continue
       const sealed = await sealAll([epoch], recipient, { epoch, tie })
       rotation.keys[member] = sealed[String(epoch)] as string
     }
-    request.rotation = rotation
   }
 
   /**
