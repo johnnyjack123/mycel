@@ -415,6 +415,7 @@ export class Sharing {
           const rotation: Rotation = { epoch, keys: rotationKeys, snapshot: { uptoSeq: handle.lastSeq, data: toBase64(snapshot) } }
           if (tie) rotation.folderEpoch = tie.epoch
           await this.api.share({ docId, account, role, withHistory: false, keys: {}, title, rotation })
+          this.keys.moved(room, epoch)
         }
         break
       } catch (error) {
@@ -514,6 +515,7 @@ export class Sharing {
     const staying = members.members.filter((member) => member.account !== account)
     const rotation = await this.rotationFor(docId, this.keys.nextEpoch(docRoom(docId), members.epoch), staying)
     await this.api.revoke({ docId, account, rotation })
+    this.keys.moved(docRoom(docId), rotation.epoch)
     this.recordRole(docRoom(docId), account, null)
     log.info(`${this.store.entry(docId)?.path ?? docId}: access of ${account} revoked, now epoch ${rotation.epoch}`)
     // Nobody left to see a caret.
@@ -573,7 +575,9 @@ export class Sharing {
     for (let attempt = 0; ; attempt += 1) {
       try {
         const members = await this.api.members(docId)
-        await this.api.rotateNote({ docId, rotation: await this.rotationFor(docId, this.keys.nextEpoch(docRoom(docId), members.epoch, catchUp), members.members) })
+        const rotation = await this.rotationFor(docId, this.keys.nextEpoch(docRoom(docId), members.epoch, catchUp), members.members)
+        await this.api.rotateNote({ docId, rotation })
+        this.keys.moved(docRoom(docId), rotation.epoch)
         return
       } catch (error) {
         if (error instanceof ApiError && error.status === 409 && attempt < STALE_RETRIES) {

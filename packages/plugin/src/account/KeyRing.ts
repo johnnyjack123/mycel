@@ -222,6 +222,17 @@ export class KeyRing {
   }
 
   /**
+   * The server took a rotation this device chose (`nextEpoch`): the floor rises to its epoch at once, also for a room
+   * not open here - a revocation is never gone back from, though the server never names the epoch on the socket.
+   */
+  moved(room: string, epoch: number): void {
+    const proposal = this.proposed.get(room)
+    if (proposal?.epoch !== epoch) return
+    this.proposed.delete(room)
+    this.raiseFloor(room, epoch, proposal.proves)
+  }
+
+  /**
    * The highest epoch this device writes under: the floor, or a jump past the highest it has proof of. Under any epoch
    * the server named, its frames - its own signature - proved that epoch to the account's other devices, whose floor then
    * rose a jump further, round after round, until no jump the server takes reached past it (audit 4, L2).

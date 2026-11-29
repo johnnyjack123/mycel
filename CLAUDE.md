@@ -36,8 +36,8 @@ becomes the next patch. `docs/PROGRESS.md` says what is still to try.
 The security audit (0.9.8) and its residual risks closed in 0.9.9 - every finding, its fix,
 its check, and what is known and not fixed - is **`docs/AUDIT.md`**; the second audit before 1.0.0 (0.9.33),
 its findings and what became of each, **`docs/AUDIT2.md`**; the third, of what 0.9.33 and 0.9.34 changed
-(0.9.35), **`docs/AUDIT3.md`**; the fourth, of 0.9.35's fixes (0.9.36), **`docs/AUDIT4.md`**. How the next one is
-briefed: **`docs/AUDIT-BRIEF.md`**.
+(0.9.35), **`docs/AUDIT3.md`**; the fourth, of 0.9.35's fixes (0.9.36), **`docs/AUDIT4.md`**; the fifth, of 0.9.36's
+fixes (0.9.37), **`docs/AUDIT5.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
 Licence: AGPL-3.0-or-later (`LICENSE.md`, the user, 2026-11-03).
 
 ## Non-negotiable invariants
@@ -295,8 +295,11 @@ someone's notes. Treat them as rules, not preferences.
     this account recorded giving the note or folder to (`recordRole`, `memberKeys` - and every
     other place that seals: *Replace all keys*, `renewFor`; the second audit found both without it -
     and a note's folder, whose members' roles count, is the index's, never the server's answer - where the two
-    disagree, neither: only the note's own members (audit 4) -, and a
-    contact marked replaced is sealed nothing until confirmed, audit 3),
+    disagree, neither: only the note's own members (audit 4); for a room the index does not name, nobody, and nothing
+    is written anew without the whole index, whose notes the server could otherwise make unnamed (audit 5) -, a
+    contact marked replaced is sealed nothing until confirmed, audit 3 - and no epoch before where a member's access
+    began as this account recorded it (`shareSince`) or past the floor, whatever the server lists them as holding
+    (audit 5, M1)),
     and the account's own public keys are derived from its private ones, never the server's copy,
     a folder's share covers only notes this vault's index has in it (`ownNotesIn`), a
     note is written under a folder's key only when the index has it in that folder
@@ -334,7 +337,9 @@ someone's notes. Treat them as rules, not preferences.
     this device chose) - named further, the floor stood where no jump reached, and the room was blocked for good
     (audit 3, L1). Never the account's own frames: its devices write under whatever epoch the server names, and
     each round of them carried the floor a jump further (audit 4, L2). A device writes, and moves a room on, only
-    within that jump (`writable`).
+    within that jump (`writable`). A rotation it chose proves its epoch only as a step from one proven, and raises the
+    floor once the server took it (`KeyRing.moved`); a catch-up the server starts by going back moves the room to the
+    floor itself, never past it, once a run - past it, each catch-up crept the floor a jump (audit 5, L1).
     An own note is read under a folder's key, for the epoch it is in and later, only when the index has
     it in that folder - as it is written (audit 2, M9).
 34. **A device new to a vault on the server touches nothing before the person chose, and
@@ -441,9 +446,11 @@ someone's notes. Treat them as rules, not preferences.
   epoch - the account's own signed anew, a writer's re-certified, anything no signature
   holds for an empty change, anything no key opens, or no device takes, kept as its bytes (audit 3, H3) -, every
   snapshot, every member's keys sealed anew; a room others write in moves to a new epoch at that moment. Nothing
-  about a note's folder stops it: a tie below the room's epoch is the note's past and read, a room no index names
-  is the folder's the server says, and where index and server disagree only the note's own members count - stopped
-  there, a note that ever left a shared folder stopped it and all sync for good (audit 4, H1).
+  about a note's folder stops it: a tie below the room's epoch is the note's past and read, and where index and server
+  disagree only the note's own members count - stopped there, a note that ever left a shared folder stopped it and all
+  sync for good (audit 4, H1). A room no index names gets nothing sealed to anyone, and without the whole index - its
+  room listed, every item opened - no note is written anew: taking the server's folder for such a room let the server
+  withhold the index and have every private note sealed to a folder's member (audit 5, H1).
   Every file is uploaded anew and the content before purged. Until a device finished, the
   bundle carries `replacing` (the old secret wrapped under the new), and any device of the
   account signing in carries it on before anything syncs; a room done is marked
@@ -451,7 +458,8 @@ someone's notes. Treat them as rules, not preferences.
   `contact-replaced` - from their inbox, signed with the signing key replaced, and taken only on
   that signature (`signContactReplacement`, 0.9.34) -, trust nothing in its name and seal nothing to it until a new friend
   code confirmed the new keys (`Contacts.markReplaced`, `pin`); their device then reseals - the epochs since the
-  newest they hold too, which a replacement left them out of (`KeyRing.epochsSince`, audit 4, M2) -
+  newest they hold too, which a replacement left them out of, none before their access began or past the floor
+  (`KeyRing.renewalEpochs`, audit 4, M2; audit 5, M1) -
   and rotates what it shares with it (`renewFor`, kept as `renewNeeded` until done).
 - **Two-factor sign-in** (TOTP, optional) guards the sign-in only - nothing is
   encrypted with it, and it cannot be: six digits that change every 30 seconds,
@@ -921,8 +929,9 @@ A folder shared with people, everything added to it later included (0.8, spec
   along - a participant's own is copied in as the owner's. So is a note or file a scan finds
   there - no event said it was made here: written while the sync stood still, or brought by a
   device meeting the vault -, under an id of the vault's own (audit 3, H4), its room this vault's until it is
-  taken in (`Folders.found`, `roomFolder`): made by its place, it went to the folder's owner before anyone
-  answered, and never synced again (audit 4, M1). It also offers the notes
+  taken in (`roomFolder`: the index's folder alone, a note copied in having it before its handle opens): made by its
+  place, it went to the folder's owner before anyone answered, and never synced again (audit 4, M1; a list in memory
+  forgot it at a restart, audit 5, L2). It also offers the notes
   outside the folder the note reaches through links (0.8.10): shared once, on their
   own, with everyone in the folder who is a contact of the mover, each with their access
   there, the owner to edit, without history; they stay where they are (E8). The
@@ -1032,6 +1041,7 @@ npm run test:security  # every attack of the audit (docs/AUDIT.md): the server a
 npm run test:audit2    # every attack of the second audit (docs/AUDIT2.md), a script each, one after another — servers of their own; MYCEL_RESTIC for the backup server's
 npm run test:audit3    # every attack of the third audit (docs/AUDIT3.md), the same way (scripts/test-audit.mjs <N> runs any audit's)
 npm run test:audit4    # every attack of the fourth audit (docs/AUDIT4.md)
+npm run test:audit5    # every attack of the fifth audit (docs/AUDIT5.md)
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
                        # restic on the PATH or named by MYCEL_RESTIC (where it lies here: docs/PROGRESS.md)
 npm run bench          # what a first sync, a restart, typing and a catch-up cost (docs/PERFORMANCE.md) — servers of its own

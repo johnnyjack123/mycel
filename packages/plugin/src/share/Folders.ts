@@ -1448,6 +1448,7 @@ export class Folders {
       const keys = await this.sealForMembers(docId, members.members.map((member) => member.account), epoch, tie)
       const snapshot = state.members.length > 0 ? await this.startingPoint(docId, epoch, tie) : undefined
       await this.api.joinFolderNote(folderId, { docId, epoch, folderEpoch: state.epoch, keys, snapshot })
+      this.keys.moved(docRoom(docId), epoch)
     })
     const opened = await this.opened(folderId)
     opened?.index.add(docId, place.rel, this.keys.accountId)
@@ -1481,6 +1482,7 @@ export class Folders {
       const epoch = this.keys.nextEpoch(docRoom(docId), members.epoch)
       const keys = await this.sealForMembers(docId, members.members.map((member) => member.account), epoch, null)
       await this.api.leaveFolderNote(folderId, { docId, rotation: { epoch, keys } })
+      this.keys.moved(docRoom(docId), epoch)
     })
     const opened = await this.opened(folderId)
     opened?.index.markLeft(docId, this.keys.accountId)
@@ -1710,6 +1712,8 @@ export class Folders {
       const rotation = await this.rotationFor(folderId, state, leaving, catchUp)
       if (leaving) await this.api.revokeFolder(folderId, { account: leaving, rotation })
       else await this.api.rotateFolder(folderId, rotation)
+      this.keys.moved(folderRoom(folderId), rotation.epoch)
+      for (const [docId, note] of Object.entries(rotation.notes)) this.keys.moved(docRoom(docId), note.epoch)
       used = rotation
     })
     return used as unknown as FolderRotation

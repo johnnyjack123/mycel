@@ -8,6 +8,27 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 0.9 - hardening (from 2026-11-03, spec `docs/PHASE8.md`)
 
+- **0.9.37** (2026-11-29, branch `fix/audit5`) - **the fifth audit's findings fixed.**
+  - **The fifth audit** (`docs/AUDIT5.md`) read the fixes of 0.9.36 (`audit-4`..`audit-5`) and found 1 high, 1
+    medium and 2 low findings, all reproduced - the high one a regression of 0.9.36's own fix. Every one is fixed; the
+    scripts are `npm run test:audit5`, in CI. Since it found more than low ones, a sixth audit reads these fixes.
+  - ***Replace all keys* needs the whole vault index again** (H1): 0.9.36 took the server's word for the folder of a
+    note no index names - and the server could make every note unnamed by withholding or damaging the index, so a
+    private note's keys went to a member of one of the person's shared folders. The replacement now stops without the
+    whole index, and a room the index does not name gets nothing sealed to anyone.
+  - **Renewing a contact seals only what this account gave them** (M1): it sealed whatever epochs the server listed -
+    history a share without history withheld, and keys of epochs the note never reached, which a later revocation then
+    landed on. The account records where each person's access began; renewals and shares with history seal nothing
+    before it or past what the account knows the note in.
+  - **Smaller** (L1, L2): a catch-up after the server went back moves the note to the floor itself, so a lying server
+    can no longer creep the floor through catch-ups it starts, and the floor follows a rotation as soon as the server
+    took it; a note found in a shared folder's place stays the vault's own across a restart before it first synced.
+  - **Verified**: every script of the fifth audit ends without a `FAIL` (`test:audit5`; each failed before its fix),
+    the second's to fourth's still do, and every suite passed, one after another (`test:backup` with restic, `socket`,
+    `vault` and `folders` against a scratch server). `test:security`'s check of a server moving a note back was
+    changed: it asked for an epoch past the revocation's and now asks for none the attacker holds - a catch-up goes to
+    the revocation's epoch itself.
+
 - **0.9.36** (2026-11-29, branch `fix/audit4`; the user's rule of rounds: audits go on "bis der Audit Agent maximal
   unkritische Dinge findet") - **the fourth audit's findings fixed.**
   - **The fourth audit** (`docs/AUDIT4.md`) read the fixes of 0.9.35 (`audit-3`..`audit-4`) and found 1 high, 2
