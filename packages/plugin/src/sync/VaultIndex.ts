@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { DECLINED_FIELD, FOLDERS_FIELD, INDEX_FIELD, type FolderWrite, type IndexEntry, type ShareRole, type VaultFolder } from '@mycel/shared'
+import { DECLINED_FIELD, FOLDERS_FIELD, INDEX_FIELD, pathKey, type FolderWrite, type IndexEntry, type ShareRole, type VaultFolder } from '@mycel/shared'
 
 // The index is the only thing that knows which file a document belongs to.
 // Keying rooms by path instead would turn every rename into a new, empty
@@ -62,6 +62,8 @@ export class VaultIndex {
   private readonly folderMap: Y.Map<VaultFolder>
   private readonly declinedMap: Y.Map<{ at: number }>
   private readonly byPath = new Map<string, string>()
+  /** Every live path by `pathKey`: what a case-insensitive device takes for one file. */
+  private readonly byKey = new Map<string, string[]>()
   private readonly listeners = new Set<() => void>()
   private readonly folderListeners = new Set<() => void>()
   private readonly derive: DeriveDocId
@@ -98,14 +100,27 @@ export class VaultIndex {
 
   private rebuild(): void {
     this.byPath.clear()
+    this.byKey.clear()
     this.files.forEach((entry, docId) => {
       if (entry.deletedAt) return
       this.byPath.set(entry.path, docId)
+      const key = pathKey(entry.path)
+      const paths = this.byKey.get(key)
+      if (paths) paths.push(entry.path)
+      else this.byKey.set(key, [entry.path])
     })
   }
 
   docIdForPath(path: string): string | undefined {
     return this.byPath.get(path)
+  }
+
+  /**
+   * Whether a live note has `path` - or a path a case-insensitive device takes for it (audit 2, L10). For finding a
+   * free name; `except` is the note's own path, when it is renamed by its case alone.
+   */
+  pathTaken(path: string, except?: string): boolean {
+    return (this.byKey.get(pathKey(path)) ?? []).some((held) => held !== except)
   }
 
   entry(docId: string): IndexEntry | undefined {

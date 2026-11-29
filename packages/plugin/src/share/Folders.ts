@@ -4,6 +4,7 @@ import {
   docRoom,
   folderRoom,
   isNotePath,
+  pathKey,
   portablePathProblem,
   roomKind,
   roomSubject,
@@ -26,6 +27,7 @@ import { LocalCursor, type LocalStore, type OpenLocalStore } from '../sync/DocHa
 import type { AttachmentStore, LocalFileChange } from '../sync/AttachmentStore.js'
 import type { DocStore, LocalChange } from '../sync/DocStore.js'
 import { FolderIndex } from '../sync/FolderIndex.js'
+import { vaultFind, vaultHolds } from '../sync/vaultPaths.js'
 import { FolderFiles } from './FolderFiles.js'
 import { linkedFiles, linkedOutside, type ForeignLink, type LinkedNote } from './LinkedNotes.js'
 import type { IdScheme, VaultIndex } from '../sync/VaultIndex.js'
@@ -410,9 +412,12 @@ export class Folders {
     return this.app.vault.getAbstractFileByPath(path) instanceof TFolder
   }
 
-  /** Whether a path holds anything - a file, or a note this vault knows there. */
-  private taken(path: string): boolean {
-    return this.app.vault.getAbstractFileByPath(path) !== null || this.index.docIdForPath(path) !== undefined
+  /**
+   * Whether a path holds anything - a file, or a note this vault knows there -, also as a case-insensitive device
+   * sees it (audit 2, L10). `except`: the note's own path, when it moves by its case alone.
+   */
+  private taken(path: string, except?: string): boolean {
+    return vaultHolds(this.app.vault, path, except) || this.index.pathTaken(path, except)
   }
 
   /** The path itself, or the first free one next to it. */
@@ -428,9 +433,9 @@ export class Folders {
     // An empty folder is free: what a folder deleted on another device of this
     // account leaves behind here - the same folder shared again took "X 2".
     const used = (candidate: string): boolean => {
-      const there = this.app.vault.getAbstractFileByPath(candidate)
-      const empty = there instanceof TFolder && !this.app.vault.getFiles().some((file) => inside(file.path, candidate))
-      return (there !== null && !empty) || this.index.liveFolders().some(({ folder }) => folder.path === candidate)
+      const there = vaultFind(this.app.vault, candidate)
+      const empty = there instanceof TFolder && !this.app.vault.getFiles().some((file) => inside(file.path, there.path))
+      return (there !== null && !empty) || this.index.liveFolders().some(({ folder }) => pathKey(folder.path) === pathKey(candidate))
     }
     if (!used(path)) return path
     let candidate = `${path} 2`
@@ -608,7 +613,7 @@ export class Folders {
       }
       const following = known.folderPath === undefined ? known.path === target : known.path === joinPath(mount, known.folderPath)
       if (known.folder !== folderId || known.folderPath !== entry.path || (folder.owner && known.role !== this.roleOf(known, folder))) {
-        if (following && known.path !== target && !this.taken(target)) this.index.rename(docId, target)
+        if (following && known.path !== target && !this.taken(target, known.path)) this.index.rename(docId, target)
         this.index.setFolderOf(docId, { id: folderId, path: entry.path, owner: folder.owner, role: this.roleOf(known, folder), write: fi.noteWrite(docId) })
       }
     }

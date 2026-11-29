@@ -61,6 +61,14 @@ export function portablePathProblem(path: unknown): string | null {
   return null
 }
 
+/**
+ * A path as Windows, macOS and most phones take it: by its letters regardless of case, and composed alike - `plan.md`
+ * is `Plan.md` there, and `é` one letter or two the same name. Two paths with one key are one file on such a device.
+ */
+export function pathKey(path: string): string {
+  return path.normalize('NFC').toLowerCase()
+}
+
 export function isVaultPath(path: unknown): path is string {
   return vaultPathProblem(path) === null
 }

@@ -5,6 +5,7 @@ import {
   applyTextEdits,
   docRoom,
   indexRoom,
+  pathKey,
   roomSubject,
   textEdits,
   threeWayMerge,
@@ -23,6 +24,7 @@ import type { Review, ReviewKind } from './Reviews.js'
 import { DocHandle, LocalCursor, openIndexedDb, type LocalStore, type OpenLocalStore } from './DocHandle.js'
 import type { StateStore } from './StateStore.js'
 import type { VaultIndex } from './VaultIndex.js'
+import { vaultFind, vaultHolds } from './vaultPaths.js'
 import type { RoomCrypto, VaultSocket } from './VaultSocket.js'
 import { log } from '../log.js'
 
@@ -1058,7 +1060,7 @@ export class DocStore {
     const placed = root && (path === root || path.startsWith(`${root}/`)) ? `${parentOf(root) ? `${parentOf(root)}/` : ''}${path.slice(path.lastIndexOf('/') + 1)}` : path
     const stem = placed.endsWith('.md') ? placed.slice(0, -3) : placed
     let candidate = `${stem} (own copy).md`
-    for (let n = 2; this.app.vault.getAbstractFileByPath(candidate) || this.index.docIdForPath(candidate); n += 1) candidate = `${stem} (own copy ${n}).md`
+    for (let n = 2; vaultHolds(this.app.vault, candidate) || this.index.pathTaken(candidate); n += 1) candidate = `${stem} (own copy ${n}).md`
     return candidate
   }
 
@@ -1542,7 +1544,7 @@ export class DocStore {
 
   private async pull(docId: string): Promise<void> {
     const path = this.index.pathFor(docId)
-    if (!path || this.stopped || this.app.vault.getAbstractFileByPath(path)) return
+    if (!path || this.stopped || this.app.vault.getAbstractFileByPath(path) || this.clashes(docId, path)) return
     const handle = await this.handleFor(docId)
     const remoteKnown = await handle.whenRemoteReady(this.options.syncTimeoutMs)
     // Unknown, not empty. The next index change or reconnect tries again.
@@ -1551,12 +1553,44 @@ export class DocStore {
 
     const text = handle.text()
     await this.ensureFolder(parentOf(path))
-    this.rememberOwnWrite(docId, text)
-    const mtime = this.remoteChangeTime(docId)
-    this.changedAt.delete(docId)
-    const file = await this.app.vault.create(path, text, mtime === null ? undefined : { mtime })
-    await this.recordAgreement(docId, file, text)
+    // Asked again right before: another note of a name a case apart may have been created meanwhile, or be under way.
+    if (this.clashes(docId, path)) return
+    const key = pathKey(path)
+    this.creating.set(key, path)
+    try {
+      this.rememberOwnWrite(docId, text)
+      const mtime = this.remoteChangeTime(docId)
+      this.changedAt.delete(docId)
+      const file = await this.app.vault.create(path, text, mtime === null ? undefined : { mtime })
+      await this.recordAgreement(docId, file, text)
+    } finally {
+      this.creating.delete(key)
+    }
     log.info(`${path}: created from the server, ${text.length} chars`)
+  }
+
+  private readonly clashed = new Set<string>()
+  /** Notes being created from the server, by `pathKey`. */
+  private readonly creating = new Map<string, string>()
+
+  /**
+   * Whether the index has a note at a name another file here holds but for its case (`plan.md` beside `Plan.md`), or
+   * one being created: Windows, macOS and most phones take the two for one file, so it stays on the server rather
+   * than open the other one (audit 2, L10) - said once. The note's own file, renamed by its case elsewhere, is no
+   * clash: the rename moves it.
+   */
+  private clashes(docId: string, path: string): boolean {
+    const other = vaultFind(this.app.vault, path)?.path ?? this.creating.get(pathKey(path))
+    if (other === undefined) return false
+    if (other !== this.state.get(docId)?.path) this.clash(path, other)
+    return true
+  }
+
+  private clash(path: string, other: string): void {
+    if (this.clashed.has(path)) return
+    this.clashed.add(path)
+    log.error(`${path}: not created - ${other} has its name but for the case, which this device may take for one file`)
+    new Notice(`Mycel: "${path}" is not created on this device - "${other}" has the same name but for its case, and this device may take the two for one file. Rename one of them.`)
   }
 
   private async ensureFolder(path: string): Promise<void> {
@@ -1760,8 +1794,7 @@ export class DocStore {
   }
 
   private freeRestorePath(path: string): string {
-    const taken = (candidate: string): boolean =>
-      Boolean(this.app.vault.getAbstractFileByPath(candidate) || this.index.docIdForPath(candidate))
+    const taken = (candidate: string): boolean => vaultHolds(this.app.vault, candidate) || this.index.pathTaken(candidate)
     if (!taken(path)) return path
     const stem = path.replace(/\.md$/, '')
     let candidate = `${stem} (restored).md`
@@ -1997,7 +2030,7 @@ export class DocStore {
     const prefix = folder.replace(/^\/+|\/+$/g, '')
     const at = (suffix: string): string => `${prefix ? `${prefix}/` : ''}${name}${suffix}.md`
     let candidate = at('')
-    for (let n = 2; this.app.vault.getAbstractFileByPath(candidate) || this.index.docIdForPath(candidate); n += 1) {
+    for (let n = 2; vaultHolds(this.app.vault, candidate) || this.index.pathTaken(candidate); n += 1) {
       candidate = at(` ${n}`)
     }
     return candidate

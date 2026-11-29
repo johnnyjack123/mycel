@@ -221,6 +221,17 @@ export class FakeVault {
     return this.entries.get(path) ?? null
   }
 
+  /** The vault's top, as Obsidian has it: `/`, holding what lies in no folder. */
+  getRoot(): TFolder {
+    const root = new TFolder()
+    root.path = '/'
+    root.name = ''
+    Object.defineProperty(root, 'children', {
+      get: () => Array.from(this.entries.values()).filter((entry) => parentOf(entry.path) === '')
+    })
+    return root
+  }
+
   async read(file: TFile): Promise<string> {
     const text = this.contents.get(file.path)
     if (text === undefined || this.entries.get(file.path) !== file) throw new Error(`ENOENT: ${file.path}`)

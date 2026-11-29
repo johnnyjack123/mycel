@@ -5,6 +5,7 @@ import {
   FOLDER_BASES_FIELD,
   SHARED_BASES_FIELD,
   VERSIONS_FIELD,
+  pathKey,
   type AttachmentEntry,
   type AttachmentVersion,
   type FolderWrite
@@ -53,6 +54,8 @@ export class AttachmentIndex {
   private readonly sharedMap: Y.Map<SharedBase>
   private readonly folderMap: Y.Map<SharedBase>
   private readonly byPath = new Map<string, string>()
+  /** Every live path by `pathKey`: what a case-insensitive device takes for one file. */
+  private readonly byKey = new Set<string>()
   private readonly listeners = new Set<() => void>()
 
   constructor(
@@ -78,16 +81,24 @@ export class AttachmentIndex {
 
   private rebuild(): void {
     this.byPath.clear()
+    this.byKey.clear()
     // Sorted, so when two ids claim one path every device takes the same one.
     const ids = Array.from(this.files.keys()).sort()
     for (const fileId of ids) {
       const entry = this.files.get(fileId)
-      if (entry && !entry.deletedAt && !this.byPath.has(entry.path)) this.byPath.set(entry.path, fileId)
+      if (!entry || entry.deletedAt) continue
+      if (!this.byPath.has(entry.path)) this.byPath.set(entry.path, fileId)
+      this.byKey.add(pathKey(entry.path))
     }
   }
 
   idForPath(path: string): string | undefined {
     return this.byPath.get(path)
+  }
+
+  /** Whether a live file has `path` - or a path a case-insensitive device takes for it (audit 2, L10). For finding a free name. */
+  pathTaken(path: string): boolean {
+    return this.byKey.has(pathKey(path))
   }
 
   entry(fileId: string): AttachmentEntry | undefined {
