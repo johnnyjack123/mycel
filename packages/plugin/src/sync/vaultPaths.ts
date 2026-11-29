@@ -1,6 +1,18 @@
 import { TFolder, type TAbstractFile, type Vault } from 'obsidian'
 import { pathKey } from '@mycel/shared'
 
+// A name's key, kept while the file keeps its name: a first sync asks for every note it creates, and a folder of
+// thousands asked anew for every name in it took seconds.
+const keys = new WeakMap<TAbstractFile, { name: string; key: string }>()
+
+function keyOf(file: TAbstractFile): string {
+  const known = keys.get(file)
+  if (known && known.name === file.name) return known.key
+  const key = pathKey(file.name)
+  keys.set(file, { name: file.name, key })
+  return key
+}
+
 /**
  * What lies at `path` in the vault - or at a path Windows, macOS and most phones take for the same one: `plan.md`
  * where `Plan.md` lies, `notes/plan.md` in `Notes/`, the same letters composed otherwise (audit 2, L10). Obsidian
@@ -17,7 +29,7 @@ export function vaultFind(vault: Vault, path: string, except?: string): TAbstrac
     if (!(here instanceof TFolder)) return null
     const key = pathKey(segments[n] as string)
     const last = n === segments.length - 1
-    here = here.children.find((child) => pathKey(child.name) === key && !(last && child.path === except)) ?? null
+    here = here.children.find((child) => keyOf(child) === key && !(last && child.path === except)) ?? null
   }
   return here
 }
