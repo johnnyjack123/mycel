@@ -66,6 +66,9 @@ export interface SharingOptions {
     set(room: string, account: string, role: ShareRole | null): void
     /** Whether anyone but this account may have written in the room (`AccountSettings.othersMayHaveWritten`). */
     written?(room: string): boolean
+    /** The epoch from which this account gave someone the room (`AccountSettings.shareSince`). */
+    since?(room: string, account: string): number | null
+    setSince?(room: string, account: string, epoch: number): void
   }
   /** A note is shared from here with its files: the files its links show now may go along (`SharedFiles.approve`). */
   approveFiles?: (docId: string) => void
@@ -188,6 +191,16 @@ export class Sharing {
 
   recordRole(room: string, account: string, role: ShareRole | null): void {
     this.options.roles.set(room, account, role)
+  }
+
+  /** Where someone's access to a room began, as this account gave it (`AccountSettings.setShareSince`). */
+  recordSince(room: string, account: string, epoch: number): void {
+    this.options.roles.setSince?.(room, account, epoch)
+  }
+
+  /** Where someone's access to a room began, as recorded; null for a share recorded before 0.9.37. */
+  sinceOf(room: string, account: string): number | null {
+    return this.options.roles.since?.(room, account) ?? null
   }
 
   /**
@@ -360,11 +373,15 @@ export class Sharing {
     // Before this share records a role: what the note holds is its owner's word only while nobody else could write in it.
     const ownWordOnly = !this.othersMayHaveWritten(docId)
 
+    let since = 0
     for (let attempt = 0; ; attempt += 1) {
       const members = await this.api.members(docId)
       try {
         if (withHistory) {
-          const epochs = Array.from({ length: members.epoch + 1 }, (_value, index) => index)
+          // Up to the epoch this account knows the note in, never the server's number alone: a key of an epoch the note
+          // never reached opens what is written there once the person is gone (audit 5, M1).
+          const upTo = Math.min(members.epoch, this.keys.epochFloor(room))
+          const epochs = Array.from({ length: upTo + 1 }, (_value, index) => index)
           await this.api.share({
             docId,
             account,
@@ -373,8 +390,10 @@ export class Sharing {
             keys: await this.keys.sealEpochKeys(docId, epochs, recipientKey),
             title
           })
+          since = 0
         } else {
           const epoch = this.keys.nextEpoch(room, members.epoch)
+          since = epoch
           const tie = await this.nextTie(docId)
           const next = { epoch, tie }
           const others = members.members.filter((member) => member.account !== account)
@@ -396,6 +415,7 @@ export class Sharing {
           const rotation: Rotation = { epoch, keys: rotationKeys, snapshot: { uptoSeq: handle.lastSeq, data: toBase64(snapshot) } }
           if (tie) rotation.folderEpoch = tie.epoch
           await this.api.share({ docId, account, role, withHistory: false, keys: {}, title, rotation })
+          this.keys.moved(room, epoch)
         }
         break
       } catch (error) {
@@ -407,6 +427,7 @@ export class Sharing {
       }
     }
     this.recordRole(room, account, role)
+    this.recordSince(room, account, since)
     // Shared again to read, with history: the certificate they hold for the current epoch has to stop counting.
     if (wasWriter && role === 'read' && withHistory) await this.rotate(docId)
     this.store.share(docId, true)
@@ -474,8 +495,7 @@ export class Sharing {
       let epochs: number[]
       try {
         const sealed = await this.api.sealedEpochs(room)
-        const held = sealed.members[account] ?? []
-        epochs = [...held, ...this.keys.epochsSince(room, held, sealed.epoch)]
+        epochs = this.keys.renewalEpochs(room, sealed.members[account] ?? [], sealed.epoch, this.sinceOf(room, account))
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) continue
         throw error
@@ -495,6 +515,7 @@ export class Sharing {
     const staying = members.members.filter((member) => member.account !== account)
     const rotation = await this.rotationFor(docId, this.keys.nextEpoch(docRoom(docId), members.epoch), staying)
     await this.api.revoke({ docId, account, rotation })
+    this.keys.moved(docRoom(docId), rotation.epoch)
     this.recordRole(docRoom(docId), account, null)
     log.info(`${this.store.entry(docId)?.path ?? docId}: access of ${account} revoked, now epoch ${rotation.epoch}`)
     // Nobody left to see a caret.
@@ -518,6 +539,8 @@ export class Sharing {
 
   /** Notes being moved past an epoch the server went back from (`catchUpEpoch`). */
   private readonly catchingUp = new Set<string>()
+  /** Notes moved past such an epoch in this run. */
+  private readonly caughtUp = new Set<string>()
 
   /**
    * The server says a note of this account's is in an epoch below one this
@@ -528,11 +551,17 @@ export class Sharing {
    */
   async catchUpEpoch(docId: string): Promise<void> {
     if (this.catchingUp.has(docId)) return
+    // Once a run: the server starts every catch-up, and each could move a note of a folder on by one (audit 5, L1).
+    if (this.caughtUp.has(docId)) {
+      log.warn(`${this.store.entry(docId)?.path ?? docId}: the server went back below its epoch again; not moved on again before the next start`)
+      return
+    }
     this.catchingUp.add(docId)
     try {
       const members = await this.api.members(docId)
       if (members.epoch >= this.keys.epochFloor(docRoom(docId))) return
-      await this.rotate(docId)
+      this.caughtUp.add(docId)
+      await this.rotate(docId, true)
       log.info(`${this.store.entry(docId)?.path ?? docId}: moved on past the epoch the server went back from`)
     } catch (error) {
       log.error(`${this.store.entry(docId)?.path ?? docId}: moving it past the epoch the server went back from failed`, error)
@@ -542,11 +571,13 @@ export class Sharing {
   }
 
   /** The note to its next epoch, everyone keeping access - each with a certificate as recorded now. */
-  private async rotate(docId: string): Promise<void> {
+  private async rotate(docId: string, catchUp = false): Promise<void> {
     for (let attempt = 0; ; attempt += 1) {
       try {
         const members = await this.api.members(docId)
-        await this.api.rotateNote({ docId, rotation: await this.rotationFor(docId, this.keys.nextEpoch(docRoom(docId), members.epoch), members.members) })
+        const rotation = await this.rotationFor(docId, this.keys.nextEpoch(docRoom(docId), members.epoch, catchUp), members.members)
+        await this.api.rotateNote({ docId, rotation })
+        this.keys.moved(docRoom(docId), rotation.epoch)
         return
       } catch (error) {
         if (error instanceof ApiError && error.status === 409 && attempt < STALE_RETRIES) {

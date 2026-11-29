@@ -122,8 +122,11 @@ export class KeyRing {
   private behind: ((room: string, epoch: number, floor: number) => void) | null = null
   /** Rooms already reported as moved back, so the log says it once per epoch. */
   private readonly toldBehind = new Map<string, number>()
-  /** room -> the epoch this device last chose to move it to (`nextEpoch`): proof once the server names it. */
-  private readonly proposed = new Map<string, number>()
+  /**
+   * room -> the epoch this device last chose to move it to (`nextEpoch`), and whether it counts as proof once the server
+   * names it: only a step from an epoch already proven (audit 5, L1).
+   */
+  private readonly proposed = new Map<string, { epoch: number; proves: boolean }>()
   /** Rooms whose server named an epoch too far past any proven, so the log says it once per epoch. */
   private readonly toldUnproven = new Map<string, number>()
   private othersWroteListener: ((room: string) => void) | null = null
@@ -202,14 +205,31 @@ export class KeyRing {
 
   /**
    * The epoch a room moves to next: past the server's, and past every one known here - but from no server's epoch further
-   * than this device may write under (`writable`): moved there, the epoch would count as proof (`learnEpoch`), and the
-   * server could have the owner's own rotations creep the floor up. Where the server is further, it refuses the step.
+   * than this device may write under (`writable`). Where the server is further, it refuses the step. Once the server
+   * names it, the floor rises to it, however far past proof: a rotation of this account's - a revocation - is never
+   * gone back from. It counts as proof only as a step from an epoch proven: the server starts a catch-up by naming an
+   * epoch below a floor it raised itself, and a catch-up to past that floor, taken for proof, let it creep the floor a
+   * jump per round (audit 5, L1).
+   *
+   * `catchUp`: the server went back below the floor - the room moves to the floor itself, whose key nobody removed holds
+   * (every later epoch would be past it), and no floor rises.
    */
-  nextEpoch(room: string, serverEpoch: number): number {
+  nextEpoch(room: string, serverEpoch: number, catchUp = false): number {
     const floor = this.epochFloor(room)
-    const next = Math.max(Math.min(serverEpoch, this.writable(room)), floor) + 1
-    this.proposed.set(room, next)
+    const next = catchUp && serverEpoch < floor ? floor : Math.max(Math.min(serverEpoch, this.writable(room)), floor) + 1
+    this.proposed.set(room, { epoch: next, proves: next - 1 <= this.provenEpoch(room) })
     return next
+  }
+
+  /**
+   * The server took a rotation this device chose (`nextEpoch`): the floor rises to its epoch at once, also for a room
+   * not open here - a revocation is never gone back from, though the server never names the epoch on the socket.
+   */
+  moved(room: string, epoch: number): void {
+    const proposal = this.proposed.get(room)
+    if (proposal?.epoch !== epoch) return
+    this.proposed.delete(room)
+    this.raiseFloor(room, epoch, proposal.proves)
   }
 
   /**
@@ -270,18 +290,26 @@ export class KeyRing {
   }
 
   /**
-   * The epochs a member renewed after replacing their keys is sealed besides those they hold: every one since the newest
-   * of them up to the room's epoch, which a replacement made while they were left out of it (audit 4, M2). None past the
-   * floor, nor more than a jump: a key of an epoch the room never reached, sealed at the server's word, would open what
-   * is written there once the member is gone.
+   * The epochs a member renewed after replacing their keys is sealed: those the server lists them as holding, and every
+   * one since the newest of them up to the room's epoch, which a replacement made while they were left out of it (audit
+   * 4, M2) - but none past the floor and none before their access began as this account recorded it (`since`), the list
+   * and the range alike. Sealed at the server's word, an epoch before a share without history gave them what it
+   * withheld, and one the room never reached opened what was written there once they were revoked (audit 5, M1). The
+   * server's epoch for the room raises the floor first, as any it names (`learnEpoch`): a note not open here since it
+   * last moved is known up to where it stands.
    */
-  epochsSince(room: string, held: number[], roomEpoch: number | undefined): number[] {
-    if (held.length === 0 || roomEpoch === undefined || !Number.isSafeInteger(roomEpoch)) return []
+  renewalEpochs(room: string, held: number[], roomEpoch: number | undefined, since: number | null): number[] {
+    if (held.length === 0) return []
+    if (roomEpoch !== undefined && Number.isSafeInteger(roomEpoch) && roomEpoch >= 0) this.learnEpoch(room, roomEpoch)
+    const floor = this.epochFloor(room)
     const newest = Math.max(...held)
-    const upTo = Math.min(roomEpoch, this.epochFloor(room), newest + MAX_EPOCH_JUMP)
-    const epochs: number[] = []
-    for (let epoch = newest + 1; epoch <= upTo; epoch += 1) epochs.push(epoch)
-    return epochs
+    const candidates = new Set(held)
+    if (roomEpoch !== undefined && Number.isSafeInteger(roomEpoch)) {
+      for (let epoch = newest + 1; epoch <= Math.min(roomEpoch, newest + MAX_EPOCH_JUMP); epoch += 1) candidates.add(epoch)
+    }
+    return [...candidates]
+      .filter((epoch) => Number.isSafeInteger(epoch) && epoch >= 0 && epoch <= floor && (since === null || epoch >= since))
+      .sort((a, b) => a - b)
   }
 
   /**
@@ -300,10 +328,11 @@ export class KeyRing {
    * An epoch below the floor is reported.
    */
   private learnEpoch(room: string, epoch: number): void {
-    // The epoch this device moved the room to itself, taken: its own decision, which the server cannot have made for it.
-    if (this.proposed.get(room) === epoch) {
+    // The epoch this device moved the room to itself, taken - from one proven, its own decision the server cannot have made.
+    const proposal = this.proposed.get(room)
+    if (proposal?.epoch === epoch) {
       this.proposed.delete(room)
-      this.prove(room, epoch)
+      this.raiseFloor(room, epoch, proposal.proves)
     }
     const floor = this.epochFloor(room)
     if (epoch > floor) {

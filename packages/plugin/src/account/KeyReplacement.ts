@@ -124,6 +124,11 @@ export class KeyReplacement {
     try {
       const rooms = (await this.api.ownedRooms(vault.vaultId)).rooms
       rooms.sort((a, b) => ORDER.indexOf(roomKind(a.room) ?? '') - ORDER.indexOf(roomKind(b.room) ?? ''))
+      // Which notes are this vault's is the index's to say: without it every note would be one no index names, and the
+      // server's folder for it would count (audit 5, H1). Files go by it too - an empty index purges every content.
+      if (rooms.some(({ room }) => roomKind(room) === 'doc') && !rooms.some(({ room }) => roomKind(room) === 'idx')) {
+        throw new KeyReplacementError(`${vault.name}: the server lists no index of this vault; nothing of it was written anew`)
+      }
       let settings: AccountSettings | null = null
       let index: Y.Doc | null = null
       let done = 0
@@ -241,6 +246,12 @@ export class KeyReplacement {
         const data = kept('frame', frame.seq, frame.epoch, opened) ? frame.data : await this.seal(rings.after, crypto.after, room, frame.epoch, opened, aad)
         request.frames.push({ seq: frame.seq, data })
       }
+      if (roomKind(room) === 'idx') {
+        // Every item of the index opened and signed, or the replacement cannot tell this vault's notes from anyone's: a
+        // server damaging one of them made every note one no index names (audit 5, H1).
+        const missing = [...snapshots.map((item) => item.opened), ...frames.map((item) => item.opened)].filter((opened) => !opened.ok).length
+        if (missing > 0) throw new KeyReplacementError(`${room}: ${missing} item(s) of the vault index do not open or are signed by nobody; nothing of the notes was written anew`)
+      }
       if (written) return doc
       if (roomKind(room) === 'doc') await this.sameTies(room, whole, rings, [...snapshots.map((item) => item.snapshot.epoch), ...frames.map((item) => item.frame.epoch)])
       await this.sealKeys(room, whole, rings.after, settings, request)
@@ -349,9 +360,23 @@ export class KeyReplacement {
     if (!agreed) {
       log.warn(`${room}: the server has the note in ${named ? `the folder ${named}` : 'no folder'}, this vault's index ${indexed ? `in the folder ${indexed}` : 'in none'}; only its own members count`)
     }
-    for (const [holder, epochs] of Object.entries(whole.keys)) {
+    // A room no index names holds nothing of this vault's: nothing is sealed to anyone. A writer's note in a folder needs
+    // nothing - its members derive its keys from the folder's -, and taken for the folder the server named, a private
+    // note whose index the server withheld had its keys sealed to that folder's members (audit 5, H1).
+    const unnamed = kind === 'doc' && !this.named(subject)
+    for (const [holder, epochs] of unnamed ? [] : Object.entries(whole.keys)) {
       const recipient = this.recipient(settings, room, holder, folder, false)
-      if (recipient) request.keys[holder] = await sealAll(epochs, recipient)
+      if (!recipient) continue
+      // Only epochs the room reached and from where this account gave it them: listed by the server, an epoch before a
+      // share without history, or one past the room's, was sealed anew to them (audit 5, M1). Either, and they keep the
+      // keys they held - which open nothing written anew - rather than get one they were never given.
+      const since = settings?.shareSince(room, holder) ?? null
+      const outside = epochs.filter((epoch) => !Number.isSafeInteger(epoch) || epoch < 0 || epoch > whole.epoch || (since !== null && epoch < since))
+      if (outside.length > 0) {
+        log.warn(`${room}: the server lists ${holder.slice(0, 8)} as holding epoch(s) ${outside.join(', ')}, which this account never gave them; nothing sealed anew to them`)
+        continue
+      }
+      request.keys[holder] = await sealAll(epochs, recipient)
     }
     // The server moves a room others write in, or one in a folder, to a new epoch - tied to the folder it names.
     if (whole.members.length === 0 && !named) return
@@ -370,8 +395,8 @@ export class KeyReplacement {
     }
     request.rotation = rotation
     // Tied to a folder the index does not have the note in, the next epoch is sealed to nobody: no device of this
-    // account writes under it either (`tieAgrees`).
-    if (named && !agreed) return
+    // account writes under it either (`tieAgrees`). Nor for a room no index names.
+    if ((named && !agreed) || unnamed) return
     for (const member of whole.members) {
       const recipient = this.recipient(settings, room, member, folder, true)
       if (!recipient) continue
