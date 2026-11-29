@@ -96,8 +96,8 @@ the middle; names, paths and Unicode; Docker capabilities and the entrypoint>`
 
 ## Hard limits (they protect the owner's real data and machine)
 - **Ports:** never use port 1234, which is the owner's real server, and never touch
-  `packages/server/data/`. A standalone server, if you need one, uses port 1236 or above,
-  `MYCEL_REGISTRATION=open`, and a scratch `MYCEL_DATA_DIR` in the OS temp directory. Stop it
+  `packages/server/data/`. A standalone server, if you need one, uses port 1237 or above (1236 is the
+  owner's session's), `HOST=127.0.0.1`, `MYCEL_REGISTRATION=open`, and a scratch `MYCEL_DATA_DIR` in the OS temp directory. Stop it
   afterwards with PowerShell `Stop-Process`; from Git Bash, `pkill` does not kill Windows
   processes. In-process servers on port 0 are preferred.
 - **Data:** do not read or touch anything outside this worktree and the OS temp directory.
@@ -112,6 +112,9 @@ the middle; names, paths and Unicode; Docker capabilities and the entrypoint>`
   - If a run dies of memory, run it again before suspecting the code.
 - **Environment:** Windows, Git Bash and PowerShell, Node 24, no Docker. Docker files can
   only be reasoned about.
+- **Shell:** never pass markdown or text with backticks through `node -e "..."` or another
+  double-quoted shell string (backticks become command substitution); write files with the Write
+  and Edit tools.
 
 ## What to hand back
 1. Write the full report to `docs/AUDIT<N>.md` in your worktree, in English, in the
