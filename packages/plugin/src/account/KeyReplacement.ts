@@ -21,6 +21,7 @@ import { AttachmentIndex } from '../sync/AttachmentIndex.js'
 import { BlobMissing, Blobs } from '../sync/Blobs.js'
 import { LockSeal, VaultLockedError, lockNonce, takeVaultLock, type HeldLock } from '../sync/VaultLock.js'
 import type { RoomCrypto } from '../sync/VaultSocket.js'
+import type { OpenLocalStore } from '../sync/DocHandle.js'
 import { log } from '../log.js'
 
 // Replacing every key of the account (`docs/PHASE8.md`, S2), the part after the
@@ -79,13 +80,44 @@ export class KeyReplacement {
   /** The folder the server names for a note room no index of this vault names (`room`). */
   private readonly unnamed = new Map<string, string | null>()
   private named: (docId: string) => boolean = () => false
+  /** Whether this device holds its own copy of the vault index being written anew (`localRecords`). */
+  private ownIndex = false
 
   constructor(
     private readonly api: ConnectApi,
     private readonly unlocked: Unlocked,
     private readonly vaults: OpenVault[],
-    private readonly options: { device: string; progress?: (progress: ReplacementProgress) => void }
+    private readonly options: {
+      device: string
+      progress?: (progress: ReplacementProgress) => void
+      /** The databases of a vault this device syncs, to read its own copy of the settings and the index; null for others. */
+      local?: (vaultId: string) => OpenLocalStore | null
+    }
   ) {}
+
+  /**
+   * This device's own copy of a vault's settings and index, as it last synced them. The server hands over the logs
+   * whole, and every item of an earlier state opens and is signed: given the settings as they stood before a revocation,
+   * or the index before a note left a folder, the replacement sealed every new key of the note to the person they no
+   * longer reach (audit 6, H1). Taken together with this copy, what was decided since stands. Read into documents of
+   * its own, so nothing is written to the databases.
+   */
+  private async localRecords(vaultId: string): Promise<{ settings: Uint8Array | null; index: Uint8Array | null }> {
+    const open = this.options.local?.(vaultId) ?? null
+    if (!open) return { settings: null, index: null }
+    const read = async (name: string): Promise<Uint8Array | null> => {
+      const doc = new Y.Doc()
+      const store = open(name, doc)
+      try {
+        await store.whenSynced
+        return doc.store.clients.size > 0 ? Y.encodeStateAsUpdate(doc) : null
+      } finally {
+        await store.destroy()
+        doc.destroy()
+      }
+    }
+    return { settings: await read(`mycel/${vaultId}/set`), index: await read(`mycel/${vaultId}/idx`) }
+  }
 
   private get previous(): PreviousKeys {
     const previous = this.unlocked.previous
@@ -124,13 +156,30 @@ export class KeyReplacement {
     try {
       const rooms = (await this.api.ownedRooms(vault.vaultId)).rooms
       rooms.sort((a, b) => ORDER.indexOf(roomKind(a.room) ?? '') - ORDER.indexOf(roomKind(b.room) ?? ''))
+      const local = await this.localRecords(vault.vaultId)
+      this.ownIndex = local.index !== null
       // Which notes are this vault's is the index's to say: without it every note would be one no index names, and the
       // server's folder for it would count (audit 5, H1). Files go by it too - an empty index purges every content.
-      if (rooms.some(({ room }) => roomKind(room) === 'doc') && !rooms.some(({ room }) => roomKind(room) === 'idx')) {
+      if (rooms.some(({ room }) => roomKind(room) === 'doc') && !rooms.some(({ room }) => roomKind(room) === 'idx') && !this.ownIndex) {
         throw new KeyReplacementError(`${vault.name}: the server lists no index of this vault; nothing of it was written anew`)
       }
       let settings: AccountSettings | null = null
       let index: Y.Doc | null = null
+      const withOwn = (doc: Y.Doc | null, own: Uint8Array | null): Y.Doc | null => {
+        if (!own) return doc
+        const merged = doc ?? new Y.Doc()
+        Y.applyUpdate(merged, own)
+        return merged
+      }
+      // What this device holds counts from the start: a room the server leaves out still names its notes.
+      if (local.settings) {
+        settings = new AccountSettings()
+        Y.applyUpdate(settings.doc, local.settings)
+      }
+      if (local.index) {
+        index = withOwn(null, local.index)
+        entries = index?.getMap<IndexEntry>(INDEX_FIELD) ?? null
+      }
       let done = 0
       for (const { room } of rooms) {
         if (!lock.active) throw new KeyReplacementError('The vault lock ended before the vault was written anew.')
@@ -139,10 +188,11 @@ export class KeyReplacement {
         if (kind === 'set' && doc) {
           settings = new AccountSettings()
           Y.applyUpdate(settings.doc, Y.encodeStateAsUpdate(doc))
+          if (local.settings) Y.applyUpdate(settings.doc, local.settings)
         }
         if (kind === 'idx' && doc) {
-          index = doc
-          entries = doc.getMap<IndexEntry>(INDEX_FIELD)
+          index = withOwn(doc, local.index)
+          entries = index?.getMap<IndexEntry>(INDEX_FIELD) ?? null
         }
         done += 1
         this.options.progress?.({ vault: vault.name, what: 'notes', done, of: rooms.length })
@@ -246,11 +296,13 @@ export class KeyReplacement {
         const data = kept('frame', frame.seq, frame.epoch, opened) ? frame.data : await this.seal(rings.after, crypto.after, room, frame.epoch, opened, aad)
         request.frames.push({ seq: frame.seq, data })
       }
-      if (roomKind(room) === 'idx') {
-        // Every item of the index opened and signed, or the replacement cannot tell this vault's notes from anyone's: a
-        // server damaging one of them made every note one no index names (audit 5, H1).
+      if (roomKind(room) === 'idx' && !this.ownIndex) {
+        // Without a copy of its own, every item of the index opened and signed, or the replacement cannot tell this vault's
+        // notes from anyone's: a server damaging one of them made every note one no index names (audit 5, H1). With one,
+        // an item that does not open keeps its bytes, as any other: a frame damaged on the server's disk stopped every
+        // device for good (audit 6, L3).
         const missing = [...snapshots.map((item) => item.opened), ...frames.map((item) => item.opened)].filter((opened) => !opened.ok).length
-        if (missing > 0) throw new KeyReplacementError(`${room}: ${missing} item(s) of the vault index do not open or are signed by nobody; nothing of the notes was written anew`)
+        if (missing > 0) throw new KeyReplacementError(`${room}: ${missing} item(s) of the vault index do not open or are signed by nobody, and this device holds no copy of it; nothing of the notes was written anew`)
       }
       if (written) return doc
       if (roomKind(room) === 'doc') await this.sameTies(room, whole, rings, [...snapshots.map((item) => item.snapshot.epoch), ...frames.map((item) => item.frame.epoch)])

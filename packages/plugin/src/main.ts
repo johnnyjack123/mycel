@@ -1434,6 +1434,8 @@ export default class MycelPlugin extends Plugin {
       const vaults = await this.session.allVaults(unlocked)
       await new KeyReplacement(this.api, unlocked, vaults, {
         device: this.deviceName(),
+        // Only a vault whose databases this Obsidian vault holds: nothing is made for one it does not.
+        local: (vaultId) => (this.claims.held().includes(vaultId) ? openIndexedDb : null),
         progress: ({ vault, what, done, of }) => notice.setMessage(`Mycel: writing "${vault}" anew under the new keys - ${what} ${done} of ${of}`)
       }).run()
       const finished = await this.session.finishReplacement(unlocked)

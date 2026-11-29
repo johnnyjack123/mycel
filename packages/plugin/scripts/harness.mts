@@ -537,7 +537,10 @@ export class Device {
   }
 
   private async carryOnReplacement(unlocked: Unlocked): Promise<Unlocked> {
-    await new KeyReplacement(this.api, unlocked, await this.session.allVaults(unlocked), { device: this.username }).run()
+    await new KeyReplacement(this.api, unlocked, await this.session.allVaults(unlocked), {
+      device: this.username,
+      local: (vaultId) => (this.locals.has(`mycel/${vaultId}/idx`) ? this.locals.open : null)
+    }).run()
     return this.session.finishReplacement(unlocked)
   }
 
