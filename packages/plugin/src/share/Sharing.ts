@@ -458,7 +458,9 @@ export class Sharing {
 
   /**
    * A contact confirmed anew after they replaced their keys: the keys they
-   * hold of this account's notes are sealed anew to their new one, and each
+   * hold of this account's notes are sealed anew to their new one - and the
+   * epochs since the newest of them, which a replacement of this account's
+   * left them out of (`KeyRing.epochsSince`) -, and each
    * note moves to a new epoch - whoever took their keys before could open
    * everything sealed to those, and opens nothing from here on. A note of a
    * shared folder moves on with the folder (`Folders.renewFor`).
@@ -471,7 +473,9 @@ export class Sharing {
       if (this.options.roles.get(room, account) === null) continue
       let epochs: number[]
       try {
-        epochs = (await this.api.sealedEpochs(room)).members[account] ?? []
+        const sealed = await this.api.sealedEpochs(room)
+        const held = sealed.members[account] ?? []
+        epochs = [...held, ...this.keys.epochsSince(room, held, sealed.epoch)]
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) continue
         throw error

@@ -4,7 +4,7 @@ import { IndexeddbPersistence } from 'y-indexeddb'
 import { CONTENT_FIELD, docRoom, type CollabUser } from '@mycel/shared'
 import { fromBase64, toBase64 } from '@mycel/shared/crypto'
 import type { HistoryStore } from './History.js'
-import type { RoomCrypto, RoomCursor, VaultSocket } from './VaultSocket.js'
+import type { LogPlace, RoomCrypto, RoomCursor, VaultSocket } from './VaultSocket.js'
 import { log } from '../log.js'
 
 // One note. The document is persisted locally before anything touches the
@@ -65,6 +65,8 @@ interface SavedCursor {
   lastEpoch?: number
   /** `lastEpoch` comes from frames alone (0.9.35); without it, from a version that also took a snapshot's. */
   framesOnly?: boolean
+  /** Where the log stood when it was read again from its start (`RoomCursor.recheck`). */
+  recheck?: LogPlace | null
   /** The first piece of the outbox still waiting (`outbox:<n>`); the others follow it without a gap. */
   outboxFrom?: number
   /** A payload waits for its acknowledgement, under `sending`. */
@@ -99,6 +101,7 @@ export class LocalCursor implements RoomCursor {
   syncedAt = 0
   epoch = 0
   lastEpoch = 0
+  recheck: LogPlace | null = null
   private sendingNow: Uint8Array | null = null
   private sendingStored = true
   private pieces: Piece[] = []
@@ -128,10 +131,13 @@ export class LocalCursor implements RoomCursor {
         cursor.syncedAt = saved.syncedAt ?? 0
         cursor.epoch = saved.epoch ?? 0
         cursor.lastEpoch = saved.lastEpoch ?? 0
+        cursor.recheck = saved.recheck ?? null
         if (cursor.lastEpoch > 0 && saved.framesOnly !== true) {
           // 0.9.33 and 0.9.34 took a snapshot's epoch for a place in the log and passed over the honest frames of
           // older epochs after it, for good (audit 3, H1). Read again from the start, once: what the document
-          // holds already, Yjs takes as nothing new. Below epoch 1 nothing was ever passed over.
+          // holds already, Yjs takes as nothing new. Below epoch 1 nothing was ever passed over. Where it stood is
+          // compared still: dropped with the place, a log restored meanwhile was taken unasked (audit 4, L1).
+          if (cursor.lastSeq > 0 && cursor.lastHash) cursor.recheck = { seq: cursor.lastSeq, hash: cursor.lastHash, content: cursor.lastContent }
           cursor.lastSeq = 0
           cursor.lastHash = null
           cursor.lastContent = null
@@ -265,6 +271,7 @@ export class LocalCursor implements RoomCursor {
       epoch: this.epoch,
       lastEpoch: this.lastEpoch,
       framesOnly: true,
+      ...(this.recheck ? { recheck: this.recheck } : {}),
       outboxFrom: this.from,
       sendingKept: this.sendingNow !== null
     }

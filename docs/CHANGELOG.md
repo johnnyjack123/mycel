@@ -8,6 +8,32 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 0.9 - hardening (from 2026-11-03, spec `docs/PHASE8.md`)
 
+- **0.9.36** (2026-11-29, branch `fix/audit4`; the user's rule of rounds: audits go on "bis der Audit Agent maximal
+  unkritische Dinge findet") - **the fourth audit's findings fixed.**
+  - **The fourth audit** (`docs/AUDIT4.md`) read the fixes of 0.9.35 (`audit-3`..`audit-4`) and found 1 high, 2
+    medium and 2 low findings, all reproduced. Every one is fixed; the scripts are `npm run test:audit4`, in CI.
+    Since it found more than low ones, a fifth audit reads these fixes.
+  - ***Replace all keys* no longer stops on a note's folder** (H1): a note that ever left a shared folder, a note
+    deleted in a folder whose share ended since, and a room a folder's writer made that no index names each stopped
+    the replacement - and with it, carried on at every start before anything syncs, all sync on every device, for
+    good. Past folder epochs are read, an unnamed room is written anew as the folder's, and where index and server
+    disagree only the note's own members count.
+  - **A note found in a writable folder's place stays this vault's until taken in** (M1): 0.9.35 asked before it
+    went into the folder, but its room had gone to the folder's owner already; answered "move it back out", it
+    never synced again.
+  - **A contact renewed after replacing their keys gets every epoch** (M2): the epoch a replacement began while they
+    were left out was never sealed to them, and what was written under it - in a note, or a whole shared folder -
+    was lost to them for good. The server takes keys of the epochs since the newest a member holds now (a **server
+    update**).
+  - **Smaller** (L1, L2): the migration of 0.9.35 still compares where a log stood while reading it again, so a
+    server restored meanwhile is noticed at the first start too; and the account's own frames no longer prove an
+    epoch, so a lying server cannot creep the floor up through them - a device writes only within a jump of what
+    it has proof of.
+  - Of the audit's notes: the joining window says what each choice does with a case clash.
+  - **Verified**: every script of the fourth audit ends without a `FAIL` (`test:audit4`; each failed before its fix),
+    the second's and third's still do, and every suite passed, one after another (`test:backup` with restic,
+    `socket`, `vault` and `folders` against a scratch server; `test:recovery` passed in its one run).
+
 - **0.9.35** (2026-11-29, branch `fix/audit3`; the user: "behebe alle Funde, auch die kleinen") - **the
   third audit's findings fixed.**
   - **The third audit** (`docs/AUDIT3.md`): a fresh agent attacked what changed since the second

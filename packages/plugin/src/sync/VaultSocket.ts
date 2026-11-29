@@ -133,6 +133,12 @@ export interface RoomCursor {
    * be older (audit 3, H1). Absent: 0.
    */
   lastEpoch?: number
+  /**
+   * Where this device stood in a log it reads again from its start (audit 3's H1, read again once): that frame is
+   * compared as `lastSeq`'s would be, until the room caught up. Dropped with the place, a server restored while the
+   * device was away was taken unasked at the first start of 0.9.35 (audit 4, L1).
+   */
+  recheck?: LogPlace | null
   /** The payload waiting for its acknowledgement. */
   sending: Uint8Array | null
   /** Whether changes made since that payload was sent wait in the outbox. */
@@ -148,6 +154,13 @@ export interface RoomCursor {
   dropOutbox(): void
   /** Called after every change; debounce inside. `urgent` stores at once. */
   persist(urgent?: boolean): void
+}
+
+/** A frame of a log as this device saw it: its seq and both fingerprints (`RoomCursor.lastHash`, `lastContent`). */
+export interface LogPlace {
+  seq: number
+  hash: string
+  content: string | null
 }
 
 /** Where this device left a note's log: its last frame's seq and fingerprint. */
@@ -482,14 +495,16 @@ export class VaultSocket {
   private subscribe(registration: Registration): void {
     const cursor = registration.options.cursor
     const lastSeq = cursor.lastSeq
-    registration.verify =
-      lastSeq > 0 && cursor.lastHash
+    const recheck = cursor.recheck && lastSeq < cursor.recheck.seq ? cursor.recheck : null
+    registration.verify = recheck
+      ? { seq: recheck.seq, hash: recheck.hash, content: recheck.content, state: 'pending' }
+      : lastSeq > 0 && cursor.lastHash
         ? { seq: lastSeq, hash: cursor.lastHash, content: cursor.lastContent, state: 'pending' }
         : { seq: 0, hash: null, content: null, state: 'none' }
     this.send((encoder) => {
       encoding.writeVarUint(encoder, MUX.subscribe)
       encoding.writeVarString(encoder, registration.room)
-      encoding.writeVarUint(encoder, registration.verify.state === 'pending' ? lastSeq - 1 : lastSeq)
+      encoding.writeVarUint(encoder, registration.verify.state === 'pending' && !recheck ? lastSeq - 1 : lastSeq)
       encoding.writeVarUint(encoder, registration.options.create === false ? 0 : 1)
       const folder = registration.options.folder
       if (folder && registration.options.create !== false) encoding.writeVarString(encoder, folder)
@@ -507,6 +522,10 @@ export class VaultSocket {
     // Without what the frame said, the bytes are all there is to go by.
     if (verify.content === null) verify.state = 'mismatch'
     return false
+  }
+
+  private otherLog(registration: Registration, seq: number): boolean {
+    return registration.verify.state === 'mismatch' && seq >= registration.verify.seq
   }
 
   /** Other bytes, same content: written anew under replaced keys, still the log this device knew. */
@@ -597,6 +616,7 @@ export class VaultSocket {
             cursor.held = true
             cursor.lastSeq = 0
             cursor.lastHash = null
+            cursor.recheck = null
             // Another log, read from its start: its epochs from the first.
             cursor.lastEpoch = 0
             cursor.persist(true)
@@ -605,6 +625,8 @@ export class VaultSocket {
           }
           cursor.epoch = epoch
           if (!cursor.held) cursor.syncedAt = Date.now()
+          // The place it was read again from came back as this device saw it, or lies behind it already.
+          if (cursor.recheck && cursor.lastSeq >= cursor.recheck.seq) cursor.recheck = null
           cursor.persist()
           if (!registration.synced) {
             registration.synced = true
@@ -804,6 +826,9 @@ export class VaultSocket {
     const hash = await fingerprint(data)
     // Other bytes than this device saw: only what the frame says can tell, once it is open.
     const comparing = this.sameBytes(registration, seq, hash) === false && registration.verify.state === 'pending'
+    // Another log from the compared frame on: nothing of it moves the cursor before the room is held (`caughtUp`), or a
+    // connection lost in between forgot the difference.
+    if (this.otherLog(registration, seq)) return
     // The catch-up and the live stream can overlap by a frame or two, and the
     // catch-up starts one frame early on purpose: that one is only compared.
     if ((seq <= cursor.lastSeq && !comparing) || registration.stalled) return
@@ -819,7 +844,7 @@ export class VaultSocket {
     const frame = unpackFrame(plaintext)
     const content = await fingerprint(frame ? frameContent(frame) : plaintext)
     if (comparing) this.sameContent(registration, seq, content)
-    if (seq <= cursor.lastSeq) return
+    if (seq <= cursor.lastSeq || this.otherLog(registration, seq)) return
     const verdict = frame ? await registration.options.crypto.check('frame', seq, epoch, frame) : 'forged'
     if (registration.dead) return
     if (verdict === 'unknown') {

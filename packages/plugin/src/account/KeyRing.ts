@@ -122,6 +122,8 @@ export class KeyRing {
   private behind: ((room: string, epoch: number, floor: number) => void) | null = null
   /** Rooms already reported as moved back, so the log says it once per epoch. */
   private readonly toldBehind = new Map<string, number>()
+  /** room -> the epoch this device last chose to move it to (`nextEpoch`): proof once the server names it. */
+  private readonly proposed = new Map<string, number>()
   /** Rooms whose server named an epoch too far past any proven, so the log says it once per epoch. */
   private readonly toldUnproven = new Map<string, number>()
   private othersWroteListener: ((room: string) => void) | null = null
@@ -198,15 +200,38 @@ export class KeyRing {
     return Math.max(local, this.epochRecord?.floor(room) ?? 0)
   }
 
-  /** The epoch a room moves to next: past the server's, and past every one known here. */
+  /**
+   * The epoch a room moves to next: past the server's, and past every one known here - but from no server's epoch further
+   * than this device may write under (`writable`): moved there, the epoch would count as proof (`learnEpoch`), and the
+   * server could have the owner's own rotations creep the floor up. Where the server is further, it refuses the step.
+   */
   nextEpoch(room: string, serverEpoch: number): number {
-    return Math.max(serverEpoch, this.epochFloor(room)) + 1
+    const floor = this.epochFloor(room)
+    const next = Math.max(Math.min(serverEpoch, this.writable(room)), floor) + 1
+    this.proposed.set(room, next)
+    return next
+  }
+
+  /**
+   * The highest epoch this device writes under: the floor, or a jump past the highest it has proof of. Under any epoch
+   * the server named, its frames - its own signature - proved that epoch to the account's other devices, whose floor then
+   * rose a jump further, round after round, until no jump the server takes reached past it (audit 4, L2).
+   */
+  private writable(room: string): number {
+    return Math.max(this.epochFloor(room), this.provenEpoch(room) + MAX_EPOCH_JUMP - 1)
   }
 
   /** Whether the server's epoch for a room is one this device may write under. */
   private epochHolds(room: string, epoch: number): boolean {
     const floor = this.epochFloor(room)
-    if (epoch >= floor) return true
+    if (epoch >= floor && epoch <= this.writable(room)) return true
+    if (epoch >= floor) {
+      if (this.toldUnproven.get(room) !== epoch) {
+        this.toldUnproven.set(room, epoch)
+        log.warn(`${room}: the server says epoch ${epoch}, more than a jump past any this device has proof of (${this.provenEpoch(room)}); nothing is written under it`)
+      }
+      return false
+    }
     if (this.toldBehind.get(room) !== epoch) {
       this.toldBehind.set(room, epoch)
       log.error(`${room}: the server says epoch ${epoch}, but this account knew epoch ${floor}; nothing is written under the earlier key`)
@@ -245,12 +270,41 @@ export class KeyRing {
   }
 
   /**
+   * The epochs a member renewed after replacing their keys is sealed besides those they hold: every one since the newest
+   * of them up to the room's epoch, which a replacement made while they were left out of it (audit 4, M2). None past the
+   * floor, nor more than a jump: a key of an epoch the room never reached, sealed at the server's word, would open what
+   * is written there once the member is gone.
+   */
+  epochsSince(room: string, held: number[], roomEpoch: number | undefined): number[] {
+    if (held.length === 0 || roomEpoch === undefined || !Number.isSafeInteger(roomEpoch)) return []
+    const newest = Math.max(...held)
+    const upTo = Math.min(roomEpoch, this.epochFloor(room), newest + MAX_EPOCH_JUMP)
+    const epochs: number[] = []
+    for (let epoch = newest + 1; epoch <= upTo; epoch += 1) epochs.push(epoch)
+    return epochs
+  }
+
+  /**
+   * A whole log read at once (*Replace all keys*): the epoch the room stands in, below which a folder's tie is the note's
+   * past. Without it every past epoch counted as the current one, and a note that ever left a shared folder stopped the
+   * replacement, and all sync, for good (audit 4, H1).
+   */
+  standsIn(room: string, epoch: number): void {
+    this.raiseFloor(room, epoch, false)
+  }
+
+  /**
    * What the server said a room's epoch is: the floor rises with it - but only so far past what this device has proof
    * of that the owner can still move the room past the floor in one jump the server takes. Named 1025 past it once, the
    * floor stood where no jump reached, and the room was blocked for good on every device of the account (audit 3, L1).
    * An epoch below the floor is reported.
    */
   private learnEpoch(room: string, epoch: number): void {
+    // The epoch this device moved the room to itself, taken: its own decision, which the server cannot have made for it.
+    if (this.proposed.get(room) === epoch) {
+      this.proposed.delete(room)
+      this.prove(room, epoch)
+    }
     const floor = this.epochFloor(room)
     if (epoch > floor) {
       const proven = this.provenEpoch(room)
@@ -465,8 +519,9 @@ export class KeyRing {
   ): Promise<FrameVerdict> {
     const verdict = await frameVerdict(this.signerPublicKey(owner), owner, room, epoch, tie, kind, frame)
     if (verdict === 'ok') {
-      // Opened under the epoch's key and signed by someone who may write there: the epoch is no word of the server's.
-      this.prove(room, epoch)
+      // Opened under the epoch's key and signed by someone else who may write there: the epoch is no word of the server's.
+      // This account's own signature is none: its devices write under whatever epoch the server names (audit 4, L2).
+      if (frame.author !== this.account.accountId) this.prove(room, epoch)
       if (owner === this.account.accountId && frame.author !== owner && !this.toldWritten.has(room)) {
         this.toldWritten.add(room)
         this.othersWroteListener?.(room)

@@ -870,6 +870,15 @@ try {
     // backup, or moving it back) takes it past that one at once (invariant 33).
     await rotate(alice, 4, { [bob]: 'k4' })
     check((await hub.keys(bob, turningRoom)).epoch === 4, 'and past epochs it never had, in one step', (await hub.keys(bob, turningRoom)).epoch)
+    // Sealing anew adds only the epochs since a member's newest key up to the room's (audit 4, M2): one a replacement left
+    // them out of. Never one before it they lacked, nor one the room has not reached.
+    check((await hub.sealedEpochs(alice, turningRoom)).epoch === 4, 'the owner learns the epoch the room is in, with who holds which')
+    check(
+      (await status(() => hub.reseal(alice, turningRoom, { [bob]: { '2': 'k2' } }))) === 400,
+      'sealing anew gives nobody an epoch before the newest they hold that they lacked'
+    )
+    check((await status(() => hub.reseal(alice, turningRoom, { [bob]: { '5': 'k5' } }))) === 400, 'nor one the room has not reached')
+    check((await hub.keys(bob, turningRoom)).keys['2'] === undefined, 'and nothing of such a request is kept')
   }
 
   // --- replacing every key of an account ---------------------------------------------------
