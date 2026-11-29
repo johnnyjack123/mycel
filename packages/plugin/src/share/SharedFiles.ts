@@ -7,6 +7,7 @@ import type { AttachmentStore } from '../sync/AttachmentStore.js'
 import type { DocHandle } from '../sync/DocHandle.js'
 import type { DocStore } from '../sync/DocStore.js'
 import { numbered } from '../sync/renames.js'
+import { vaultHolds } from '../sync/vaultPaths.js'
 import { versionStep } from './sharedVersion.js'
 import { log } from '../log.js'
 
@@ -438,7 +439,7 @@ export class SharedFiles {
       .map((segment) => segment.replace(/^[. ]+|[. ]+$/g, ''))
       .filter(Boolean)
       .join('/')
-    const taken = (path: string): boolean => Boolean(this.app.vault.getAbstractFileByPath(path) || this.attachments.fileAt(path))
+    const taken = (path: string): boolean => vaultHolds(this.app.vault, path) || Boolean(this.attachments.fileAt(path))
     const first = `${root}/${clean}`
     if (!isFilePath(first)) {
       log.error(`${note.file.path}: the link ${JSON.stringify(ref)} makes no file path (${vaultPathProblem(first) ?? 'a note'}); its file is left out`)

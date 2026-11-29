@@ -482,6 +482,23 @@ export function verifyContactRemoval(publicKey: Bytes, remover: string, removed:
   return verifySignature(publicKey, contactRemovalMessage(remover, removed, at), signature)
 }
 
+function contactReplacementMessage(account: string, at: number): string {
+  return `contact-replaced|${account}|${at}`
+}
+
+/**
+ * An account's word that it replaced every key, signed with the signing key it replaced - the one its contacts
+ * pinned. Only ever a reason to trust less: whoever holds that key, a thief too, can say it, and nothing new is
+ * taken on it; what it stops is the server saying it alone (audit 2, M11).
+ */
+export function signContactReplacement(signingKey: CryptoKey, account: string, at: number): Promise<string> {
+  return sign(signingKey, contactReplacementMessage(account, at))
+}
+
+export function verifyContactReplacement(publicKey: Bytes, account: string, at: number, signature: string): Promise<boolean> {
+  return verifySignature(publicKey, contactReplacementMessage(account, at), signature)
+}
+
 /** What the owner signs for a key it seals: which room and epoch, for whom, and the sealed box itself. */
 async function sealedKeyMessage(room: string, epoch: number, recipient: string, sealed: string): Promise<string> {
   return `sealed-key|${room}|${epoch}|${recipient}|${toHex(await sha256(utf8(sealed)))}`

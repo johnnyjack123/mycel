@@ -1621,11 +1621,15 @@ try {
     )
     await hub.sweep(at + 60_000)
     check(
-      existsSync(join(dataDir, 'users', una, gone)) && (await hub.members(una, ownNote)).members.some((member) => member.account === vic),
+      existsSync(join(dataDir, 'users', una, gone)) && (await hub.members(vic, ownNote)).members.some((member) => member.account === vic),
       'a sweep before its time touches nothing; its shares go on'
     )
+    // Its owner reaches none of its rooms meanwhile (audit 2, L9) - a member still does, above.
+    check((await status(() => hub.members(una, ownNote))) === 403, 'deleted, its owner reaches none of its rooms', await status(() => hub.members(una, ownNote)))
     await accounts.restoreVault(una, gone, 'owner')
     check(((await accounts.get(una)) as StoredAccount).vaults[gone] !== undefined, 'taken back within the week, it is there again')
+    hub.vaultRestored(gone)
+    check((await hub.members(una, ownNote)).members.some((member) => member.account === vic), 'taken back, its owner reaches its rooms again')
 
     await accounts.deleteVault(una, gone, 'admin', undefined, VAULT_DELETE_GRACE_MS, at + 1)
     check((await status(() => accounts.restoreVault(una, gone, 'owner'))) === 409, "one the server's admin deleted, only the admin takes back")

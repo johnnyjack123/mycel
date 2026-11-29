@@ -374,9 +374,21 @@ export function createHttpApp(
     const accountId = await user(request, reply)
     if (!accountId) return undefined
     return guarded(request, reply, async () => {
-      await accounts.replaceKeys(accountId, request.body as ReplaceKeysRequest)
+      const body = request.body as ReplaceKeysRequest
+      const announcement = body?.announcement
+      if (
+        !announcement ||
+        !Number.isSafeInteger(announcement.at) ||
+        typeof announcement.signature !== 'string' ||
+        announcement.signature.length === 0 ||
+        announcement.signature.length > 512
+      ) {
+        throw new AccountError(400, "the contacts' notice is missing")
+      }
+      await accounts.replaceKeys(accountId, body)
       hub.disconnect(accountId)
-      for (const contact of await contacts.replaced(accountId)) hub.notify(contact, 'contact-replaced', { account: accountId })
+      const told = { at: announcement.at, signature: announcement.signature }
+      for (const contact of await contacts.replaced(accountId, told)) hub.notify(contact, 'contact-replaced', { account: accountId })
       return session(accountId)
     })
   })
@@ -576,7 +588,9 @@ export function createHttpApp(
   app.post<{ Params: { vaultId: string } }>(`${API.vaults}/:vaultId/restore`, async (request, reply) => {
     const accountId = await user(request, reply)
     if (!accountId) return undefined
-    return changed(accountId, accounts.bundle(await accounts.restoreVault(accountId, request.params.vaultId, 'owner')))
+    const restored = accounts.bundle(await accounts.restoreVault(accountId, request.params.vaultId, 'owner'))
+    hub.vaultRestored(request.params.vaultId)
+    return changed(accountId, restored)
   })
 
   // --- contacts ------------------------------------------------------------------

@@ -40,33 +40,38 @@ than it used to - a code refused, a replacement stopped - were adjusted to say s
 | H2 | Once anyone else could write in a note (`AccountSettings.othersMayHaveWritten`, kept after the role goes), sharing again claims no link and approves no file. |
 | H3 | A file never agreed on where someone else's written note lies is set aside as `Name (own copy).md`, outside a shared folder (`setAsideFor`); duplicates of different owners or folders are moved apart, not merged. |
 | H4 | A frame no key of its epoch opens is an empty change - only where that key opens something else of the epoch; otherwise the replacement stops, nothing changed (a wrong tie would have emptied a history). |
-| H5 | Presence at most 64 KiB, 30 a second after a burst of 500; a connection more than 64 MiB behind is closed (it catches up from the log); 48 connections per account. **Left:** logs are still read whole per request (`logResponse`, `GET /times`). |
+| H5 | Presence at most 64 KiB, 30 a second after a burst of 500; a connection more than 64 MiB behind is closed (it catches up from the log); 48 connections per account. 0.9.34: whole logs and `GET /times` are read at most 8 at a time per account and 24 in all, 256 waiting, beyond that `429` (`RoomHub.heavy`) - still whole, but no account can have the server read thousands at once. |
 | M1 | Files above the device's download limit are "left on the server" (`JoinPlan.heldBack`), never deleted by overwriting. |
 | M2 | An unsent edit counts as a change here: the note is kept against a delete elsewhere, and sent. |
 | M3 | Attempts are taken before they are checked (`AddressGuard.begin`/`end`): a burst is no more than one by one. |
 | M4 | Keys someone sends are looked up as own entries only (`own`). |
 | M5 | The network check before reading a backup back too; `s3://host`, `s3:host:port`, IPv4 in hex IPv6; a name that does not resolve is refused; only restic's schemes are cloud locations. |
-| M6 | A compacted log counts only if its snapshot reaches the frame the cache followed; otherwise it is a divergence, which holds the retention. **Left:** withheld blobs and newly unreadable frames are not counted toward the hold. |
+| M6 | A compacted log counts only if its snapshot reaches the frame the cache followed; otherwise it is a divergence, which holds the retention. 0.9.34: ten or more notes and files than the run before that could not be read whole - content withheld or damaged, frames no key opens - hold it too (`moreUnreadable`, `JobState.incomplete`). |
 | M7 | Starting points and rewrites within the quota; unfinished uploads counted, at most 32 per vault, gone after a day untouched. |
 | M8 | An epoch jumps by at most 1024; a share with history at most 4096 epochs, its keys counted against the quota. |
 | M9 | An own note's epoch is read under a folder's key only when the index has it there (for the room's epoch and later; earlier ones are its past); held back, never dropped. |
 | M10 | A frame below the highest epoch applied in its room is dropped (`RoomCursor.lastEpoch`; reset when another log is read from its start). |
-| M11 | `Sharing.renewFor` skips rooms not given to that account. **Left:** `contact-replaced` is still the server's unsigned word - it can only make a contact confirm again. |
+| M11 | `Sharing.renewFor` skips rooms not given to that account. 0.9.34: `contact-replaced` is signed with the signing key replaced (`signContactReplacement`, `ReplaceKeysRequest.announcement`) and waits in each contact's inbox, so a device away then hears it too; a device takes a contact for replaced only on that signature. |
 | M12 | The replacement's rings get the index's folders; every epoch keeps the tie it was read under, the current one must match the index. |
 | L1 | Retention counts from the later of a delete and this device first seeing it (`StateStore.seenDeleted`). |
 | L2 | Folder entries are read only as objects with a path (`entryOf`). |
 | L3 | A room someone else made, still empty, goes to the folder whose writer makes a note of it (`unused`, `dropRoom`). |
 | L4 | A share naming an id the index knows as another's is refused. |
 | L5 | Overwriting leaves notes this account shares to the merge; the state is flushed before the join counts as done. |
-| L6 | A vault copy cut short is removed. **Left:** free space is not checked first - the plugin cannot ask for it. |
+| L6 | A vault copy cut short is removed. **Accepted:** free space is not checked first - Obsidian gives a plugin no way to ask for it, and going around the gate for it (`fs.statfs`) is what invariant 31 forbids. A copy that fails for space is removed and the join stops before anything changed. |
 | L7 | Files larger than the server takes are left out of the comparison. |
-| L8 | Room names checked before they become cache files; one invitation pairs one vault; pax headers at most 1 MiB; snapshots tagged by vault and forgotten by that tag. **Left:** idle sessions, `checkTask` outside the queue, a pairing replaced on the sync server's word, `GOOGLE_APPLICATION_CREDENTIALS`. |
-| L9 | Access asked again before a subscriber is added; no restore once a deleted vault's time is up; at most 100 vaults per account. **Left:** `user remove` drops `deletedVaults` (their ids could be taken again by someone who learned them); owner REST routes do not ask `deletedVaults`. |
-| L10 | Paths a shared folder names must also hold on Windows (`portablePathProblem`); the epoch floor counts sealed keys only once their signature holds. **Left:** case-only and NFC/NFD collisions. |
+| L8 | Room names checked before they become cache files; one invitation pairs one vault; pax headers at most 1 MiB; snapshots tagged by vault and forgotten by that tag. 0.9.34: a session idle for 30 minutes ends; repositories are checked one at a time, in the queue's order; `GOOGLE_APPLICATION_CREDENTIALS` is no longer passed to restic. **Accepted:** a pairing is replaced on the sync server's word about the account - it takes an operator's invitation and a malicious sync server, reads nothing (the vault's key comes only from its owner's device) and only stops that vault's backups; refusing it would refuse pairing again after *Replace all keys*. |
+| L9 | Access asked again before a subscriber is added; no restore once a deleted vault's time is up; at most 100 vaults per account. 0.9.34: `user remove` keeps the account's vault ids as `retired` and none is ever made again; a deleted vault's rooms answer its owner as no one's until it is restored (`RoomHub.deletedVaultIds`). |
+| L10 | Paths a shared folder names must also hold on Windows (`portablePathProblem`); the epoch floor counts sealed keys only once their signature holds. 0.9.34: a name is taken whenever a file or note has it but for its case or composition (`pathKey`, `vaultFind`, `pathTaken`), and a note or file the index has at such a name is not created from the server - Windows, macOS and phones take the two for one file -, said once (`scripts/audit2/case-only-collision.mts`). |
 
-**Known and left, besides those above:** a new device catching up from zero cannot tell a note's past
-ties from forged ones - a malicious server and a folder's writer together could slip text into history
-it reads for the first time (M9 holds for the epoch the room is in, M10 for later frames).
+**Known and left for after 1.0.0:** a new device catching up from zero cannot tell a note's past
+ties from forged ones - a malicious server and a writer of a shared folder together could slip text into
+a history that device reads for the first time (M9 holds for the epoch the room is in, M10 for later
+frames, and every device that saw the note before keeps rejecting it). Closing it needs a tie the owner
+signs, kept by the server with the tie, and for a note a writer made in the folder a proof that it was
+born there - the server knows every room id, so a writer's word alone would do for any note. That reaches
+into how every key of a shared folder is read; not changed for 1.0.0, since it takes the server and a
+writer the owner chose, together, against a device new to the note.
 
 ## Summary
 

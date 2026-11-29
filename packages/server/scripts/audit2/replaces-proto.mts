@@ -74,4 +74,5 @@ try {
   await server.close()
   rmSync(root, { recursive: true, force: true })
 }
-process.exit(failed ? 1 : 0)
+// Ended on its own: process.exit while the server's last handles close trips an assertion in libuv on Windows.
+process.exitCode = failed ? 1 : 0

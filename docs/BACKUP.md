@@ -128,6 +128,61 @@ again, nothing more - the repositories are not in it. A
 vault connected again finds its repository in its folder and carries on with it,
 given the password it had.
 
+### Keeping it out of your network
+
+Whoever takes the container over - through a flaw in the backup server, restic, rclone
+or Node - has what the container has: the keys of the vaults connected to it, and the
+network. The compose file leaves it only the capabilities its start needs and sets
+`no-new-privileges` (0.9.34, `docs/SERVER.md`); without the Docker socket mounted and
+without `privileged`, getting from the container onto the host takes a flaw in the Linux
+kernel itself, so keep the host updated. The network is the open side: by default a
+container reaches everything its host reaches - the router's page, a NAS, the host's own
+SSH. Close it on the host. Docker leaves the chain `DOCKER-USER` to you for that and never
+rewrites it; the host's own services - SSH, Pi-hole's page - are reached through `INPUT`
+instead.
+
+Give the backup server's network a fixed name, in `docker-compose.backup.yml` (on a running
+setup, `docker compose -f docker-compose.backup.yml down` first, then `up -d`):
+
+```yaml
+networks:
+  default:
+    driver_opts:
+      com.docker.network.bridge.name: br-mycel-backup
+```
+
+Then, on the host as root - the addresses are examples. Let through the address the sync
+server's name resolves to *inside the container* (`mycel-backup check` shows it) and a NAS
+you named in `MYCEL_BACKUP_ALLOW_HOSTS`; everything else in private address space is
+refused, the internet stays open for the clouds:
+
+```bash
+iptables -N MYCEL-BACKUP 2>/dev/null || iptables -F MYCEL-BACKUP
+iptables -A MYCEL-BACKUP -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+iptables -A MYCEL-BACKUP -o br-mycel-backup -j RETURN    # its own network: the sync server's container, in one compose project
+iptables -A MYCEL-BACKUP -d 192.168.1.10 -p tcp -m multiport --dports 443,1234 -j RETURN    # the sync server
+iptables -A MYCEL-BACKUP -d 10.0.0.0/8 -j REJECT
+iptables -A MYCEL-BACKUP -d 172.16.0.0/12 -j REJECT
+iptables -A MYCEL-BACKUP -d 192.168.0.0/16 -j REJECT
+iptables -A MYCEL-BACKUP -d 100.64.0.0/10 -j REJECT
+iptables -A MYCEL-BACKUP -d 169.254.0.0/16 -j REJECT
+iptables -C DOCKER-USER -i br-mycel-backup -j MYCEL-BACKUP 2>/dev/null || iptables -I DOCKER-USER -i br-mycel-backup -j MYCEL-BACKUP
+# The host itself, on every one of its addresses:
+iptables -C INPUT -i br-mycel-backup -m conntrack --ctstate NEW -j REJECT 2>/dev/null || iptables -I INPUT -i br-mycel-backup -m conntrack --ctstate NEW -j REJECT
+```
+
+Name resolution keeps working: Docker answers the container's queries itself and asks on from
+the host. Try it - this should print `refused`:
+
+```bash
+docker compose -f docker-compose.backup.yml exec mycel-backup sh -c 'wget -q -T 3 -O /dev/null http://192.168.1.1 && echo reached || echo refused'
+```
+
+The rules are gone after a reboot unless kept: `iptables-save > /etc/iptables/rules.v4` with
+the package `iptables-persistent`, for example. With IPv6 on Docker's networks, the same with
+`ip6tables` for `fc00::/7` and `fe80::/10`. The sync server's container can be closed in the
+same way; it needs nothing in your network at all.
+
 ### When connecting fails
 
 "No backup server answers this invitation" in Obsidian means the sync server knows no

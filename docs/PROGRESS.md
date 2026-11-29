@@ -1,9 +1,9 @@
 # Progress
 
-_Last updated: 2026-11-27 · **Phase: the device run before 1.0.0.** 0.9 - hardening and the
+_Last updated: 2026-11-29 · **Phase: the device run before 1.0.0.** 0.9 - hardening and the
 security audit - is built. The user started afresh on 2026-11-13 and is trying everything on
-real devices. Each thing they find or ask for becomes the next patch: 0.9.19 to 0.9.33 so far.
-Current version: **0.9.33** (branch `fix/audit2`, which holds `fix/cosmetics`; 0.9.32 is `latest-build`).
+real devices. Each thing they find or ask for becomes the next patch: 0.9.19 to 0.9.34 so far.
+Current version: **0.9.34** (branch `fix/audit2-rest`; 0.9.33 is on `main`).
 1.0.0 follows once everything is verified on devices, then publishing, if the user wants it._
 
 ## Where we are
@@ -62,13 +62,17 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 0.9.31 | 11-27 | Found by the user: a note one side only added to was not always listed to compare (one open in an editor while its device joined). Their decision: a range of lines in "Compare versions", across what both have. |
 | 0.9.32 | 11-27 | Found by the user: the range worked but was unintuitive. Their design: lines dragged in "Compare versions", as cards on a board - anywhere in the middle, several at once. |
 | 0.9.33 | 11-27 | The user's findings around a rollback and a restore, *Overwrite the server with this vault* (their wish of 11-13), and the second audit: 3 critical, 5 high, 12 medium, 10 low findings, fixed (`docs/AUDIT2.md`). |
+| 0.9.34 | 11-29 | The user: what the second audit left, closed for a clean 1.0 - heavy reads queued, a signed notice of replaced keys, more unreadable holding the retention, names a case apart, the backup server's smaller points, Docker hardened; three points accepted with their reason (`docs/AUDIT2.md`). |
 
 **Next:**
-1. The user installs 0.9.33 (a **server update** this time: the server's and the backup
-server's fixes of the second audit) and tries what it brings ("Still to try on devices"). No more
-   features are planned for 1.0.0 (the user: "von meiner Seite für v1.0 ready").
-2. The second audit (`docs/AUDIT2.md`) is done and fixed: what is left of it is listed there under
-   "What became of it" - the user decides whether any of it waits for 1.0.0.
+1. The user installs 0.9.34 (a **server update** again: both servers changed, and the compose
+   files - `security_opt`, `cap_drop`, `cap_add` - are worth taking over into their own) and tries
+   what 0.9.33 and 0.9.34 bring ("Still to try on devices"). No more features are planned for
+   1.0.0 (the user: "von meiner Seite für v1.0 ready").
+2. Recommended to the user (2026-11-29), not started: a third, focused audit of what 0.9.33 and
+   0.9.34 changed - the fixes of the second audit touched keys, epochs, joining and the backup
+   server's retention, and the second audit found most of its findings exactly in paths added after
+   the first. Only on the user's word.
 3. Then 1.0.0. What it needs besides is the user's call: publishing, item 12 (a release tagged
    `x.y.z`, the README, the Docker images still private).
 
@@ -104,6 +108,12 @@ server's fixes of the second audit) and tries what it brings ("Still to try on d
 ### Still to try on devices
 
 What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newest first:
+- **0.9.34:** both containers started with the hardened compose files (they start, `invite` works
+  through `docker compose exec`, the backup server still reaches the sync server and backs up); a
+  contact told of *Replace all keys* while their Obsidian was closed sees it at its next start; on
+  Windows, a note `plan.md` made on another device beside an existing `Plan.md` is not created, with
+  a notice (Obsidian's own `create` on Windows was never tried - it may open the other file, which
+  is why the plugin now stops before it).
 - **0.9.33** (once built): *Overwrite the server with this vault* in the joining window (a
   device after *Disconnect this vault*), its second question, and the other device following;
   "Backed up on this device" after a rollback or restore without a backup server; *Undo in the
@@ -245,13 +255,8 @@ Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
 
 ## In flight / half-finished
 
-- **`fix/audit2`** (2026-11-27), which holds **`fix/cosmetics`**: 0.9.33, to merge once CI is green.
-  Before the audit's fixes, `fix/cosmetics` held (pushed, not merged, no version - the user: no build
-  needed at once): Everything of 0.9.33 in the CHANGELOG: *Overwrite the server with this vault*, a mark
-  not shown twice beside a tick alike, the windows of a backup on this device alone and of undo,
-  the hint line of "Compare versions" and the Time Machine's legend. Every suite it touches is
-  green (merge, load, sync, join, timemachine, rollback). To go out with the second audit's
-  fixes as 0.9.33.
+- **`fix/audit2-rest`** (2026-11-29): 0.9.34, to merge once CI is green - what the second audit
+  left (CHANGELOG). `fix/audit2` and `fix/cosmetics` (0.9.33) are merged.
 
 Besides it, every branch on the remote is merged into `main`, except `debug/start-race`. It holds
 only temporary logging from chasing a CI failure of 0.9.6 (CHANGELOG), and it can go. Deleting
@@ -440,6 +445,17 @@ How to run the end-to-end suites without touching the user's server is in CLAUDE
 ---
 
 ## Log
+
+### 2026-11-29
+- The user asked about Docker: whether a taken-over container reaches the home network (by default
+  yes, whatever the host reaches), whether 192.168.x can be closed with the internet left open (yes:
+  `DOCKER-USER`, plus `INPUT` for the host's own services), how far root is (without the socket and
+  `privileged`, a kernel flaw away), and whether someone patient with Claude Code could break out
+  (not without such a flaw). Their wish: "what you left open, so 1.0 is clean". Built as 0.9.34 on
+  `fix/audit2-rest`: H5, M6, M11, L8, L9 and L10 closed, Docker hardened and the network closing
+  written up in `docs/BACKUP.md`; L6, the pairing of L8 and a note's past ties for a device new to
+  it accepted with their reasons in `docs/AUDIT2.md`. The case check found a race of its own (two
+  pulls side by side). Recommended a third, focused audit of 0.9.33 and 0.9.34; not started.
 
 ### 2026-11-27
 - The second audit came back: 3 critical, 5 high, 12 medium, 10 low (`docs/AUDIT2.md`). Every

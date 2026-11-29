@@ -8,6 +8,38 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 0.9 - hardening (from 2026-11-03, spec `docs/PHASE8.md`)
 
+- **0.9.34** (2026-11-29, branch `fix/audit2-rest`; the user: "what you left open, so 1.0 is clean") -
+  **what the second audit left, closed or accepted with its reason.**
+  - **The server reads whole logs a few at a time** (H5): whole logs and `GET /times` at most 8 at once
+    per account and 24 in all; 256 wait, anything beyond is `429` (`RoomHub.heavy`). A deleted vault's
+    rooms answer its owner as no one's until it is restored, and `user remove` keeps the removed
+    account's vault ids as `retired`, never to be made again (L9, invariant 35). Checked in
+    `test:rooms`.
+  - **A contact is taken for replaced only on their own word** (M11): *Replace all keys* signs the notice
+    with the signing key it replaces, the server puts it into each contact's inbox - a device that was
+    away hears it too, which before it never did - and a device marks the contact only when the key it
+    pinned says so. Checked in `test:replace`, with a notice the server forged itself.
+  - **More unreadable than before holds the retention** (M6): a backup run that could not read ten or
+    more notes and files more than the run before - content the sync server withheld or damaged,
+    frames no key opens - keeps every earlier backup until confirmed, as one that saw much vanish
+    does. The first run after updating only starts the count. Checked in `test:backup`.
+  - **Names a case apart** (L10): `Plan.md` and `plan.md` are one file on Windows, macOS and most
+    phones, and so are the two ways of writing `é`. Every search for a free name - a folder placing a
+    note, a copy set aside, a version restored, a conflict copy - takes such a name as taken now
+    (`pathKey`, `vaultFind`, `pathTaken`), and a note or file the index has at such a name is not
+    created from the server, said once, instead of opening the other one. Found by its own check: two
+    pulls running side by side both found the name free - asked again right before creating, with the
+    names being created counted. `scripts/audit2/case-only-collision.mts`, in `test:audit2`.
+  - **The backup server, smaller** (L8): a session idle for 30 minutes ends, repositories are checked
+    one at a time, and `GOOGLE_APPLICATION_CREDENTIALS` is no longer passed to restic.
+  - **Docker hardened**: both compose files drop every capability but the five the start needs and
+    set `no-new-privileges`; CI starts both images exactly so. `docs/BACKUP.md`, "Keeping it out of
+    your network", says how to keep a taken-over container away from the home network with
+    `DOCKER-USER`, and the host's own services with `INPUT`.
+  - **Accepted, with the reason in `docs/AUDIT2.md`**: free space before the joining copy (L6, no API
+    for it inside the gate), a pairing replaced on the sync server's word (L8), and a note's past
+    folder ties for a device new to it (needs signed ties; after 1.0.0).
+
 - **0.9.33** (2026-11-27, branches `fix/cosmetics` and `fix/audit2`; the user's findings on 0.9.32,
   the wish of 2026-11-13, and the second audit) - **the second audit's findings fixed; overwriting the
   server with this vault; the timeline, the backup and undo windows clearer.**

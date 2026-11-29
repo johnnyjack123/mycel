@@ -30,6 +30,7 @@ import {
   normalizeName,
   randomBytes,
   recoveryKeys,
+  signContactReplacement,
   toBase64,
   toHex,
   unwrapSecret,
@@ -588,8 +589,10 @@ export class Session {
         wrappedSecret: await wrapSecret(await accountKeys.previousWrap(accountSecret), unlocked.accountSecret, PREVIOUS_SECRET),
         signingPublicKey: toBase64(unlocked.signing.publicKey),
         vaults: before
-      }
+      },
+      announcement: { at: Date.now(), signature: '' }
     }
+    request.announcement.signature = await signContactReplacement(unlocked.signing.privateKey, unlocked.accountId, request.announcement.at)
     const replaced = await this.move(async () => this.adopt(await this.api.replaceKeys(request), nextKeys.masterKey, unlocked.username, serverId))
     return { unlocked: replaced, recoveryCode: recovery.code }
   }

@@ -392,6 +392,11 @@ export interface ReplaceKeysRequest {
   /** Every vault of the account, by id: its name sealed and its new key wrapped under the new secret. */
   vaults: Record<string, { sealedName: string; wrappedKey: string }>
   replacing: KeyReplacement
+  /**
+   * What the account's contacts are told, signed with the signing key replaced (`signContactReplacement`): the
+   * server hands it to each, into their inbox, and a device takes a contact for replaced only on it.
+   */
+  announcement: { at: number; signature: string }
 }
 
 /** What a replacement under way needs of the keys before it, wrapped under a key from the new account secret. */
@@ -1253,11 +1258,14 @@ export interface ContactReplyRequest {
 
 export interface InboxItem {
   id: string
-  kind: 'request' | 'reply'
+  /** `replaced`: `from` replaced every key - `codeId` and `sealed` empty, its word in `signedAt` and `signature`. */
+  kind: 'request' | 'reply' | 'replaced'
   from: string
   codeId: string
   sealed: string
   at: number
+  signedAt?: number
+  signature?: string
 }
 
 export interface InboxResponse {

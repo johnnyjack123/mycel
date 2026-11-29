@@ -139,6 +139,10 @@ const FANOUT_BACKLOG_MAX = 64 * 1024 * 1024
 /** Connections of one account at once - every device of it, each reconnecting now and then. */
 const CONNECTIONS_PER_ACCOUNT = 48
 const CLOSE_TOO_FAR_BEHIND = 4408
+/** Whole logs read into one answer at once: per account (the backup server asks eight at a time), in all, and waiting per account. */
+const HEAVY_PER_ACCOUNT = 8
+const HEAVY_ALL = 24
+const HEAVY_WAITING_MAX = 256
 const CLOSE_TOO_MANY = 4429
 const ROLES: readonly ShareRole[] = ['read', 'write']
 const SEALED_MAX = 4_096
@@ -222,6 +226,8 @@ export class RoomHub {
   private readonly rooms = new Map<string, OpenRoom>()
   private readonly opening = new Map<string, Promise<OpenRoom | null>>()
   private readonly clients = new Set<RoomClient>()
+  /** Vaults deleted on the server whose data is still there (`closeVault`, the sweep), or gone. */
+  private deletedVaultIds = new Set<string>()
   private readonly disconnectListeners = new Set<(account: string) => void>()
   /** Accounts removed while connections of theirs may still be open; they create nothing any more. */
   private readonly gone = new Set<string>()
@@ -345,7 +351,9 @@ export class RoomHub {
    * both ways, the higher role and the earlier start count.
    */
   private access(meta: RoomMeta, account: string): Access | 'revoked' | null {
-    if (meta.owner === account) return { owner: true, write: true, fromSeq: 0 }
+    // A deleted vault's rooms are not its owner's to reach until it is taken back: every check of access asks whether
+    // the vault is (invariant 35), and the REST routes did not (audit 2, L9).
+    if (meta.owner === account) return this.deletedVaultIds.has(meta.vaultId) ? null : { owner: true, write: true, fromSeq: 0 }
     const member = meta.members[account]
     const own: Access | null = member ? { owner: false, write: member.role === 'write', fromSeq: member.fromSeq } : null
     const viaFolder = this.folderAccess(meta, account)
@@ -599,9 +607,15 @@ export class RoomHub {
    * learn it from the close code and stop.
    */
   closeVault(account: string, vaultId: string): void {
+    this.deletedVaultIds.add(vaultId)
     for (const client of Array.from(this.clients)) {
       if (client.account === account && client.vaultId === vaultId) client.close(CLOSE_VAULT_DELETED, 'vault deleted')
     }
+  }
+
+  /** A deleted vault taken back: its owner reaches its rooms again. */
+  vaultRestored(vaultId: string): void {
+    this.deletedVaultIds.delete(vaultId)
   }
 
   /** Other connections an account holds - the relay's - closed on the same occasions. */
@@ -1854,6 +1868,10 @@ export class RoomHub {
    * if its frame is still there to show the caller's log is this one.
    */
   async log(account: string, room: string, from?: number): Promise<LogResponse> {
+    return this.heavy(account, () => this.logNow(account, room, from))
+  }
+
+  private async logNow(account: string, room: string, from?: number): Promise<LogResponse> {
     const { open, access } = await this.readable(account, room)
     const meta = open.log.meta
     if (from !== undefined && Number.isInteger(from) && from >= access.fromSeq && from > meta.compactedUpTo) {
@@ -1864,6 +1882,56 @@ export class RoomHub {
       }
     }
     return this.logResponse(open, this.readablePart(open, access), meta.epoch, open.log.writtenSeq)
+  }
+
+  // --- reading whole logs, a few at a time ---------------------------------------------
+  // Every such read builds one answer of a whole log in memory - base64 of every frame. Any number of them at once,
+  // from one account, took the server's memory (audit 2, H5). At most so many run per account and in all; the rest
+  // wait their turn, and beyond a queue of their own an account is told to try again.
+
+  private readonly reading = new Map<string, number>()
+  private readingAll = 0
+  private readonly waitingReads: Array<{ account: string; go: () => void }> = []
+
+  private turnFree(account: string): boolean {
+    return (this.reading.get(account) ?? 0) < HEAVY_PER_ACCOUNT && this.readingAll < HEAVY_ALL
+  }
+
+  private takeRead(account: string): void {
+    this.reading.set(account, (this.reading.get(account) ?? 0) + 1)
+    this.readingAll += 1
+  }
+
+  private async heavy<T>(account: string, task: () => Promise<T>): Promise<T> {
+    if (this.turnFree(account)) {
+      this.takeRead(account)
+    } else {
+      if (this.waitingReads.filter((each) => each.account === account).length >= HEAVY_WAITING_MAX) {
+        throw new HubError(429, 'too many reads at once; try again in a moment')
+      }
+      // The turn is taken for it when it is woken (`wakeReads`), so nobody new slips in between.
+      await new Promise<void>((resolve) => this.waitingReads.push({ account, go: resolve }))
+    }
+    try {
+      return await task()
+    } finally {
+      const left = (this.reading.get(account) ?? 1) - 1
+      if (left > 0) this.reading.set(account, left)
+      else this.reading.delete(account)
+      this.readingAll -= 1
+      this.wakeReads()
+    }
+  }
+
+  private wakeReads(): void {
+    for (let i = 0; i < this.waitingReads.length; i += 1) {
+      const waiting = this.waitingReads[i] as { account: string; go: () => void }
+      if (!this.turnFree(waiting.account)) continue
+      this.waitingReads.splice(i, 1)
+      i -= 1
+      this.takeRead(waiting.account)
+      waiting.go()
+    }
   }
 
   // --- backups -------------------------------------------------------------------
@@ -2003,6 +2071,10 @@ export class RoomHub {
 
   /** Everything a room of the caller's holds. */
   async wholeLog(account: string, room: string): Promise<WholeLogResponse> {
+    return this.heavy(account, () => this.wholeLogNow(account, room))
+  }
+
+  private async wholeLogNow(account: string, room: string): Promise<WholeLogResponse> {
     const open = await this.require(room)
     const meta = open.log.meta
     if (meta.owner !== account) throw new HubError(403, 'only the owner can do that')
@@ -2154,6 +2226,10 @@ export class RoomHub {
    * account's devices could not tell from those logs.
    */
   async frameTimes(account: string, vault: string, since: number): Promise<Record<string, number[]>> {
+    return this.heavy(account, () => this.frameTimesNow(account, vault, since))
+  }
+
+  private async frameTimesNow(account: string, vault: string, since: number): Promise<Record<string, number[]>> {
     await this.ready
     const times: Record<string, number[]> = {}
     for (const meta of Array.from(this.metas.values())) {
@@ -2208,7 +2284,10 @@ export class RoomHub {
     }
     // Vaults deleted on the server: their connections closed - the CLI only marks them -
     // and once their time is up, their data cleared.
-    for (const { accountId, vaultId, deletedAt } of await this.accounts.pendingVaultDeletions()) {
+    const pendingDeletions = await this.accounts.pendingVaultDeletions()
+    // Anew every sweep: a vault the admin took back through the CLI is its owner's again from here.
+    this.deletedVaultIds = new Set(pendingDeletions.map((each) => each.vaultId))
+    for (const { accountId, vaultId, deletedAt } of pendingDeletions) {
       this.closeVault(accountId, vaultId)
       // A vault taken back and deleted again is news again.
       const key = `${accountId}/${vaultId}/${deletedAt}`

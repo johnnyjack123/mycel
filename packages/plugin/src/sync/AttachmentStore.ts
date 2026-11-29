@@ -1,12 +1,13 @@
 import { TFile, getLinkpath, type App } from 'obsidian'
 import { Notice } from '../notices.js'
-import type { AttachmentEntry, AttachmentVersion, SharedAttachment } from '@mycel/shared'
+import { pathKey, type AttachmentEntry, type AttachmentVersion, type SharedAttachment } from '@mycel/shared'
 import { contentHash, type Bytes } from '@mycel/shared/crypto'
 import { ApiError } from '../account/api.js'
 import type { AttachmentIndex, SharedBase } from './AttachmentIndex.js'
 import { BlobMissing, type Blobs } from './Blobs.js'
 import { matchesGlob } from './glob.js'
 import { besides, renameInRounds } from './renames.js'
+import { vaultFind, vaultHolds } from './vaultPaths.js'
 import type { StateStore } from './StateStore.js'
 import { log } from '../log.js'
 
@@ -181,6 +182,22 @@ export class AttachmentStore {
   private readonly transfers: Transfers = { uploads: 0, downloads: 0 }
   /** fileId -> when this device last wrote another device's version into the file. */
   private readonly written = new Map<string, number>()
+  /** Files left on the server for another file's name but for its case - said once each. */
+  private readonly clashed = new Set<string>()
+  /** Files being created from the server, by `pathKey`. */
+  private readonly creating = new Map<string, string>()
+
+  /**
+   * Whether another file here, or one being created, has this name but for its case: created, it may open that file
+   * on Windows, macOS or a phone (audit 2, L10). Left on the server, said once.
+   */
+  private clashes(path: string): boolean {
+    const other = vaultFind(this.app.vault, path)?.path ?? this.creating.get(pathKey(path))
+    if (other === undefined) return false
+    if (!this.clashed.has(path)) log.error(`${path}: not created - ${other} has its name but for the case, which this device may take for one file`)
+    this.clashed.add(path)
+    return true
+  }
   /** Content copied in from someone else's store just now, by hash, for the file written from it next. */
   private readonly copied = new Map<string, Bytes>()
   /** Names a file waits at while two swap names (`followRenames`); nothing may take one for a file of its own. */
@@ -615,7 +632,7 @@ export class AttachmentStore {
 
   private freeConflictPath(path: string, when: Date): string {
     let candidate = conflictName(path, when, 1)
-    for (let n = 2; this.app.vault.getAbstractFileByPath(candidate) || this.index.idForPath(candidate); n += 1) {
+    for (let n = 2; vaultHolds(this.app.vault, candidate) || this.index.pathTaken(candidate); n += 1) {
       candidate = conflictName(path, when, n)
     }
     return candidate
@@ -1035,12 +1052,20 @@ export class AttachmentStore {
   private async pull(fileId: string, again = false): Promise<void> {
     const entry = this.index.entry(fileId)
     if (!entry || entry.deletedAt || this.stopped || this.state.attachment(fileId)) return
-    if (this.app.vault.getAbstractFileByPath(entry.path)) return
+    if (this.app.vault.getAbstractFileByPath(entry.path) || this.clashes(entry.path)) return
     const data = await this.download(entry.hash)
     const now = this.index.entry(fileId)
     if (this.stopped || !now || now.deletedAt || now.path !== entry.path || this.app.vault.getAbstractFileByPath(entry.path)) return
     await this.ensureFolder(parentOf(entry.path))
-    const file = await this.app.vault.createBinary(entry.path, buffer(data))
+    if (this.clashes(entry.path)) return
+    const key = pathKey(entry.path)
+    this.creating.set(key, entry.path)
+    let file: TFile
+    try {
+      file = await this.app.vault.createBinary(entry.path, buffer(data))
+    } finally {
+      this.creating.delete(key)
+    }
     this.agree(fileId, file.path, { mtime: file.stat.mtime, size: data.length }, entry.hash)
     log.info(`${entry.path}: ${again ? 'fetched again' : 'created from the server'}, ${data.length} bytes`)
   }
@@ -1305,7 +1330,7 @@ export class AttachmentStore {
     const entry = this.index.entry(fileId)
     if (!this.isReady || !entry?.deletedAt || entry.purgedAt) return null
     let path = entry.path
-    for (let n = 1; this.app.vault.getAbstractFileByPath(path) || this.index.idForPath(path); n += 1) path = besides(entry.path, 'restored', n)
+    for (let n = 1; vaultHolds(this.app.vault, path) || this.index.pathTaken(path); n += 1) path = besides(entry.path, 'restored', n)
     await this.guarded(fileId, entry.size, async () => {
       this.index.revive(fileId, path, entry.hash, entry.size)
       this.state.forgetAttachment(fileId)
@@ -1407,7 +1432,7 @@ export class AttachmentStore {
     const data = await this.download(version.hash)
     const label = `version ${stamp(new Date(version.since))}`
     let path = besides(file.path, label, 1)
-    for (let n = 2; this.app.vault.getAbstractFileByPath(path) || this.index.idForPath(path); n += 1) path = besides(file.path, label, n)
+    for (let n = 2; vaultHolds(this.app.vault, path) || this.index.pathTaken(path); n += 1) path = besides(file.path, label, n)
     const copy = await this.app.vault.createBinary(path, buffer(data))
     // The content is on the server already; only the index has to name it.
     await this.guarded(await this.index.nextId(path), data.length, async () => {
@@ -1491,7 +1516,7 @@ export class AttachmentStore {
     if (!entry) return null
     if (!entry.deletedAt) return entry.path
     let target = path
-    for (let n = 1; this.app.vault.getAbstractFileByPath(target) || this.index.idForPath(target); n += 1) target = besides(path, 'restored', n)
+    for (let n = 1; vaultHolds(this.app.vault, target) || this.index.pathTaken(target); n += 1) target = besides(path, 'restored', n)
     await this.guarded(fileId, size, async () => {
       this.index.revive(fileId, target, hash, size)
       this.state.forgetAttachment(fileId)
@@ -1518,7 +1543,7 @@ export class AttachmentStore {
   async createFile(path: string, data: Bytes, hash: string): Promise<string> {
     if ((await contentHash(data)) !== hash) throw new Error(`the content does not match its hash ${hash.slice(0, 12)}`)
     let target = path
-    for (let n = 1; this.app.vault.getAbstractFileByPath(target) || this.index.idForPath(target); n += 1) target = besides(path, 'restored', n)
+    for (let n = 1; vaultHolds(this.app.vault, target) || this.index.pathTaken(target); n += 1) target = besides(path, 'restored', n)
     await this.ensureFolder(parentOf(target))
     await this.app.vault.createBinary(target, buffer(data))
     return target

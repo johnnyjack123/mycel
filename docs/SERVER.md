@@ -24,6 +24,17 @@ server then stops at start if it cannot write the folder, saying so.
 
 Updating: `docker compose pull && docker compose up -d`. The data folder stays.
 
+**Hardened** (0.9.34): `docker-compose.yml` drops every capability but the five the start
+needs - `CHOWN`, `DAC_OVERRIDE` and `FOWNER` to hand `./data` over, `SETUID` and `SETGID`
+to run the server as `PUID`:`PGID` - and sets `no-new-privileges`, so nothing inside the
+container gains a privilege again, through a setuid binary or otherwise. The server itself
+runs as user 1000 with none of them. CI starts both images exactly so. Never mount the
+Docker socket into it, and never run it `privileged`: either hands whoever takes the
+container over the whole host. Kept to that, getting from a taken-over container to the
+host needs a flaw in the Linux kernel itself - keep the host's kernel updated. What the
+container can reach in your network is another matter: `docs/BACKUP.md`, "Keeping it out
+of your network", applies to this container just as well.
+
 Behind a reverse proxy with TLS, devices are given `wss://<your domain>`. The proxy
 must pass WebSocket upgrades on `/vault/` and on `/relay` (backup servers) to port
 1234; plain `ws://` on the port itself is what the server speaks.
