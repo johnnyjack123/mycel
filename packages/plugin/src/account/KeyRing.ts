@@ -245,6 +245,21 @@ export class KeyRing {
   }
 
   /**
+   * The epochs a member renewed after replacing their keys is sealed besides those they hold: every one since the newest
+   * of them up to the room's epoch, which a replacement made while they were left out of it (audit 4, M2). None past the
+   * floor, nor more than a jump: a key of an epoch the room never reached, sealed at the server's word, would open what
+   * is written there once the member is gone.
+   */
+  epochsSince(room: string, held: number[], roomEpoch: number | undefined): number[] {
+    if (held.length === 0 || roomEpoch === undefined || !Number.isSafeInteger(roomEpoch)) return []
+    const newest = Math.max(...held)
+    const upTo = Math.min(roomEpoch, this.epochFloor(room), newest + MAX_EPOCH_JUMP)
+    const epochs: number[] = []
+    for (let epoch = newest + 1; epoch <= upTo; epoch += 1) epochs.push(epoch)
+    return epochs
+  }
+
+  /**
    * A whole log read at once (*Replace all keys*): the epoch the room stands in, below which a folder's tie is the note's
    * past. Without it every past epoch counted as the current one, and a note that ever left a shared folder stopped the
    * replacement, and all sync, for good (audit 4, H1).

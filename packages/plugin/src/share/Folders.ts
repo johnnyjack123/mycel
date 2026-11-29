@@ -1797,7 +1797,9 @@ export class Folders {
   async renewFor(account: string): Promise<void> {
     for (const folderId of this.ownFolderIds()) {
       const room = folderRoom(folderId)
-      const epochs = (await this.api.sealedEpochs(room)).members[account] ?? []
+      const sealed = await this.api.sealedEpochs(room)
+      const held = sealed.members[account] ?? []
+      const epochs = [...held, ...this.keys.epochsSince(room, held, sealed.epoch)]
       if (epochs.length === 0) continue
       const recipient = (await this.sharing.memberKeys([{ account }], { kind: 'folder', folderId })).get(account)
       if (!recipient) continue

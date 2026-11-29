@@ -956,7 +956,7 @@ export class RoomHub {
         .map(Number)
         .sort((a, b) => a - b)
     }
-    return { room, members }
+    return { room, members, epoch: meta.epoch }
   }
 
   /**
@@ -970,8 +970,16 @@ export class RoomHub {
     const replaced: Array<[string, string, string]> = []
     for (const [account, epochs] of Object.entries(keys as Record<string, unknown>)) {
       if (!meta.members[account] || !epochs || typeof epochs !== 'object') throw new HubError(400, `${account} is not a member`)
+      // Besides the epochs they hold, those since the newest of them up to the room's: a member a replacement left out of
+      // its rotation - their keys replaced and not confirmed yet - lacked that epoch's key for good (audit 4, M2).
+      const held = Object.keys(meta.sealedKeys[account] ?? {}).map(Number)
+      const newest = held.length > 0 ? Math.max(...held) : Number.POSITIVE_INFINITY
+      const added = Object.keys(epochs).filter((epoch) => typeof meta.sealedKeys[account]?.[epoch] !== 'string')
+      if (added.length > MAX_EPOCH_JUMP) throw new HubError(400, 'too many epochs at once')
       for (const [epoch, sealed] of Object.entries(epochs as Record<string, unknown>)) {
-        if (typeof meta.sealedKeys[account]?.[epoch] !== 'string') throw new HubError(400, `${account} holds no key of epoch ${epoch}`)
+        const number = Number(epoch)
+        const due = Number.isSafeInteger(number) && String(number) === epoch && number > newest && number <= meta.epoch
+        if (typeof meta.sealedKeys[account]?.[epoch] !== 'string' && !due) throw new HubError(400, `${account} holds no key of epoch ${epoch}`)
         if (typeof sealed !== 'string' || sealed.length === 0 || sealed.length > SEALED_MAX) throw new HubError(400, 'not a sealed key')
         replaced.push([account, epoch, sealed])
       }

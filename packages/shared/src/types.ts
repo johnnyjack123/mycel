@@ -1285,11 +1285,16 @@ export interface SealedEpochsResponse {
   room: string
   /** member -> the epochs the server keeps a key of for them. */
   members: Record<string, number[]>
+  /** The room's epoch now (0.9.36): a member renewed is sealed the epochs since the newest they hold too. */
+  epoch?: number
 }
 
 export interface ResealRequest {
   room: string
-  /** member -> epoch -> the key sealed anew. Only epochs the member holds already. */
+  /**
+   * member -> epoch -> the key sealed anew: the epochs the member holds already, and those since the newest of them up to
+   * the room's epoch - one a replacement moved the room to while the member's keys were replaced (audit 4, M2).
+   */
   keys: Record<string, Record<string, string>>
 }
 
