@@ -576,7 +576,9 @@ export function createHttpApp(
   app.post<{ Params: { vaultId: string } }>(`${API.vaults}/:vaultId/restore`, async (request, reply) => {
     const accountId = await user(request, reply)
     if (!accountId) return undefined
-    return changed(accountId, accounts.bundle(await accounts.restoreVault(accountId, request.params.vaultId, 'owner')))
+    const restored = accounts.bundle(await accounts.restoreVault(accountId, request.params.vaultId, 'owner'))
+    hub.vaultRestored(request.params.vaultId)
+    return changed(accountId, restored)
   })
 
   // --- contacts ------------------------------------------------------------------

@@ -134,6 +134,11 @@ interface AccountFile {
    * with it.
    */
   removed: Record<string, number>
+  /**
+   * Vault ids of accounts removed - live or deleted then - with when: never taken again (invariant 35). Dropped with
+   * the account, they were free for anyone who had learned one (audit 2, L9).
+   */
+  retired?: Record<string, number>
 }
 
 export class AccountError extends Error {
@@ -429,6 +434,7 @@ export class AccountStore {
       for (const other of Object.values(data.accounts)) {
         if (other.accountId !== accountId && (other.vaults[vaultId] || other.deletedVaults?.[vaultId])) throw new AccountError(409, 'that vault id is taken')
       }
+      if (own(data.retired, vaultId) !== undefined) throw new AccountError(409, 'that vault id is taken')
       // A bound on what one account keeps in memory and on the disk for its vaults (audit 2, L9).
       if (Object.keys(account.vaults).length >= VAULTS_PER_ACCOUNT) throw new AccountError(409, `an account keeps at most ${VAULTS_PER_ACCOUNT} vaults`)
       account.vaults[vaultId] = { sealedName: sealedName as string, wrappedKey: wrappedKey as string, createdAt: Date.now() }
@@ -803,6 +809,8 @@ export class AccountStore {
       delete data.logins[account.loginHash]
       if (account.recovery) delete data.recoveries[account.recovery.hash]
       dropBackupKeys(data, account)
+      data.retired ??= {}
+      for (const vaultId of [...Object.keys(account.vaults), ...Object.keys(account.deletedVaults ?? {})]) data.retired[vaultId] = now
       delete data.accounts[accountId]
       data.removed[accountId] = now
       return true
