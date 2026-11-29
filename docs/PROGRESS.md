@@ -2,8 +2,8 @@
 
 _Last updated: 2026-11-29 · **Phase: the device run before 1.0.0.** 0.9 - hardening and the
 security audit - is built. The user started afresh on 2026-11-13 and is trying everything on
-real devices. Each thing they find or ask for becomes the next patch: 0.9.19 to 0.9.37 so far.
-Current version: **0.9.37** (on `main`).
+real devices. Each thing they find or ask for becomes the next patch: 0.9.19 to 0.9.38 so far.
+Current version: **0.9.38** (on `main`).
 1.0.0 follows once everything is verified on devices, then publishing, if the user wants it._
 
 ## Where we are
@@ -20,7 +20,7 @@ Designs: `docs/PHASE2.md` (keys, sharing), `docs/PHASE3.md` (accounts without na
 forks, trash, surviving the server), `docs/PHASE4.md` (attachments), `docs/PHASE5.md` (recovery
 codes, 2FA), `docs/PHASE6.md` (the backup server), `docs/PHASE7.md` (shared folders),
 `docs/TIMEMACHINE.md` (the Time Machine), `docs/PHASE8.md` (0.9). The audits are in
-`docs/AUDIT.md` to `docs/AUDIT5.md` (`audit-5` at d9507fa); how the next one is briefed, `docs/AUDIT-BRIEF.md`. Running them: `docs/SERVER.md`, `docs/BACKUP.md`. Every version and how its
+`docs/AUDIT.md` to `docs/AUDIT6.md` (`audit-6` at 4d7adff); how the next one is briefed, `docs/AUDIT-BRIEF.md`. Running them: `docs/SERVER.md`, `docs/BACKUP.md`. Every version and how its
 fixes were verified: `docs/CHANGELOG.md`.
 
 ### The phase: the device run before 1.0.0
@@ -66,15 +66,21 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 0.9.35 | 11-29 | The third audit, on what 0.9.33 and 0.9.34 changed: 4 high, 3 medium, 9 low findings, all fixed on the user's word (`docs/AUDIT3.md`) - among them honest changes dropped after a compaction (H1), whose fix reads such logs again once. |
 | 0.9.36 | 11-29 | The fourth audit, on the fixes of 0.9.35: 1 high, 2 medium, 2 low, all fixed (`docs/AUDIT4.md`) - *Replace all keys* stopped for good by a note that ever left a shared folder (H1), a found note's room going to the folder's owner (M1), a renewed contact missing the replacement's epoch (M2). |
 | 0.9.37 | 11-29 | The fifth audit, on the fixes of 0.9.36: 1 high, 1 medium, 2 low, all fixed (`docs/AUDIT5.md`) - *Replace all keys* sealing a private note's keys to a folder member once the server withheld the index (H1, a regression of 0.9.36), renewals sealing whatever epochs the server listed (M1). |
+| 0.9.38 | 11-29 | The sixth audit, on the fixes of 0.9.37: 1 high, 2 medium, 4 low, all fixed (`docs/AUDIT6.md`) - *Replace all keys* trusting an earlier state of the account's records the server handed over (H1), a revocation lost to a catch-up (M2), a damaged frame stopping all sync (L3). |
 
 **Next:**
-1. The user installs 0.9.37 (a **server update** again: the sync server changed in 0.9.35 and 0.9.36, the
+1. The user installs 0.9.38 (a **server update** again: the sync server changed in 0.9.35 and 0.9.36, the
    backup server in 0.9.35; and the compose files of 0.9.34 - `security_opt`, `cap_drop`, `cap_add` - are
-   worth taking over into their own) and tries what 0.9.33 to 0.9.37 bring ("Still to try on devices"). No
+   worth taking over into their own) and tries what 0.9.33 to 0.9.38 bring ("Still to try on devices"). No
    more features are planned for 1.0.0 (the user: "von meiner Seite für v1.0 ready").
-2. **The sixth audit**, by the rule the user asked for (`CLAUDE.md`, Conventions): the audits go on round
-   after round until one finds nothing above low. The fifth found 1 high and 1 medium, so the sixth reads
-   what changed since `audit-5` - the fixes of 0.9.37 -, briefed from `docs/AUDIT-BRIEF.md`.
+2. **Whether a seventh audit runs - the user decides, tomorrow (2026-11-30).** The user asked to start no agent
+   at the end of 2026-11-29. By the rule set that day (`CLAUDE.md`, Conventions), only a finding that loses data or
+   stops the sync with no attacker, or that one attacker can use alone, starts a round; the sixth audit's medium
+   findings need a malicious server and a second party or a narrow timing. Its H1 (high) needs the same, but the
+   rule names only medium ones. Claude's recommendation: one more, narrow audit of `audit-6..HEAD`, because H1's fix
+   is new code in the most sensitive place (*Replace all keys* reading the device's own databases) and L3's fix
+   changes how the socket treats a frame that does not open (`RoomCrypto.derived`). If it finds nothing that starts
+   a round, the loop ends there. Briefed from `docs/AUDIT-BRIEF.md`.
 3. Then 1.0.0. What it needs besides is the user's call: publishing, item 12 (a release tagged
    `x.y.z`, the README, the Docker images still private).
 
@@ -110,6 +116,8 @@ the user runs the new setup and reports back. Each finding or wish was a version
 ### Still to try on devices
 
 What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newest first:
+- **0.9.38:** a note of the account's own whose frame on the server is damaged asks whether the server lost data
+  instead of never syncing again.
 - **0.9.37:** nothing new to look at; a share made from now on records where the person's access began.
 - **0.9.36:** the joining window's case-clash group, worded anew ("On the server under a file's name here but
   for its case..."); answered "move it back out", a note found in a writable shared folder's place syncs to the
@@ -265,9 +273,8 @@ Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
 
 ## In flight / half-finished
 
-- **The sixth audit** (2026-11-29): to read `git diff audit-5 HEAD` - 0.9.37, the fifth audit's findings
-  fixed (CHANGELOG) -, in a worktree of its own; its commit is tagged `audit-6` once it reported. `fix/audit5`
-  (0.9.37), `fix/audit4` (0.9.36), `fix/audit3` (0.9.35), `fix/audit2-rest` (0.9.34), `fix/audit2` and `fix/cosmetics` (0.9.33) are
+- **Nothing in flight** (end of 2026-11-29). The seventh audit, if the user wants it, reads `git diff audit-6 HEAD`
+  (0.9.38). `fix/audit6` (0.9.38), `fix/audit5` (0.9.37), `fix/audit4` (0.9.36), `fix/audit3` (0.9.35), `fix/audit2-rest` (0.9.34), `fix/audit2` and `fix/cosmetics` (0.9.33) are
   merged.
 
 Besides it, every branch on the remote is merged into `main`, except `debug/start-race`. It holds
@@ -498,6 +505,16 @@ How to run the end-to-end suites without touching the user's server is in CLAUDE
   (`KeyRing.moved`); `test:security`'s server-moves-back check asked for an epoch past the revocation's, which a
   catch-up to the floor no longer gives, and now asks for none the attacker holds. Two script runs died of memory
   (1.2 to 2.5 GB free) and passed on a second try. A sixth audit reads 0.9.37.
+- The user, asked how long the loop would take: the rule now counts only what loses data or stops the sync with no
+  attacker, or what one attacker can use alone (`CLAUDE.md`, Conventions); and at the day's end, "start no new agent,
+  we go on tomorrow".
+- The sixth audit came back: 1 high, 2 medium, 4 low (`docs/AUDIT6.md`), all reproduced and confirmed here first.
+  Fixed as 0.9.38 on `fix/audit6`. Along the way: L3's script also showed that a device standing on a frame its own
+  key does not open waited for a key for good - such a room is held as another log now (`RoomCrypto.derived`); the
+  first M2 fix held back the retry of a failed catch-up - catch-ups wait for no rotation; L4's script read on the
+  contact's new device before the contact confirmed the owner's new keys, which the design refuses - it confirms
+  first now. The CI run of 0.9.37's merge was cancelled by the next push to `main` (the rule change) and passed on
+  that one.
 
 ### 2026-11-27
 - The second audit came back: 3 critical, 5 high, 12 medium, 10 low (`docs/AUDIT2.md`). Every
