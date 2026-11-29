@@ -55,7 +55,11 @@ export interface DocAccess {
  * these what reaches everyone in it.
  */
 export type LocalChange =
-  | { kind: 'created'; docId: string; path: string }
+  /**
+   * `found`: a scan came across the file, no event said it was made here - written while the sync stood still, or
+   * brought by a device meeting the vault. A folder asks before it takes it in (audit 3, H4).
+   */
+  | { kind: 'created'; docId: string; path: string; found?: boolean }
   | { kind: 'renamed'; docId: string; from: string; to: string }
   | { kind: 'deleted'; docId: string; path: string }
 
@@ -487,7 +491,7 @@ export class DocStore {
       const docId = this.index.docIdForPath(file.path)
       return !docId || !this.agreed.has(docId)
     })
-    await this.pool(unsettled, (file) => this.syncFile(file))
+    await this.pool(unsettled, (file) => this.syncFile(file, true))
     await this.applyRemoteIndexChanges()
   }
 
@@ -938,25 +942,31 @@ export class DocStore {
    * Brings one note into agreement. Everything that can lose text funnels
    * through here, and every branch that can delete takes a backup first.
    */
-  async syncFile(file: TFile): Promise<void> {
+  async syncFile(file: TFile, found = false): Promise<void> {
     if (!this.tracks(file) || this.aside.has(file.path)) return
     const path = file.path
     const known = this.index.docIdForPath(path)
     let created = false
+    // A note found, not made here, takes an id of the vault's own even in a shared folder's place: it is the folder's
+    // only once asked, and an id of the folder's scheme would make it the folder's room from its first frame.
     const docId =
       known ??
-      (await this.index.ensure(path, () => {
-        created = true
-      }))
+      (await this.index.ensure(
+        path,
+        () => {
+          created = true
+        },
+        found
+      ))
     if (!known && (file.path !== path || !this.exists(file))) {
       // Deleted or renamed while its id was being derived. An entry left at
       // that path would be pulled straight back in as a note of its own.
       if (this.index.pathFor(docId) === path) this.index.markDeleted(docId)
-      if (this.exists(file)) await this.syncFile(file)
+      if (this.exists(file)) await this.syncFile(file, found)
       return
     }
     // Before the note is loaded: a note new in a shared folder is the folder's from its first frame.
-    if (created) this.told({ kind: 'created', docId, path })
+    if (created) this.told(found ? { kind: 'created', docId, path, found } : { kind: 'created', docId, path })
     await this.withLock(docId, () => this.reconcileFile(docId, file))
   }
 
@@ -1284,7 +1294,8 @@ export class DocStore {
     // belong to a different note, which looking it up first used to move too.
     const docId = this.index.docIdForPath(file.path) ?? this.index.docIdForPath(oldPath)
     if (!docId) {
-      await this.syncFile(file)
+      // A file the sync did not know moved here - out of an excluded folder, say: found, as one moved in is asked about.
+      await this.syncFile(file, true)
       return
     }
     // The identity is the document, not the path, so a rename is a rename -
@@ -2048,7 +2059,7 @@ export class DocStore {
     const files = this.app.vault.getMarkdownFiles().filter((file) => !this.isExcluded(file.path))
     const opened = files.filter((file) => !this.restsAtStart(file))
     if (opened.length < files.length) log.info(`${files.length - opened.length} note(s) as this device left them - watched, not opened; ${opened.length} opened`)
-    await this.pool(opened, (file) => this.syncFile(file))
+    await this.pool(opened, (file) => this.syncFile(file, true))
   }
 
   /**

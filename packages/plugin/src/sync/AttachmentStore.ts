@@ -78,7 +78,8 @@ export type AttachmentSyncState = 'synced' | 'unsent' | 'waiting' | 'local' | 'u
  * shared folder decides from, as it does for notes (`LocalChange`).
  */
 export type LocalFileChange =
-  | { kind: 'created'; fileId: string; path: string }
+  /** `found`: a scan came across it, no event said it was made here - a folder asks before it takes it in. */
+  | { kind: 'created'; fileId: string; path: string; found?: boolean }
   | { kind: 'renamed'; fileId: string; from: string; to: string }
   | { kind: 'deleted'; fileId: string; path: string }
 
@@ -589,7 +590,7 @@ export class AttachmentStore {
       }
       this.agree(id, path, read.stat, hash)
       log.info(`${path}: new attachment, ${data.length} bytes`)
-      if (!known) this.created(id, path)
+      if (!known) this.created(id, path, !changed)
       return
     }
     if (entry.deletedAt) {
@@ -626,8 +627,8 @@ export class AttachmentStore {
   }
 
   /** A file new in this vault, made on this device - by the user, or as the second of two versions kept. */
-  private created(fileId: string, path: string): void {
-    for (const listener of this.fileListeners) listener({ kind: 'created', fileId, path })
+  private created(fileId: string, path: string, found = false): void {
+    for (const listener of this.fileListeners) listener(found ? { kind: 'created', fileId, path, found } : { kind: 'created', fileId, path })
   }
 
   private freeConflictPath(path: string, when: Date): string {

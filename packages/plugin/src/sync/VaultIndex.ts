@@ -157,12 +157,14 @@ export class VaultIndex {
    * from a path usually belongs to a note that now lives elsewhere - or to one
    * that was deleted. Reusing it handed the new, empty note that other note's
    * text. The first unused generation is still derived, so devices adopting
-   * the same file arrive at the same id.
+   * the same file arrive at the same id. `own`: by the vault's own scheme even
+   * in a shared folder's place - a note found there, not made there, is the
+   * folder's only once asked (audit 3, H4).
    */
-  async ensure(path: string, onCreated?: (docId: string) => void): Promise<string> {
+  async ensure(path: string, onCreated?: (docId: string) => void, own = false): Promise<string> {
     const existing = this.docIdForPath(path)
     if (existing) return existing
-    const docId = await this.nextId(path)
+    const docId = await this.nextId(path, own)
     // Another caller may have registered this path while the id was hashed.
     const raced = this.docIdForPath(path)
     if (raced) return raced
@@ -174,8 +176,8 @@ export class VaultIndex {
   }
 
   /** The id `ensure` would give a new document at this path, without registering it. */
-  async nextId(path: string): Promise<string> {
-    const scheme = this.scheme(path)
+  async nextId(path: string, own = false): Promise<string> {
+    const scheme = own ? null : this.scheme(path)
     if (scheme) {
       // Without the folder's key - not handed over yet - the vault's own will do;
       // the note still joins the folder, under an id nobody else derives.
