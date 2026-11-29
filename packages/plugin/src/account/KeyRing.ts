@@ -1,4 +1,4 @@
-import { docRoom, folderRoom, indexRoom, settingsRoom, tiesAscend, type FolderTie, type KeysResponse, type LinkClaim } from '@mycel/shared'
+import { MAX_EPOCH_JUMP, docRoom, folderRoom, indexRoom, settingsRoom, tiesAscend, type FolderTie, type KeysResponse, type LinkClaim } from '@mycel/shared'
 import {
   aesKey,
   blobIdFor,
@@ -39,6 +39,8 @@ import { log } from '../log.js'
 const SEALED_PREFIX = 'mycel:sealed:'
 const TIES_PREFIX = 'mycel:ties:'
 const FLOOR_PREFIX = 'mycel:epoch:'
+/** The highest epoch of a room this device has proof of (`provenEpoch`). */
+const PROVEN_PREFIX = 'mycel:epoch-proven:'
 /** How far a presence update's time may lie from this device's clock. */
 const PRESENCE_SKEW_MS = 30 * 60 * 1000
 
@@ -114,10 +116,14 @@ export class KeyRing {
   private noteFolder: ((docId: string) => string | null) | null = null
   /** room -> the highest epoch this device knew it in, kept in `secrets` once above 0. */
   private readonly floors = new Map<string, number>()
+  /** room -> the highest epoch this device has proof of (`provenEpoch`), kept in `secrets` once above 0. */
+  private readonly proven = new Map<string, number>()
   private epochRecord: EpochRecord | null = null
   private behind: ((room: string, epoch: number, floor: number) => void) | null = null
   /** Rooms already reported as moved back, so the log says it once per epoch. */
   private readonly toldBehind = new Map<string, number>()
+  /** Rooms whose server named an epoch too far past any proven, so the log says it once per epoch. */
+  private readonly toldUnproven = new Map<string, number>()
 
   constructor(
     private readonly vault: OpenVault,
@@ -196,19 +202,54 @@ export class KeyRing {
     return false
   }
 
+  /**
+   * The highest epoch of a room this device has proof of: a key of it sealed under its owner's signature, or a frame or
+   * snapshot of it whose signature held - nothing the server can make up. Kept apart from the floor, which also rises
+   * with what the server names (`learnEpoch`), and never raised by that.
+   */
+  private provenEpoch(room: string): number {
+    let proven = this.proven.get(room)
+    if (proven === undefined) {
+      const saved = Number(this.secrets.load(`${PROVEN_PREFIX}${room}`) ?? '0')
+      proven = Number.isInteger(saved) && saved > 0 ? saved : 0
+      this.proven.set(room, proven)
+    }
+    return proven
+  }
+
+  private prove(room: string, epoch: number): void {
+    if (!Number.isSafeInteger(epoch) || epoch <= this.provenEpoch(room)) return
+    this.proven.set(room, epoch)
+    this.secrets.save(`${PROVEN_PREFIX}${room}`, String(epoch))
+  }
+
   /** An epoch known for certain - a key of it sealed to this account under its owner's signature: the floor rises to it. */
-  private raiseFloor(room: string, epoch: number): void {
+  private raiseFloor(room: string, epoch: number, proven = true): void {
+    if (proven) this.prove(room, epoch)
     if (epoch <= this.epochFloor(room)) return
     this.floors.set(room, epoch)
     this.secrets.save(`${FLOOR_PREFIX}${room}`, String(epoch))
     this.epochRecord?.raise(room, epoch)
   }
 
-  /** What the server said a room's epoch is: the floor rises with it, and an epoch below it is reported. */
+  /**
+   * What the server said a room's epoch is: the floor rises with it - but only so far past what this device has proof
+   * of that the owner can still move the room past the floor in one jump the server takes. Named 1025 past it once, the
+   * floor stood where no jump reached, and the room was blocked for good on every device of the account (audit 3, L1).
+   * An epoch below the floor is reported.
+   */
   private learnEpoch(room: string, epoch: number): void {
     const floor = this.epochFloor(room)
     if (epoch > floor) {
-      this.raiseFloor(room, epoch)
+      const proven = this.provenEpoch(room)
+      if (epoch > proven + MAX_EPOCH_JUMP - 1) {
+        if (this.toldUnproven.get(room) !== epoch) {
+          this.toldUnproven.set(room, epoch)
+          log.warn(`${room}: the server says epoch ${epoch}, more than a jump past any this device has proof of (${proven}); not taken for the floor`)
+        }
+        return
+      }
+      this.raiseFloor(room, epoch, false)
       return
     }
     if (epoch < floor) {
@@ -410,7 +451,10 @@ export class KeyRing {
     kind: 'frame' | 'snapshot',
     frame: OpenedFrame
   ): Promise<FrameVerdict> {
-    return frameVerdict(this.signerPublicKey(owner), owner, room, epoch, tie, kind, frame)
+    const verdict = await frameVerdict(this.signerPublicKey(owner), owner, room, epoch, tie, kind, frame)
+    // Opened under the epoch's key and signed by someone who may write there: the epoch is no word of the server's.
+    if (verdict === 'ok') this.prove(room, epoch)
+    return verdict
   }
 
   get username(): string {

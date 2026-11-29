@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import {
   CLOSE_SIGNED_OUT,
   CLOSE_VAULT_DELETED,
+  MAX_EPOCH_JUMP,
   docRoom,
   folderRoom,
   isHexId,
@@ -201,9 +202,6 @@ function epochKeysOf(keys: unknown, lastEpoch: number, what: string): Record<str
  * restored from a backup, or one working with someone who left, whose key the
  * earlier epochs are under: the device moves it past every epoch it knew.
  */
-// A thousand rotations behind is more than any restored server is; a million let a share with history carry a key for
-// each, every room's meta in memory at every start, and the server fail to start (audit 2, M8).
-const MAX_EPOCH_JUMP = 1024
 /** Epochs a share with history seals a key for, at most: beyond, a note is shared without it. */
 const HISTORY_EPOCHS_MAX = 4096
 

@@ -5,6 +5,14 @@ export const PROTOCOL_VERSION = 9
 export const DEFAULT_SERVER_PORT = 1234
 
 /**
+ * How far a room's epoch may move in one step: the server takes no jump further (`isLaterEpoch`). A thousand rotations
+ * behind is more than any restored server is; a million let a share with history carry a key for each, every room's
+ * meta in memory at every start, and the server fail to start (audit 2, M8). A device takes what the server names for
+ * its floor only so far past an epoch it has proof of that the owner can still move past it in one such step (audit 3, L1).
+ */
+export const MAX_EPOCH_JUMP = 1024
+
+/**
  * The subprotocol every WebSocket of a device names, and the server answers
  * with. The access token travels as a second one (`WS_TOKEN_PREFIX`): a
  * reverse proxy writes every URL into its access log, and a token in the URL -
