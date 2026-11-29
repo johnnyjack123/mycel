@@ -124,6 +124,9 @@ export class KeyRing {
   private readonly toldBehind = new Map<string, number>()
   /** Rooms whose server named an epoch too far past any proven, so the log says it once per epoch. */
   private readonly toldUnproven = new Map<string, number>()
+  private othersWroteListener: ((room: string) => void) | null = null
+  /** Rooms already told as written in by someone else, once per run. */
+  private readonly toldWritten = new Set<string>()
 
   constructor(
     private readonly vault: OpenVault,
@@ -166,6 +169,15 @@ export class KeyRing {
   /** The account's own record of epochs, which every device of the vault reads. */
   setEpochRecord(record: EpochRecord): void {
     this.epochRecord = record
+  }
+
+  /**
+   * Told when a frame or snapshot of one of this account's rooms turns out to be someone else's, signed and taken: they
+   * wrote there, whatever this account's record of roles says now. A writer through a folder the note left, or one
+   * removed before 0.9.33 recorded writers, went uncounted, and sharing the note again claimed their links (audit 3, L7).
+   */
+  onOthersWrote(listener: (room: string) => void): void {
+    this.othersWroteListener = listener
   }
 
   /** Told when the server names an epoch below the floor: the owner's device moves the room on. */
@@ -452,8 +464,14 @@ export class KeyRing {
     frame: OpenedFrame
   ): Promise<FrameVerdict> {
     const verdict = await frameVerdict(this.signerPublicKey(owner), owner, room, epoch, tie, kind, frame)
-    // Opened under the epoch's key and signed by someone who may write there: the epoch is no word of the server's.
-    if (verdict === 'ok') this.prove(room, epoch)
+    if (verdict === 'ok') {
+      // Opened under the epoch's key and signed by someone who may write there: the epoch is no word of the server's.
+      this.prove(room, epoch)
+      if (owner === this.account.accountId && frame.author !== owner && !this.toldWritten.has(room)) {
+        this.toldWritten.add(room)
+        this.othersWroteListener?.(room)
+      }
+    }
     return verdict
   }
 

@@ -261,6 +261,7 @@ export class SyncSession {
     // Epochs only go forward, on every device of the vault: a server moving a room back is caught here.
     keys.setEpochRecord({ floor: (room) => accountSettings.epochFloor(room), raise: (room, epoch) => accountSettings.raiseEpochFloor(room, epoch) })
     keys.onEpochBehind((room) => this.epochBehind(room))
+    keys.onOthersWrote((room) => accountSettings.markWritten(room))
     const settingsCursor = await LocalCursor.load(settingsStore)
     if (stopped()) return false
     this.settingsCursor = settingsCursor

@@ -260,6 +260,11 @@ export class AccountSettings {
    * now or before. What it holds is then not this account's word alone - a link in it nobody claimed
    * may be theirs (audit 2, H2).
    */
+  /** Someone else's frame was found in the room, signed and taken (`KeyRing.onOthersWrote`). */
+  markWritten(room: string): void {
+    if (this.map.get(`${WRITTEN_KEY}${room}`) !== true) this.put(`${WRITTEN_KEY}${room}`, true)
+  }
+
   othersMayHaveWritten(room: string): boolean {
     if (this.map.get(`${WRITTEN_KEY}${room}`) === true) return true
     const prefix = `${ROLE_KEY}${room}|`
