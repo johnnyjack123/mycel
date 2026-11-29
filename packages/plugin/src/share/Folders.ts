@@ -191,6 +191,8 @@ export class Folders {
   /** Folders whose first pass since opening is still to come: the one that looks for what a crash left. */
   private readonly fresh = new Set<string>()
   private readonly toldReader = new Set<string>()
+  /** Notes a scan found in a folder's place, asked about: their room is this vault's until taken in (`roomFolder`). */
+  private readonly found = new Set<string>()
   private readonly mootWaiters = new Set<() => void>()
   private readonly peopleCache = new Map<string, { at: number; names: string[]; strangers: number }>()
   /** Folders this device is leaving or keeping as its own: their end is no news here. */
@@ -376,10 +378,14 @@ export class Folders {
     return !folder.owner || folder.role === 'write'
   }
 
-  /** The folder a missing note is created in on the server - one this account may write in. */
-  roomFolder(_docId: string, entry: IndexEntry | undefined): string | null {
+  /**
+   * The folder a missing note is created in on the server - one this account may write in. Never for a note a scan
+   * found in its place (`found`): it is the folder's only once asked, and its room went to the folder's owner before
+   * anyone was - answered "move it back out", the note never synced again (audit 4, M1).
+   */
+  roomFolder(docId: string, entry: IndexEntry | undefined): string | null {
     if (!entry) return null
-    const folderId = entry.folder ?? this.placeOf(entry.path)?.folderId
+    const folderId = entry.folder ?? (this.found.has(docId) ? undefined : this.placeOf(entry.path)?.folderId)
     const folder = folderId ? this.index.folder(folderId) : undefined
     if (!folderId || !folder || folder.endedAt || folder.leftAt || !this.mayWrite(folder)) return null
     // Someone else's note lying in the folder stays theirs.
@@ -890,6 +896,7 @@ export class Folders {
     const place = this.placeOf(change.path)
     if (!place) return
     if (change.found) {
+      this.found.add(change.docId)
       void this.askMoveIn(place, change.docId, null).catch((error: unknown) => log.error(`${change.path}: asking about it failed`, error))
       return
     }
