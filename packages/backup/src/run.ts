@@ -161,6 +161,12 @@ interface JobState {
    * history on the sync server than the one it followed. Only a confirmation ends it.
    */
   retentionHeld?: { since: number; why: string; shrunk?: Shrunk[] }
+  /**
+   * Notes and files the last run could not read whole - content the sync server withheld or damaged, frames no key
+   * opens. Many more of them is the retention held too: counted by what vanished alone, a server withholding content
+   * had every new backup miss it while the retention forgot the good ones (audit 2, M6).
+   */
+  incomplete?: number
   verifiedCacheAt?: number
   /** What the trusted copy was last brought level with (`layoutDigest`). */
   trustedDigest?: string
@@ -312,6 +318,18 @@ export function retentionHold(
   return null
 }
 
+/**
+ * Why the retention holds because many more notes or files than last time could not be read whole, or null. The
+ * first run that keeps this count only starts it - an update would otherwise ask about what was unreadable all
+ * along -, and fewer than `floor` more tell nothing.
+ */
+export function moreUnreadable(before: number | undefined, now: number, floor: number): string | null {
+  if (before === undefined) return null
+  const more = now - before
+  if (more < Math.max(1, floor)) return null
+  return `${more} more note(s) or file(s) than before could not be read whole from the sync server; no earlier backup is let go of until that is confirmed`
+}
+
 /** Lays the notes out below `root`, each file with the time it last changed. */
 async function writeNotes(root: string, folder: string, files: readonly OutFile[], cache: Cache, keys: VaultKeys): Promise<void> {
   await rm(root, { recursive: true, force: true })
@@ -420,9 +438,13 @@ export async function runBackup(job: Job, options: RunnerOptions, control: RunCo
   // Kept every backup, and goes on keeping them until confirmed - the confirmation the copy takes.
   // A guard turned off takes what vanished, as it does for the copy; another history still waits for a yes.
   if (control.acceptShrink || (guard <= 0 && state.retentionHeld?.shrunk)) state.retentionHeld = undefined
+  const incomplete = layout.incomplete.size
+  if (control.acceptShrink) state.incomplete = incomplete
   if (!control.acceptShrink) {
-    const hold = retentionHold(guardReference(state.followed), live, guard, floor, report.diverged)
+    const unreadable = moreUnreadable(state.incomplete, incomplete, floor)
+    const hold = retentionHold(guardReference(state.followed), live, guard, floor, report.diverged) ?? (unreadable ? { why: unreadable } : null)
     if (hold) state.retentionHeld = { since: state.retentionHeld?.since ?? now(), ...hold }
+    else state.incomplete = incomplete
   }
   const retention = state.retentionHeld
   if (retention) {

@@ -87,7 +87,8 @@ const CREDENTIALS = new Set([
   'AZURE_ENDPOINT_SUFFIX',
   'GOOGLE_PROJECT_ID',
   'GOOGLE_ACCESS_TOKEN',
-  'GOOGLE_APPLICATION_CREDENTIALS',
+  // Not GOOGLE_APPLICATION_CREDENTIALS: a path on the backup server, chosen by whoever is paired - any file restic's
+  // Google library then reads, an external account's among them (audit 2, L8). A token, or rclone, reaches Google.
   'RESTIC_REST_USERNAME',
   'RESTIC_REST_PASSWORD',
   'RESTIC_COMPRESSION',

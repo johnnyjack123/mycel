@@ -35,6 +35,7 @@ export interface SessionRequest {
 }
 
 const FAILURE_WINDOW_MS = 60_000
+const SESSION_IDLE_MS = 30 * 60 * 1000
 /**
  * Invitations connecting now, and those that connected: two sessions on one invitation at once each found it unspent,
  * and it paired two vaults (audit 2, L8).
@@ -223,12 +224,25 @@ export function serveSession(session: IncomingSession, deps: SessionDeps): void 
     }
   }
 
+  // A session nothing is said in for long goes: left open, they filled the relay's sessions for this backup server, and
+  // nobody could reach it (audit 2, L8). A device opens another when it has something to ask.
+  let idle: ReturnType<typeof setTimeout> | null = null
+  const stillHere = (): void => {
+    if (idle) clearTimeout(idle)
+    idle = setTimeout(() => session.close('idle'), SESSION_IDLE_MS)
+    idle.unref?.()
+  }
+  stillHere()
   session.onData((raw) => {
+    stillHere()
     // In order: the cipher counts every message.
     work = work.then(() => handle(raw)).catch((error: unknown) => {
       log.warn('a session failed', error)
       session.close('failed')
     })
   })
-  session.onClose(() => unsubscribe?.())
+  session.onClose(() => {
+    if (idle) clearTimeout(idle)
+    unsubscribe?.()
+  })
 }

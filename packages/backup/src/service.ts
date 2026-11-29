@@ -157,6 +157,11 @@ export async function listVaults(dataDir: string): Promise<PairedVault[]> {
 export class BackupService {
   private readonly vaults = new Map<string, Vault>()
   private queue: Promise<unknown> = Promise.resolve()
+  /**
+   * Checks of a task start restic one at a time: started for every ask at once, a paired person had restic run as often
+   * as they asked, beside the runs (audit 2, L8).
+   */
+  private checking: Promise<unknown> = Promise.resolve()
   private readonly waiting = new Map<string, Promise<RunReport>>()
   private readonly listeners = new Set<(vaultId: string, report: RunReport) => void>()
   private readonly routeListeners = new Set<() => void>()
@@ -471,7 +476,10 @@ export class BackupService {
       if (owner !== null && owner !== vaultId) return { ok: false, error: `${shown.decrypted} on the backup server holds something else already` }
     }
     try {
-      const opened = await this.options.restic.ensureRepo({ repository: destination.repository, password: destination.password, env: destination.env })
+      const repo = { repository: destination.repository, password: destination.password, env: destination.env }
+      const check = this.checking.then(() => this.options.restic.ensureRepo(repo))
+      this.checking = check.catch(() => undefined)
+      const opened = await check
       return { ok: true, created: opened === 'created' }
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)

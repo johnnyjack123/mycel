@@ -17,7 +17,7 @@ import { check, delay, Device, eventually, failures, finish, useServer, VAULT } 
 
 const { loadConfig } = await import('../../server/src/config.js')
 const { startServer } = await import('../../server/src/server.js')
-const { followedAt, guardReference, runBackup, vanished } = await import('../../backup/src/run.js')
+const { followedAt, guardReference, moreUnreadable, runBackup, vanished } = await import('../../backup/src/run.js')
 const { readConfig } = await import('../../backup/src/config.js')
 const { atOf, nextAt } = await import('../../backup/src/schedule.js')
 const { Restic } = await import('../../backup/src/restic.js')
@@ -174,6 +174,9 @@ function untar(archive: string, into: string): boolean {
     check(vanished(before, { notes: 0, files: 0 }, 0, 10) === null, 'a guard turned off never holds it')
     check(vanished({ notes: 9 }, { notes: 0, files: 0 }, 50, 10) === null, 'too few to tell anything are not counted')
     check(vanished({ notes: 50 }, { notes: 50, files: 0 }, 50, 10) === null, 'nor files counted before there was a count of them')
+    check(moreUnreadable(2, 12, 10)?.startsWith('10 more') === true, 'ten more notes or files unreadable than last time hold the retention (audit 2, M6)')
+    check(moreUnreadable(2, 11, 10) === null && moreUnreadable(40, 12, 10) === null, 'fewer more, or fewer than before, do not')
+    check(moreUnreadable(undefined, 50, 10) === null, 'the first run keeping the count only starts it')
 
     // Measured by the most within the week before the newest run it followed, not by that run alone.
     const DAY = 24 * 60 * 60 * 1000
