@@ -783,6 +783,11 @@ export class KeyRing {
     return this.tieOf(docId, epoch, { owned: true, folder: true })
   }
 
+  /** The shared folder this vault's index has a note in; null for none, or before the index is known. */
+  indexFolder(docId: string): string | null {
+    return this.noteFolder?.(docId) ?? null
+  }
+
   /** Whether this vault's index has the note in the folder a tie names - or the tie names none. */
   indexHasTie(docId: string, tie: FolderTie | null): boolean {
     return !tie || !this.noteFolder || this.noteFolder(docId) === tie.folder

@@ -2130,17 +2130,21 @@ export class RoomHub {
     }
     const frames = new Map<number, Uint8Array>()
     for (const frame of request.frames ?? []) frames.set(frame.seq, fromBase64(frame.data, 'a frame'))
+    // A holder the owner seals nothing anew to - a contact who replaced their keys and has not confirmed the new ones
+    // (audit 3, M3) - keeps what they held: keys of the epochs before, which open nothing written anew. Renewed once
+    // confirmed (`Sharing.renewFor`), from the epochs listed here. Whoever is sealed anew is sealed every epoch held.
     const keys = request.keys ?? {}
     const holders = Object.keys(meta.sealedKeys)
-    if (Object.keys(keys).length !== holders.length) throw new HubError(400, 'every key a member holds is sealed anew, and no other')
-    for (const holder of holders) {
+    if (Object.keys(keys).some((holder) => !holders.includes(holder))) throw new HubError(400, 'every key a member holds is sealed anew, and no other')
+    const sealedAnew = holders.filter((holder) => keys[holder] !== undefined)
+    for (const holder of sealedAnew) {
       const held = Object.keys(meta.sealedKeys[holder] ?? {})
       const given = keys[holder]
-      const sealedAnew = (epoch: string): boolean => {
-        const sealed = given?.[epoch]
-        return typeof sealed === 'string' && sealed.length > 0 && sealed.length <= SEALED_MAX
+      const sealed = (epoch: string): boolean => {
+        const key = given?.[epoch]
+        return typeof key === 'string' && key.length > 0 && key.length <= SEALED_MAX
       }
-      if (!given || Object.keys(given).length !== held.length || !held.every(sealedAnew)) {
+      if (!given || Object.keys(given).length !== held.length || !held.every(sealed)) {
         throw new HubError(400, 'every key a member holds is sealed anew, and no other')
       }
     }
@@ -2148,9 +2152,11 @@ export class RoomHub {
     const rotation = request.rotation
     if (others && !rotation) throw new HubError(400, 'a room others write in moves on to a new epoch')
     if (rotation) {
-      for (const member of Object.keys(meta.members)) {
-        const sealed = rotation.keys?.[member]
-        if (typeof sealed !== 'string' || sealed.length === 0 || sealed.length > SEALED_MAX) throw new HubError(400, `the new key for ${member} is missing`)
+      // The same for the next epoch: a member left out of it waits for it until renewed.
+      for (const member of Object.keys(rotation.keys ?? {})) {
+        const sealed = rotation.keys[member]
+        if (!meta.members[member]) throw new HubError(400, 'only a member is sealed the new key')
+        if (typeof sealed !== 'string' || sealed.length === 0 || sealed.length > SEALED_MAX) throw new HubError(400, `the new key for ${member} is malformed`)
       }
     }
 
@@ -2169,10 +2175,10 @@ export class RoomHub {
       this.checkFolderEpoch(meta, rotation.folderEpoch)
       this.moveEpoch(meta, rotation.epoch)
     }
-    for (const holder of holders) meta.sealedKeys[holder] = { ...keys[holder] }
+    for (const holder of sealedAnew) meta.sealedKeys[holder] = { ...keys[holder] }
     if (rotation) {
-      for (const member of Object.keys(meta.members)) {
-        meta.sealedKeys[member] = { ...meta.sealedKeys[member], [String(rotation.epoch)]: rotation.keys[member] as string }
+      for (const [member, sealed] of Object.entries(rotation.keys ?? {})) {
+        meta.sealedKeys[member] = { ...meta.sealedKeys[member], [String(rotation.epoch)]: sealed }
       }
     }
     meta.rewrittenBy = request.replacement
