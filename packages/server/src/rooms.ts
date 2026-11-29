@@ -696,10 +696,20 @@ export class RoomHub {
       return
     }
     let open = loaded
-    // A room someone else made, still empty, where a writer of a folder makes a note of it: the ids of a folder's new
-    // notes are computed from its key, and a reader claimed them first - the folder's notes then never synced (audit 2,
-    // L3). Empty and in no folder, nobody loses anything when it goes to the folder.
-    if (open && folder !== undefined && kind === 'doc' && !this.access(open.log.meta, client.account) && this.unused(open) && this.claimInFolder(client, room, folder) !== null) {
+    // A room someone else made where a writer of a folder makes a note of it: the ids of a folder's new notes are
+    // computed from its key, and a reader claimed them first - the folder's notes then never synced (audit 2, L3).
+    // Empty and in no folder, nobody loses anything when it goes to the folder; nor when it is a reader's of that very
+    // folder that nobody else reaches - a byte pushed into it kept it all the same (audit 3, L3). Never for a writer
+    // who once reached the room: what they know of it is no folder's id.
+    if (
+      open &&
+      folder !== undefined &&
+      kind === 'doc' &&
+      !ended &&
+      !this.access(open.log.meta, client.account) &&
+      (this.unused(open) || this.squatted(open, folder)) &&
+      this.claimInFolder(client, room, folder) !== null
+    ) {
       console.warn(`[mycel] ${room}: made empty by ${open.log.meta.owner.slice(0, 8)}, taken by the folder ${folder.slice(0, 8)} it belongs to`)
       await this.dropRoom(room, open)
       open = null
@@ -771,7 +781,26 @@ export class RoomHub {
     return open.log.headSeq === 0 && meta.snapshots.length === 0 && Object.keys(meta.members).length === 0 && meta.folder === undefined
   }
 
-  /** A room gone, its files with it - only one nothing was written into (`unused`). */
+  /**
+   * A room at what a writer names a folder note's id, made by someone who reads that folder - or did - but may not make
+   * notes in it: whoever else could compute the id. Only while nobody else reaches it: no member, in no folder but one
+   * of its owner's own that has none either. The server cannot tell the id is the folder's; a writer naming a room it
+   * never reached (`access`, `ended`) could only know its id from such a squat.
+   */
+  private squatted(open: OpenRoom, folderId: string): boolean {
+    const meta = open.log.meta
+    if (Object.keys(meta.members).length > 0) return false
+    const folder = isHexId(folderId) ? this.metas.get(folderRoom(folderId)) : undefined
+    if (!folder || folder.owner === meta.owner) return false
+    if (folder.members[meta.owner]?.role !== 'read' && !folder.revoked[meta.owner]) return false
+    if (meta.folder !== undefined) {
+      const own = this.metas.get(folderRoom(meta.folder.id))
+      if (!own || own.owner !== meta.owner || Object.keys(own.members).length > 0) return false
+    }
+    return true
+  }
+
+  /** A room gone, its files with it - only one nothing was written into (`unused`), or a squat (`squatted`). */
   private async dropRoom(room: string, open: OpenRoom): Promise<void> {
     for (const subscriber of open.subscribers) subscriber.sendDenied(room, 'missing')
     open.subscribers.clear()
