@@ -631,6 +631,7 @@ export class KeyRing {
     return {
       self: me,
       key,
+      derived: true,
       pack: (epoch, authorTs, update) => this.packFor(room, epoch, me, null, authorTs, update),
       check: (kind, _seq, epoch, frame) => this.checkFrame(room, epoch, me, null, kind, frame)
     }
@@ -685,6 +686,7 @@ export class KeyRing {
     const ownerOf = (): string => (typeof given === 'function' ? given() : given) ?? this.account.accountId
     return {
       self: this.account.accountId,
+      derived: options.owned === true && given === null,
       key: async (epoch) => {
         const tie = await this.tieOf(docId, epoch, options)
         const id = `${room}#${epoch}#${tie ? `${tie.folder}.${tie.epoch}` : 'own'}`
@@ -850,6 +852,7 @@ export class KeyRing {
     const ownerId = owner ?? this.account.accountId
     return {
       self: this.account.accountId,
+      derived: owner === null,
       refresh: () => this.refreshFolder(folderId),
       key: async (epoch) => {
         const id = `${room}#${epoch}`
