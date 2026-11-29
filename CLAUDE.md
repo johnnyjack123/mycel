@@ -1295,7 +1295,12 @@ between two snapshots, never a merge.
   left is accepted in the report with its reason. **Round after round** (the user, the same day):
   an audit that finds anything above low has its fixes audited again - the diff since its own
   tag -, until one finds nothing above low; that one's low findings are fixed without another
-  round, and the next minor's audit reads those fixes. The repository is public and every commit
+  round, and the next minor's audit reads those fixes. **What starts another round** (the user,
+  2026-11-29, after the fifth): a finding that loses data or stops the sync with no attacker at all,
+  or that one attacker can use alone. A medium one that needs a malicious server *and* a second
+  party (a contact, a member) or a narrow timing is fixed, or accepted in the report with its reason,
+  without another round - such findings grew ever more special and would not have stopped coming.
+  The repository is public and every commit
   is pushed: the report and its reproductions are committed together with their fixes,
   never before, and become `npm run test:audit<N>` in CI.
 - **Rebuild after anything that swaps the sources.** A bundle built during a
