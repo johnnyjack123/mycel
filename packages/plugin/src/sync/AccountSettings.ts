@@ -255,16 +255,16 @@ export class AccountSettings {
     if (role === 'write') this.put(`${WRITTEN_KEY}${room}`, true)
   }
 
-  /**
-   * Whether anyone but this account may have written in a room: someone was given it to write in,
-   * now or before. What it holds is then not this account's word alone - a link in it nobody claimed
-   * may be theirs (audit 2, H2).
-   */
   /** Someone else's frame was found in the room, signed and taken (`KeyRing.onOthersWrote`). */
   markWritten(room: string): void {
     if (this.map.get(`${WRITTEN_KEY}${room}`) !== true) this.put(`${WRITTEN_KEY}${room}`, true)
   }
 
+  /**
+   * Whether anyone but this account may have written in a room: someone was given it to write in,
+   * now or before. What it holds is then not this account's word alone - a link in it nobody claimed
+   * may be theirs (audit 2, H2).
+   */
   othersMayHaveWritten(room: string): boolean {
     if (this.map.get(`${WRITTEN_KEY}${room}`) === true) return true
     const prefix = `${ROLE_KEY}${room}|`
