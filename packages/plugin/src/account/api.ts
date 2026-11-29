@@ -150,6 +150,12 @@ export class ConnectApi {
     return this.call('GET', API.health, undefined, false)
   }
 
+  /** The server's clock, as its health says it (0.9.35); null from an older server or one that names none. */
+  async serverNow(): Promise<number | null> {
+    const now = ((await this.health()) as { now?: unknown } | null)?.now
+    return typeof now === 'number' && Number.isSafeInteger(now) && now > 0 ? now : null
+  }
+
   config(): Promise<AuthConfigResponse> {
     return this.call('GET', API.config, undefined, false)
   }
