@@ -876,11 +876,12 @@ export class DocStore {
    * device's unsent or held. A start that finds its file unchanged watches the note from there
    * (`restsAtStart`); without it, the note is opened as ever.
    */
-  private checkpoint(docId: string): { seq?: number; hash?: string } {
+  private checkpoint(docId: string): { seq?: number; hash?: string; framesOnly?: boolean } {
     const room = docRoom(docId)
     if (!this.socket.isSynced(room) || !this.socket.isSettled(room) || this.socket.isHeld(room)) return {}
     const hash = this.socket.lastHashOf(room)
-    return hash ? { seq: this.socket.lastSeqOf(room), hash } : { seq: this.socket.lastSeqOf(room) }
+    const seq = this.socket.lastSeqOf(room)
+    return hash ? { seq, hash, framesOnly: true } : { seq, framesOnly: true }
   }
 
   baseText(docId: string): Promise<string | null> {
@@ -2063,7 +2064,7 @@ export class DocStore {
     const entry = docId ? this.index.entry(docId) : undefined
     if (!docId || !entry || entry.deletedAt || this.handles.has(docId) || this.inFlight.has(docId)) return false
     const known = this.state.get(docId)
-    if (known?.seq === undefined || known.path !== file.path || known.mtime !== file.stat.mtime || known.size !== file.stat.size) return false
+    if (known?.seq === undefined || known.framesOnly !== true || known.path !== file.path || known.mtime !== file.stat.mtime || known.size !== file.stat.size) return false
     if (this.state.isUnsent(docId) || this.shownInEditor(file.path)) return false
     this.agreed.add(docId)
     this.socket.watch(docRoom(docId), known.seq, known.hash ?? null)

@@ -128,8 +128,9 @@ export interface RoomCursor {
   /** The epoch new frames are encrypted under. */
   epoch: number
   /**
-   * The highest epoch of a frame or snapshot applied, or sent and acknowledged: no later frame of an honest
-   * log is below it (audit 2, M10). Absent: 0.
+   * The highest epoch of a frame applied, or sent and acknowledged: no later frame of an honest log is below it
+   * (audit 2, M10). Never a snapshot's: it is sealed under the epoch of its making, and the frames after it may
+   * be older (audit 3, H1). Absent: 0.
    */
   lastEpoch?: number
   /** The payload waiting for its acknowledgement. */
@@ -257,8 +258,8 @@ interface Registration {
   /** Incoming messages of this room, applied strictly in order. */
   chain: Promise<void>
   inflight: number | null
-  /** What is in flight: its author time, payload and fingerprint, for the ack. */
-  inflightFrame: { authorTs: number; payload: Uint8Array; hash: string; content: string } | null
+  /** What is in flight: its author time, payload, fingerprint and epoch, for the ack. */
+  inflightFrame: { authorTs: number; payload: Uint8Array; hash: string; content: string; epoch: number } | null
   /** Old changes sent again after the server lost them, each as its own frame. */
   replay: HistoryEntry[]
   /** The author time of a replayed change being sent, so its history keeps its time. */
@@ -636,7 +637,8 @@ export class VaultSocket {
             cursor.lastSeq = seq
             cursor.lastHash = frame?.hash ?? null
             cursor.lastContent = frame?.content ?? null
-            cursor.lastEpoch = Math.max(cursor.lastEpoch ?? 0, cursor.epoch)
+            // The epoch the frame went under, not the room's now: a rekey may have moved it meanwhile.
+            if (frame) cursor.lastEpoch = Math.max(cursor.lastEpoch ?? 0, frame.epoch)
           }
           if (frame) registration.options.history?.({ authorTs: frame.authorTs, update: frame.payload })
           cursor.persist()
@@ -909,7 +911,9 @@ export class VaultSocket {
       cursor.lastSeq = uptoSeq
       cursor.lastHash = hash
       cursor.lastContent = content
-      cursor.lastEpoch = Math.max(cursor.lastEpoch ?? 0, epoch)
+      // Not `lastEpoch`: a snapshot is sealed under the room's epoch when it was made, and the frames after it,
+      // younger than the retention, may be of older ones - a rotation within it. Taken for a place in the log, it
+      // dropped every honest frame after it on a device reading from before it (audit 3, H1).
     }
     cursor.persist()
   }
@@ -1058,7 +1062,7 @@ export class VaultSocket {
     const ref = this.nextRef
     this.nextRef += 1
     registration.inflight = ref
-    registration.inflightFrame = { authorTs, payload, hash, content }
+    registration.inflightFrame = { authorTs, payload, hash, content, epoch }
     log.debug(`${registration.room}: push ${ref}, ${payload.length} B, epoch ${epoch}`)
     this.send((encoder) => {
       encoding.writeVarUint(encoder, MUX.push)
