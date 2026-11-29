@@ -287,7 +287,8 @@ export function createHttpApp(
     }, options.paceMs)
   }
 
-  app.get(API.health, async () => ({ ok: true, service: 'mycel-server', protocol: PROTOCOL_VERSION }))
+  // `now`: a device lets go of its trash by the earlier of its clock and this one - its own, set ahead, purged at once (audit 3, L2).
+  app.get(API.health, async () => ({ ok: true, service: 'mycel-server', protocol: PROTOCOL_VERSION, now: Date.now() }))
 
   // --- accounts ------------------------------------------------------------------
 

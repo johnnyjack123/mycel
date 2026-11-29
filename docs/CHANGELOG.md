@@ -8,6 +8,48 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 0.9 - hardening (from 2026-11-03, spec `docs/PHASE8.md`)
 
+- **0.9.35** (2026-11-29, branch `fix/audit3`; the user: "behebe alle Funde, auch die kleinen") - **the
+  third audit's findings fixed.**
+  - **The third audit** (`docs/AUDIT3.md`): a fresh agent attacked what changed since the second
+    (`audit-2`..`audit-3`, the fixes of 0.9.33 and 0.9.34) and found 4 high, 3 medium and 9 low findings -
+    most of them fixes of the second audit that were incomplete or broke something beside them. Every one
+    is fixed; the scripts are `npm run test:audit3`, in CI. From now on every new minor or major version
+    gets such an audit of what changed since the last, round after round until one finds nothing above
+    low (`CLAUDE.md`, Conventions; the brief in `docs/AUDIT-BRIEF.md`).
+  - **Honest changes after a compaction are kept** (H1): 0.9.33 took a compaction snapshot's epoch for a
+    place in the log and dropped the frames of older epochs after it - which any rotation within the
+    retention leaves -, so a new device, one after *Disconnect*, one away longer than the retention, missed
+    text for good, and merging it back doubled lines. A room's epoch comes from its frames alone again. A
+    device of 0.9.33 or 0.9.34 reads each log it may have passed over again from the start, once, and its
+    **first start opens every note once**, as before 0.9.15.
+  - **Replacing all keys** (H2, H3, M3): a note's folder comes from this vault's index, never the server's
+    answer - a server naming a folder for a private note had its keys sealed to that folder's members; an
+    item no key opens keeps its bytes instead of stopping everything - a writer's garbage as an epoch's
+    only frame stopped the replacement and all sync for good; and a contact who replaced their keys gets
+    nothing sealed until they confirmed the new ones, renewed then (the server lets a rewrite leave them
+    out).
+  - **A file found in a writable folder's place is asked about** (H4): what a start's scan finds there - a
+    device meeting the vault with its own files, files written while the sync stood still - went into
+    someone else's folder at once. It is asked about now, as a note moved in is.
+  - **Names in shared folders** (M1, L5): every name beginning with con, prn, aux, nul, comN or lptN
+    (`Contacts.md`, `Concepts/`) was refused in a shared folder, by a dot left unescaped; and names are
+    folded as NTFS and APFS fold them (`ſ`, `ς`, `µ`, `ı`).
+  - **Backups** (M2, L8): unreadable notes are measured against the fewest of the week's runs, so nine more
+    a run no longer slip under the hold; and a task's check gives up after two minutes.
+  - **Smaller** (L1 to L4, L6, L7, L9): an epoch the server names raises the floor only a jump past one
+    proven; the trash goes by the earlier of the device's and the server's clock (the server's health names
+    its time); a folder's writer takes back a reader's squatted note id even when written into; *Overwrite
+    the server* leaves what this device holds back for a name a case apart; a `null` link claim no longer
+    stops claiming; a note counts as written by others once someone else's frame is found in it; and a
+    deleted vault is denied its owner from the server's start, a restore during a sweep no longer undone.
+  - **Verified**: every script of the audit ends without a `FAIL` (`test:audit3`), the second audit's
+    still do (`test:audit2`), and every suite passed on the finished branch, one after another (`test:backup`
+    with restic, `socket`, `vault` and `folders` against a scratch server). The new scripts of L4, L6 and L7
+    were run against the code before their fix and failed. `test:recovery`'s known race ("carries on in the
+    same note", still open since 2026-11-06) failed in 2 of 5 runs of this branch and none of 3 of `main`;
+    the failing runs all took the path where P2 moves the ended note aside (audit 2, H3), which the passing
+    ones never did.
+
 - **0.9.34** (2026-11-29, branch `fix/audit2-rest`; the user: "what you left open, so 1.0 is clean") -
   **what the second audit left, closed or accepted with its reason.**
   - **The server reads whole logs a few at a time** (H5): whole logs and `GET /times` at most 8 at once

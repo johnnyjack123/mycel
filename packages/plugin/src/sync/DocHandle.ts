@@ -63,6 +63,8 @@ interface SavedCursor {
   syncedAt?: number
   epoch: number
   lastEpoch?: number
+  /** `lastEpoch` comes from frames alone (0.9.35); without it, from a version that also took a snapshot's. */
+  framesOnly?: boolean
   /** The first piece of the outbox still waiting (`outbox:<n>`); the others follow it without a gap. */
   outboxFrom?: number
   /** A payload waits for its acknowledgement, under `sending`. */
@@ -126,6 +128,16 @@ export class LocalCursor implements RoomCursor {
         cursor.syncedAt = saved.syncedAt ?? 0
         cursor.epoch = saved.epoch ?? 0
         cursor.lastEpoch = saved.lastEpoch ?? 0
+        if (cursor.lastEpoch > 0 && saved.framesOnly !== true) {
+          // 0.9.33 and 0.9.34 took a snapshot's epoch for a place in the log and passed over the honest frames of
+          // older epochs after it, for good (audit 3, H1). Read again from the start, once: what the document
+          // holds already, Yjs takes as nothing new. Below epoch 1 nothing was ever passed over.
+          cursor.lastSeq = 0
+          cursor.lastHash = null
+          cursor.lastContent = null
+          cursor.lastEpoch = 0
+          log.info('a log whose frames 0.9.33 or 0.9.34 may have passed over is read again from its start')
+        }
         cursor.from = saved.outboxFrom ?? 0
         if (typeof saved.sending === 'string' && saved.sending) {
           cursor.sendingNow = fromBase64(saved.sending)
@@ -252,6 +264,7 @@ export class LocalCursor implements RoomCursor {
       syncedAt: this.syncedAt,
       epoch: this.epoch,
       lastEpoch: this.lastEpoch,
+      framesOnly: true,
       outboxFrom: this.from,
       sendingKept: this.sendingNow !== null
     }

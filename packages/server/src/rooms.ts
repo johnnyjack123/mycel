@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import {
   CLOSE_SIGNED_OUT,
   CLOSE_VAULT_DELETED,
+  MAX_EPOCH_JUMP,
   docRoom,
   folderRoom,
   isHexId,
@@ -201,9 +202,6 @@ function epochKeysOf(keys: unknown, lastEpoch: number, what: string): Record<str
  * restored from a backup, or one working with someone who left, whose key the
  * earlier epochs are under: the device moves it past every epoch it knew.
  */
-// A thousand rotations behind is more than any restored server is; a million let a share with history carry a key for
-// each, every room's meta in memory at every start, and the server fail to start (audit 2, M8).
-const MAX_EPOCH_JUMP = 1024
 /** Epochs a share with history seals a key for, at most: beyond, a note is shared without it. */
 const HISTORY_EPOCHS_MAX = 4096
 
@@ -226,8 +224,14 @@ export class RoomHub {
   private readonly rooms = new Map<string, OpenRoom>()
   private readonly opening = new Map<string, Promise<OpenRoom | null>>()
   private readonly clients = new Set<RoomClient>()
-  /** Vaults deleted on the server whose data is still there (`closeVault`, the sweep), or gone. */
+  /** Vaults deleted on the server whose data is still there (`closeVault`, the sweep), or gone - read before the server listens. */
   private deletedVaultIds = new Set<string>()
+  /**
+   * Which deletion or restore of a vault came last, by a count: a sweep's list, read before one of them, must not undo
+   * it - a vault restored meanwhile was closed again and its owner denied until the next sweep (audit 3, L9).
+   */
+  private readonly vaultChanged = new Map<string, number>()
+  private vaultChanges = 0
   private readonly disconnectListeners = new Set<(account: string) => void>()
   /** Accounts removed while connections of theirs may still be open; they create nothing any more. */
   private readonly gone = new Set<string>()
@@ -268,7 +272,11 @@ export class RoomHub {
           for (const key of meta.attachments ?? []) this.markAttached(key, meta.room, true)
         }
       }),
-      this.locks.load()
+      this.locks.load(),
+      // Denied from the first request: until the first sweep, the owner of a deleted vault reached its rooms (audit 3, L9).
+      this.accounts.pendingVaultDeletions().then((pending) => {
+        for (const { vaultId } of pending) this.deletedVaultIds.add(vaultId)
+      })
     ]).then(() => undefined)
   }
 
@@ -608,6 +616,7 @@ export class RoomHub {
    */
   closeVault(account: string, vaultId: string): void {
     this.deletedVaultIds.add(vaultId)
+    this.vaultChanged.set(vaultId, ++this.vaultChanges)
     for (const client of Array.from(this.clients)) {
       if (client.account === account && client.vaultId === vaultId) client.close(CLOSE_VAULT_DELETED, 'vault deleted')
     }
@@ -616,6 +625,7 @@ export class RoomHub {
   /** A deleted vault taken back: its owner reaches its rooms again. */
   vaultRestored(vaultId: string): void {
     this.deletedVaultIds.delete(vaultId)
+    this.vaultChanged.set(vaultId, ++this.vaultChanges)
   }
 
   /** Other connections an account holds - the relay's - closed on the same occasions. */
@@ -684,10 +694,20 @@ export class RoomHub {
       return
     }
     let open = loaded
-    // A room someone else made, still empty, where a writer of a folder makes a note of it: the ids of a folder's new
-    // notes are computed from its key, and a reader claimed them first - the folder's notes then never synced (audit 2,
-    // L3). Empty and in no folder, nobody loses anything when it goes to the folder.
-    if (open && folder !== undefined && kind === 'doc' && !this.access(open.log.meta, client.account) && this.unused(open) && this.claimInFolder(client, room, folder) !== null) {
+    // A room someone else made where a writer of a folder makes a note of it: the ids of a folder's new notes are
+    // computed from its key, and a reader claimed them first - the folder's notes then never synced (audit 2, L3).
+    // Empty and in no folder, nobody loses anything when it goes to the folder; nor when it is a reader's of that very
+    // folder that nobody else reaches - a byte pushed into it kept it all the same (audit 3, L3). Never for a writer
+    // who once reached the room: what they know of it is no folder's id.
+    if (
+      open &&
+      folder !== undefined &&
+      kind === 'doc' &&
+      !ended &&
+      !this.access(open.log.meta, client.account) &&
+      (this.unused(open) || this.squatted(open, folder)) &&
+      this.claimInFolder(client, room, folder) !== null
+    ) {
       console.warn(`[mycel] ${room}: made empty by ${open.log.meta.owner.slice(0, 8)}, taken by the folder ${folder.slice(0, 8)} it belongs to`)
       await this.dropRoom(room, open)
       open = null
@@ -759,7 +779,26 @@ export class RoomHub {
     return open.log.headSeq === 0 && meta.snapshots.length === 0 && Object.keys(meta.members).length === 0 && meta.folder === undefined
   }
 
-  /** A room gone, its files with it - only one nothing was written into (`unused`). */
+  /**
+   * A room at what a writer names a folder note's id, made by someone who reads that folder - or did - but may not make
+   * notes in it: whoever else could compute the id. Only while nobody else reaches it: no member, in no folder but one
+   * of its owner's own that has none either. The server cannot tell the id is the folder's; a writer naming a room it
+   * never reached (`access`, `ended`) could only know its id from such a squat.
+   */
+  private squatted(open: OpenRoom, folderId: string): boolean {
+    const meta = open.log.meta
+    if (Object.keys(meta.members).length > 0) return false
+    const folder = isHexId(folderId) ? this.metas.get(folderRoom(folderId)) : undefined
+    if (!folder || folder.owner === meta.owner) return false
+    if (folder.members[meta.owner]?.role !== 'read' && !folder.revoked[meta.owner]) return false
+    if (meta.folder !== undefined) {
+      const own = this.metas.get(folderRoom(meta.folder.id))
+      if (!own || own.owner !== meta.owner || Object.keys(own.members).length > 0) return false
+    }
+    return true
+  }
+
+  /** A room gone, its files with it - only one nothing was written into (`unused`), or a squat (`squatted`). */
   private async dropRoom(room: string, open: OpenRoom): Promise<void> {
     for (const subscriber of open.subscribers) subscriber.sendDenied(room, 'missing')
     open.subscribers.clear()
@@ -2130,17 +2169,21 @@ export class RoomHub {
     }
     const frames = new Map<number, Uint8Array>()
     for (const frame of request.frames ?? []) frames.set(frame.seq, fromBase64(frame.data, 'a frame'))
+    // A holder the owner seals nothing anew to - a contact who replaced their keys and has not confirmed the new ones
+    // (audit 3, M3) - keeps what they held: keys of the epochs before, which open nothing written anew. Renewed once
+    // confirmed (`Sharing.renewFor`), from the epochs listed here. Whoever is sealed anew is sealed every epoch held.
     const keys = request.keys ?? {}
     const holders = Object.keys(meta.sealedKeys)
-    if (Object.keys(keys).length !== holders.length) throw new HubError(400, 'every key a member holds is sealed anew, and no other')
-    for (const holder of holders) {
+    if (Object.keys(keys).some((holder) => !holders.includes(holder))) throw new HubError(400, 'every key a member holds is sealed anew, and no other')
+    const sealedAnew = holders.filter((holder) => keys[holder] !== undefined)
+    for (const holder of sealedAnew) {
       const held = Object.keys(meta.sealedKeys[holder] ?? {})
       const given = keys[holder]
-      const sealedAnew = (epoch: string): boolean => {
-        const sealed = given?.[epoch]
-        return typeof sealed === 'string' && sealed.length > 0 && sealed.length <= SEALED_MAX
+      const sealed = (epoch: string): boolean => {
+        const key = given?.[epoch]
+        return typeof key === 'string' && key.length > 0 && key.length <= SEALED_MAX
       }
-      if (!given || Object.keys(given).length !== held.length || !held.every(sealedAnew)) {
+      if (!given || Object.keys(given).length !== held.length || !held.every(sealed)) {
         throw new HubError(400, 'every key a member holds is sealed anew, and no other')
       }
     }
@@ -2148,9 +2191,11 @@ export class RoomHub {
     const rotation = request.rotation
     if (others && !rotation) throw new HubError(400, 'a room others write in moves on to a new epoch')
     if (rotation) {
-      for (const member of Object.keys(meta.members)) {
-        const sealed = rotation.keys?.[member]
-        if (typeof sealed !== 'string' || sealed.length === 0 || sealed.length > SEALED_MAX) throw new HubError(400, `the new key for ${member} is missing`)
+      // The same for the next epoch: a member left out of it waits for it until renewed.
+      for (const member of Object.keys(rotation.keys ?? {})) {
+        const sealed = rotation.keys[member]
+        if (!meta.members[member]) throw new HubError(400, 'only a member is sealed the new key')
+        if (typeof sealed !== 'string' || sealed.length === 0 || sealed.length > SEALED_MAX) throw new HubError(400, `the new key for ${member} is malformed`)
       }
     }
 
@@ -2169,10 +2214,10 @@ export class RoomHub {
       this.checkFolderEpoch(meta, rotation.folderEpoch)
       this.moveEpoch(meta, rotation.epoch)
     }
-    for (const holder of holders) meta.sealedKeys[holder] = { ...keys[holder] }
+    for (const holder of sealedAnew) meta.sealedKeys[holder] = { ...keys[holder] }
     if (rotation) {
-      for (const member of Object.keys(meta.members)) {
-        meta.sealedKeys[member] = { ...meta.sealedKeys[member], [String(rotation.epoch)]: rotation.keys[member] as string }
+      for (const [member, sealed] of Object.entries(rotation.keys ?? {})) {
+        meta.sealedKeys[member] = { ...meta.sealedKeys[member], [String(rotation.epoch)]: sealed }
       }
     }
     meta.rewrittenBy = request.replacement
@@ -2284,10 +2329,16 @@ export class RoomHub {
     }
     // Vaults deleted on the server: their connections closed - the CLI only marks them -
     // and once their time is up, their data cleared.
+    const asOf = this.vaultChanges
     const pendingDeletions = await this.accounts.pendingVaultDeletions()
+    // What was deleted or restored here while the list was read is as it was left, not as the list says.
+    const meanwhile = (vaultId: string): boolean => (this.vaultChanged.get(vaultId) ?? 0) > asOf
     // Anew every sweep: a vault the admin took back through the CLI is its owner's again from here.
-    this.deletedVaultIds = new Set(pendingDeletions.map((each) => each.vaultId))
+    const deleted = new Set(pendingDeletions.filter((each) => !meanwhile(each.vaultId)).map((each) => each.vaultId))
+    for (const vaultId of this.deletedVaultIds) if (meanwhile(vaultId)) deleted.add(vaultId)
+    this.deletedVaultIds = deleted
     for (const { accountId, vaultId, deletedAt } of pendingDeletions) {
+      if (meanwhile(vaultId)) continue
       this.closeVault(accountId, vaultId)
       // A vault taken back and deleted again is news again.
       const key = `${accountId}/${vaultId}/${deletedAt}`

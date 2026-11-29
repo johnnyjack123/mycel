@@ -1631,6 +1631,28 @@ try {
     hub.vaultRestored(gone)
     check((await hub.members(una, ownNote)).members.some((member) => member.account === vic), 'taken back, its owner reaches its rooms again')
 
+    // Audit 3, L9: a server started while a vault is deleted denies its owner from the first request, not from the
+    // first sweep; and a restore landing while a sweep reads its list is not undone by that sweep.
+    await accounts.deleteVault(una, gone, { loginKey: unaKeys.loginKey }, b64(24), VAULT_DELETE_GRACE_MS, at)
+    const restarted = new RoomHub({ dataDir, idleCloseMs: 50 }, accounts, contacts, new ForkStore(dataDir))
+    await restarted.started()
+    check((await status(() => restarted.members(una, ownNote))) === 403, 'a server started while a vault is deleted denies its owner before any sweep')
+    hub.closeVault(una, gone)
+    const listing = accounts.pendingVaultDeletions.bind(accounts)
+    accounts.pendingVaultDeletions = async () => {
+      const pending = await listing()
+      await accounts.restoreVault(una, gone, 'owner')
+      hub.vaultRestored(gone)
+      return pending
+    }
+    await hub.sweep(at + 60_000)
+    accounts.pendingVaultDeletions = listing
+    check(
+      (await hub.members(una, ownNote)).members.some((member) => member.account === vic),
+      'a vault restored while a sweep read its list stays its owner\'s',
+      await status(() => hub.members(una, ownNote))
+    )
+
     await accounts.deleteVault(una, gone, 'admin', undefined, VAULT_DELETE_GRACE_MS, at + 1)
     check((await status(() => accounts.restoreVault(una, gone, 'owner'))) === 409, "one the server's admin deleted, only the admin takes back")
     unaElsewhere.take()

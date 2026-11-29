@@ -18,6 +18,11 @@ export interface FileState {
   seq?: number
   /** The fingerprint of the frame at `seq`: a seq alone names no place in a log (invariant 19). */
   hash?: string
+  /**
+   * `seq` was recorded since 0.9.35. Before, a note's place could lie past frames passed over for good (audit 3,
+   * H1): a place without this mark is opened once, and its cursor reads such a log again (`LocalCursor.load`).
+   */
+  framesOnly?: boolean
 }
 
 /**

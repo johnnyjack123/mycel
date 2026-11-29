@@ -2,8 +2,8 @@
 
 _Last updated: 2026-11-29 · **Phase: the device run before 1.0.0.** 0.9 - hardening and the
 security audit - is built. The user started afresh on 2026-11-13 and is trying everything on
-real devices. Each thing they find or ask for becomes the next patch: 0.9.19 to 0.9.34 so far.
-Current version: **0.9.34**, on `main`.
+real devices. Each thing they find or ask for becomes the next patch: 0.9.19 to 0.9.35 so far.
+Current version: **0.9.35** (on `main`).
 1.0.0 follows once everything is verified on devices, then publishing, if the user wants it._
 
 ## Where we are
@@ -19,8 +19,8 @@ Monorepo (`npm` workspaces): `packages/shared`, `packages/server`, `packages/plu
 Designs: `docs/PHASE2.md` (keys, sharing), `docs/PHASE3.md` (accounts without names, contacts,
 forks, trash, surviving the server), `docs/PHASE4.md` (attachments), `docs/PHASE5.md` (recovery
 codes, 2FA), `docs/PHASE6.md` (the backup server), `docs/PHASE7.md` (shared folders),
-`docs/TIMEMACHINE.md` (the Time Machine), `docs/PHASE8.md` (0.9). The audit is in
-`docs/AUDIT.md`. Running them: `docs/SERVER.md`, `docs/BACKUP.md`. Every version and how its
+`docs/TIMEMACHINE.md` (the Time Machine), `docs/PHASE8.md` (0.9). The audits are in
+`docs/AUDIT.md`, `docs/AUDIT2.md` and `docs/AUDIT3.md`; how the next one is briefed, `docs/AUDIT-BRIEF.md`. Running them: `docs/SERVER.md`, `docs/BACKUP.md`. Every version and how its
 fixes were verified: `docs/CHANGELOG.md`.
 
 ### The phase: the device run before 1.0.0
@@ -63,19 +63,17 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 0.9.32 | 11-27 | Found by the user: the range worked but was unintuitive. Their design: lines dragged in "Compare versions", as cards on a board - anywhere in the middle, several at once. |
 | 0.9.33 | 11-27 | The user's findings around a rollback and a restore, *Overwrite the server with this vault* (their wish of 11-13), and the second audit: 3 critical, 5 high, 12 medium, 10 low findings, fixed (`docs/AUDIT2.md`). |
 | 0.9.34 | 11-29 | The user: what the second audit left, closed for a clean 1.0 - heavy reads queued, a signed notice of replaced keys, more unreadable holding the retention, names a case apart, the backup server's smaller points, Docker hardened; three points accepted with their reason (`docs/AUDIT2.md`). |
+| 0.9.35 | 11-29 | The third audit, on what 0.9.33 and 0.9.34 changed: 4 high, 3 medium, 9 low findings, all fixed on the user's word (`docs/AUDIT3.md`) - among them honest changes dropped after a compaction (H1), whose fix reads such logs again once. |
 
 **Next:**
-1. The user installs 0.9.34 (a **server update** again: both servers changed, and the compose
-   files - `security_opt`, `cap_drop`, `cap_add` - are worth taking over into their own) and tries
-   what 0.9.33 and 0.9.34 bring ("Still to try on devices"). No more features are planned for
-   1.0.0 (the user: "von meiner Seite für v1.0 ready").
-2. **The third audit is running** (started 2026-11-29 on the user's word, a fresh agent in a worktree of
-   its own, on `main` at 1470050): focused on what 0.9.33 and 0.9.34 changed since the second audit
-   (`audit-2`, 75b73f4) - the fixes touched keys, epochs, joining and the backup server's retention,
-   and the second audit found most of its findings exactly in paths added after the first. Its report
-   becomes `docs/AUDIT3.md`, committed with the fixes; then `audit-3` tags 1470050. From now on every
-   new minor or major version gets such an audit before it reaches `main` (`CLAUDE.md`, Conventions;
-   the brief in `docs/AUDIT-BRIEF.md`).
+1. The user installs 0.9.35 (a **server update** again: both servers changed; and the compose files of
+   0.9.34 - `security_opt`, `cap_drop`, `cap_add` - are worth taking over into their own) and tries what
+   0.9.33 to 0.9.35 bring ("Still to try on devices"). No more features are planned for 1.0.0 (the user:
+   "von meiner Seite für v1.0 ready").
+2. **The fourth audit**, by the rule the user asked for (`CLAUDE.md`, Conventions): the audits go on
+   round after round until one finds nothing above low. The third found 4 high, so the fourth reads what
+   changed since `audit-3` - the fixes of 0.9.35 -, briefed from `docs/AUDIT-BRIEF.md`. Started on
+   2026-11-29 on the merge of 0.9.35 ("In flight").
 3. Then 1.0.0. What it needs besides is the user's call: publishing, item 12 (a release tagged
    `x.y.z`, the README, the Docker images still private).
 
@@ -111,6 +109,10 @@ the user runs the new setup and reports back. Each finding or wish was a version
 ### Still to try on devices
 
 What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newest first:
+- **0.9.35:** the first start after updating opens every note once (slower, once; the log says how
+  many logs are read again from their start); a note written into a writable shared folder's place
+  while Obsidian was closed is asked about in the move-in window instead of going in; the joining window's
+  new group "Left on the server - a file here has the same name but for its case".
 - **0.9.34:** both containers started with the hardened compose files (they start, `invite` works
   through `docker compose exec`, the backup server still reaches the sync server and backs up); a
   contact told of *Replace all keys* while their Obsidian was closed sees it at its next start; on
@@ -258,8 +260,9 @@ Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
 
 ## In flight / half-finished
 
-- **The third audit** (2026-11-29): running in a worktree of its own (Next, 2). `fix/audit2-rest`
-  (0.9.34), `fix/audit2` and `fix/cosmetics` (0.9.33) are merged.
+- **The fourth audit** (2026-11-29): an agent in a worktree of its own reads `git diff audit-3 HEAD` -
+  0.9.35, the third audit's findings fixed (CHANGELOG). Its commit is tagged `audit-4` once it reported.
+  `fix/audit3` (0.9.35), `fix/audit2-rest` (0.9.34), `fix/audit2` and `fix/cosmetics` (0.9.33) are merged.
 
 Besides it, every branch on the remote is merged into `main`, except `debug/start-race`. It holds
 only temporary logging from chasing a CI failure of 0.9.6 (CHANGELOG), and it can go. Deleting
@@ -463,7 +466,17 @@ How to run the end-to-end suites without touching the user's server is in CLAUDE
 - The user asked for the third audit, on the diff since the second, and for a rule: an audit before
   every new minor or major version. Started; the rule is in `CLAUDE.md` (Conventions), its brief in
   `docs/AUDIT-BRIEF.md`, and the commits the audits ran on are tagged (`audit-1` 5f92c33, `audit-2`
-  75b73f4; `audit-3` once its report is in).
+  75b73f4, `audit-3` 1470050).
+- The third audit came back: 4 high, 3 medium, 9 low (`docs/AUDIT3.md`), most of them fixes of the
+  second audit that were incomplete or broke something beside them. H1 and M1 were checked in the code
+  before reporting. The user: every finding fixed, the small ones too - and the audits go on round after
+  round until one finds nothing above low (written into the rule). Built as 0.9.35 on `fix/audit3`, a
+  commit per finding or pair. Along the way: M3 could not stop the replacement (sync stopped, no friend code
+  to exchange - a dead end), so the server lets a rewrite leave a replaced contact out; L2's script runs the
+  server in-process on the same clock, so the laptop is told the server's real time apart.
+  `test:recovery`'s open race failed in 2 of 5 runs here and none of 3 on `main`; every failing run
+  took the aside path of audit 2's H3 (CHANGELOG, 0.9.35). Merged once every suite passed, one after
+  another (the first run of them all died of memory). The fourth audit started on the merge.
 
 ### 2026-11-27
 - The second audit came back: 3 critical, 5 high, 12 medium, 10 low (`docs/AUDIT2.md`). Every

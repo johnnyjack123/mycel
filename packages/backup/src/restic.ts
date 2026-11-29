@@ -116,12 +116,12 @@ export class Restic {
   /**
    * Runs restic once. `input` writes its standard input; when it fails, restic
    * is killed before the input ends - an ended stream would be stored as a
-   * backup cut short.
+   * backup cut short. `timeoutMs`: killed when it has not ended by then.
    */
   private async run(
     repo: ResticRepo,
     args: string[],
-    options: { cwd?: string; input?: (stdin: Writable) => Promise<void>; binary?: boolean } = {}
+    options: { cwd?: string; input?: (stdin: Writable) => Promise<void>; binary?: boolean; timeoutMs?: number } = {}
   ): Promise<{ code: number | null; stdout: Buffer; stderr: string }> {
     // A location someone paired here wrote: never one in the backup server's own network.
     const refused = await networkProblem(repo.repository, repo.env, this.allowHosts, this.resolve)
@@ -142,8 +142,19 @@ export class Restic {
         stderr += chunk.toString('utf8')
         if (stderr.length > 64 * 1024) stderr = stderr.slice(-32 * 1024)
       })
-      child.on('error', (error) => reject(new ResticError(null, stderr, `restic could not be started: ${error.message}`)))
+      const timer =
+        options.timeoutMs === undefined
+          ? null
+          : setTimeout(() => {
+              failed = new ResticError(null, stderr, `the repository did not answer within ${Math.round((options.timeoutMs as number) / 1000)} seconds`)
+              child.kill('SIGKILL')
+            }, options.timeoutMs)
+      child.on('error', (error) => {
+        if (timer) clearTimeout(timer)
+        reject(new ResticError(null, stderr, `restic could not be started: ${error.message}`))
+      })
       child.on('close', (code) => {
+        if (timer) clearTimeout(timer)
         if (failed) reject(failed)
         else resolve({ code, stdout: Buffer.concat(stdout), stderr })
       })
@@ -173,12 +184,12 @@ export class Restic {
     return result.stdout.toString('utf8').trim()
   }
 
-  /** Opens the repository, and creates it where there is none yet. */
-  async ensureRepo(repo: ResticRepo): Promise<'opened' | 'created'> {
-    const probe = await this.run(repo, ['cat', 'config'])
+  /** Opens the repository, and creates it where there is none yet - each step given up after `timeoutMs`, if set. */
+  async ensureRepo(repo: ResticRepo, timeoutMs?: number): Promise<'opened' | 'created'> {
+    const probe = await this.run(repo, ['cat', 'config'], { timeoutMs })
     if (probe.code === 0) return 'opened'
     if (probe.code !== NO_REPOSITORY) throw new ResticError(probe.code, probe.stderr, describe(probe.code, probe.stderr))
-    await this.ok(repo, ['init'])
+    await this.ok(repo, ['init'], { timeoutMs })
     return 'created'
   }
 

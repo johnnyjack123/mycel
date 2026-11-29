@@ -105,6 +105,14 @@ function claimsOf(handle: DocHandle): Y.Map<LinkClaim> {
   return handle.doc.getMap<LinkClaim>(NOTE_LINKS_FIELD)
 }
 
+/**
+ * Whether an entry of a note's claims is a claim at all: anyone who writes in the note writes that map, and one `null`
+ * there stopped claiming links in the note on every device that holds it (audit 2, L2; audit 3, L6).
+ */
+function isClaim(value: unknown): value is LinkClaim {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
 /** Everyone in a note but this account, from the server's lists - a question names each, so nobody goes unseen. */
 export function notePeople(api: ConnectApi, store: DocStore, me: string): LinkPeople {
   const add = (into: Map<string, ShareRole>, account: string, role: ShareRole): void => {
@@ -223,7 +231,7 @@ export class LinkClaims {
       const anchor = anchors[i]
       if (!anchor || !link.ref) continue
       const existing = claims.get(anchor)
-      if (existing && existing.ref === link.ref && (await this.holds(docId, anchor, existing))) continue
+      if (isClaim(existing) && existing.ref === link.ref && (await this.holds(docId, anchor, existing))) continue
       writes.push([anchor, await this.keys.claimLink(docId, anchor, link.ref, this.resolve(entry.path, link.ref))])
     }
     if (writes.length === 0 || handle.isDestroyed) return
@@ -326,7 +334,7 @@ export class LinkClaims {
         if (!pending.has(anchor) || !link.ref) continue
         const target = this.resolve(entry.path, link.ref)
         const existing = claims.get(anchor)
-        if (existing?.account === me && existing.ref === link.ref && existing.target === target && (await this.holds(docId, anchor, existing))) continue
+        if (isClaim(existing) && existing.account === me && existing.ref === link.ref && existing.target === target && (await this.holds(docId, anchor, existing))) continue
         writes.push([anchor, await this.keys.claimLink(docId, anchor, link.ref, target)])
       }
     } catch (error) {
@@ -337,7 +345,7 @@ export class LinkClaims {
     // Someone else changed one of them while it was being signed: the last change is theirs.
     const claimed = writes.filter(([anchor]) => !watched.elsewhere.has(anchor))
     const gone = Array.from(claims.entries())
-      .filter(([anchor, claim]) => claim.account === me && !present.has(anchor))
+      .filter(([anchor, claim]) => isClaim(claim) && claim.account === me && !present.has(anchor))
       .map(([anchor]) => anchor)
     if (claimed.length === 0 && gone.length === 0) return
     watched.handle.doc.transact(() => {
@@ -415,7 +423,7 @@ export class LinkClaims {
       const anchor = anchors[i]
       const raw = anchor ? claims.get(anchor) : undefined
       // A claim on a link changed since names another one.
-      const claim = anchor && raw && raw.ref === link.ref && (await this.holds(docId, anchor, raw)) ? raw : null
+      const claim = anchor && isClaim(raw) && raw.ref === link.ref && (await this.holds(docId, anchor, raw)) ? raw : null
       seen.push({ ...link, text: text.slice(link.start, link.end), claim })
     }
     if (!this.live(docId, watched) || watched.version !== version) return

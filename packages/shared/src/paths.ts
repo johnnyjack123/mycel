@@ -56,7 +56,8 @@ export function portablePathProblem(path: unknown): string | null {
   for (const segment of (path as string).split('/')) {
     if (/[<>:"|?*]/.test(segment)) return 'a character Windows takes for something else'
     if (/[. ]$/.test(segment)) return 'a name ending in a dot or a space'
-    if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(..*)?$/i.test(segment)) return 'a name Windows keeps for a device'
+    // The device name alone or before an extension: `CON.png`, never `Contacts.md` (audit 3, M1).
+    if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i.test(segment)) return 'a name Windows keeps for a device'
   }
   return null
 }
@@ -64,9 +65,18 @@ export function portablePathProblem(path: unknown): string | null {
 /**
  * A path as Windows, macOS and most phones take it: by its letters regardless of case, and composed alike - `plan.md`
  * is `Plan.md` there, and `é` one letter or two the same name. Two paths with one key are one file on such a device.
+ * A letter is folded through its capital, as NTFS's table of capitals and APFS's folding take it: `ſ` is `s`, final
+ * `ς` is `σ`, `µ` is `μ`, `ı` is `i` there, and `toLowerCase` alone keeps each apart (audit 3, L5). A letter whose
+ * capital is two (`ß`, `SS`) stays itself: one letter is never two on those systems. Folding more than one system
+ * does is the safe side - a name taken for another is chosen anew or left on the server, never written over.
  */
 export function pathKey(path: string): string {
-  return path.normalize('NFC').toLowerCase()
+  let key = ''
+  for (const letter of path.normalize('NFC')) {
+    const capital = letter.toUpperCase()
+    key += [...capital].length === 1 ? capital.toLowerCase() : letter.toLowerCase()
+  }
+  return key
 }
 
 export function isVaultPath(path: unknown): path is string {

@@ -11,6 +11,8 @@ import { log } from '../log.js'
 // delete it.
 
 const DAY_MS = 24 * 60 * 60 * 1000
+/** A clock further ahead of the server's than this is said in the log; less is only the way there. */
+const CLOCK_AHEAD_TOLD_MS = 5 * 60 * 1000
 
 /** One thing in the trash: a note, any other file of the vault, or a note of someone else's shared folder. */
 export type DeletedItem =
@@ -81,6 +83,14 @@ export class Trash {
     }
     const days = this.retentionDays()
     if (days <= 0) return 0
+    // By the earlier of this device's clock and the server's: a clock set ahead after a delete was seen took every
+    // recent delete for expired, and had the server let go of the note and its history, out of every trash (audit 3,
+    // L2). A server ahead purges nothing earlier either; one that says nothing leaves this clock alone, as before.
+    const server = await this.api.serverNow().catch(() => null)
+    if (server !== null && server < now) {
+      if (now - server > CLOCK_AHEAD_TOLD_MS) log.warn(`this device's clock is ${Math.round((now - server) / 60_000)} minute(s) ahead of the server's; the trash goes by the server's`)
+      now = server
+    }
     let purged = 0
     for (const note of this.store.expiredDeleted(now - days * DAY_MS)) {
       try {

@@ -46,6 +46,8 @@ export interface ServiceOptions {
   now?: () => number
   /** Runs kept per vault for its status. */
   keepRuns?: number
+  /** How long a task's check may take (`CHECK_TIMEOUT_MS`); for the self-test. */
+  checkTimeoutMs?: number
 }
 
 /** A vault's own way to this backup server: its secret, its route, the account it belongs to. */
@@ -74,6 +76,11 @@ interface Vault {
 }
 
 const HOUR_MS = 60 * 60 * 1000
+/**
+ * How long a task's check may take before restic is killed: the checks run one after another, and one location that
+ * accepts and never answers - an sftp host that sends no banner - held every later check up until a restart (audit 3, L8).
+ */
+const CHECK_TIMEOUT_MS = 2 * 60 * 1000
 /** A scheduled run waits until the vault's rooms stayed as they were this long... */
 const QUIET_MS = 5 * 60 * 1000
 /** ...but no longer than this: someone writing all day must not hold every backup off. */
@@ -477,7 +484,7 @@ export class BackupService {
     }
     try {
       const repo = { repository: destination.repository, password: destination.password, env: destination.env }
-      const check = this.checking.then(() => this.options.restic.ensureRepo(repo))
+      const check = this.checking.then(() => this.options.restic.ensureRepo(repo, this.options.checkTimeoutMs ?? CHECK_TIMEOUT_MS))
       this.checking = check.catch(() => undefined)
       const opened = await check
       return { ok: true, created: opened === 'created' }

@@ -28,7 +28,7 @@ of a share, the *server*, a *paired* person (backup server).
 
 Every reproduction was run once more before anything was fixed, and each attack worked. After the
 fixes each script ends without a `FAIL`; together they are `npm run test:audit2`
-(`scripts/test-audit2.mjs`), in CI after the backup self-test. Scripts whose attack now stops earlier
+(`scripts/test-audit.mjs 2`), in CI after the backup self-test. Scripts whose attack now stops earlier
 than it used to - a code refused, a replacement stopped - were adjusted to say so as a check.
 
 | # | Fixed how |

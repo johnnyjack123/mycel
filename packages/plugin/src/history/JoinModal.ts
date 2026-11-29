@@ -417,6 +417,7 @@ export class JoinModal extends Modal {
     group('Only in this vault', [...notes.onlyHere, ...files.onlyHere])
     group('Only on the server', [...notes.onlyThere, ...files.onlyThere])
     group('Left on the server - larger than this device downloads, never deleted from here', plan.heldBack)
+    group('Left on the server - a file here has the same name but for its case, never deleted from here', plan.clashing)
   }
 
   private renderResult(result: JoinResult): void {

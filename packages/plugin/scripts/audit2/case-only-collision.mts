@@ -15,6 +15,7 @@ import { check, delay, Device, eventually, finish, useServer } from '../harness.
 const { FakeVault } = await import('../stubs/fake-vault.js')
 const { vaultFind } = await import('../../src/sync/vaultPaths.js')
 const { VaultIndex } = await import('../../src/sync/VaultIndex.js')
+const { pathKey } = await import('@mycel/shared')
 const { loadConfig } = await import('../../../server/src/config.js')
 const { startServer } = await import('../../../server/src/server.js')
 
@@ -29,6 +30,16 @@ const composedUpper = `ID${String.fromCharCode(0xc9)}E`
   check(vaultFind(vault, `notes/${composedUpper}.md`)?.path === `Notes/${decomposed}.md`, 'and a folder and a name in another case and composition too')
   check(vaultFind(vault, 'plan.md', 'Plan.md') === null, "a note moving by its case alone is not in its own way")
   check(vaultFind(vault, 'Plans.md') === null && vaultFind(vault, 'other/plan.md') === null, 'another name is free')
+
+  // Audit 3, L5: letters toLowerCase keeps apart and NTFS or APFS take for one - long s, final sigma, micro, dotless i.
+  const char = (code: number): string => String.fromCharCode(code)
+  check(pathKey(`${char(0x17f)}ecret.md`) === pathKey('secret.md'), 'a long s is an s')
+  check(pathKey(`${char(0x3a3)}${char(0x3a3)}.md`) === pathKey(`${char(0x3c3)}${char(0x3c2)}.md`), 'a final sigma is a sigma')
+  check(pathKey(`${char(0xb5)}.md`) === pathKey(`${char(0x3bc)}.md`), 'the micro sign is a mu')
+  check(pathKey(`F${char(0x131)}le.md`) === pathKey('file.md'), 'a dotless i is an i')
+  check(pathKey(`Stra${char(0xdf)}e.md`) !== pathKey('Strasse.md'), 'and one letter is never two')
+  const longS = new FakeVault({ 'secret.md': 'mine\n' }) as unknown as import('obsidian').Vault
+  check(vaultFind(longS, `${char(0x17f)}ecret.md`)?.path === 'secret.md', "a writer's long-s name is taken where the owner's lies")
 
   const index = new VaultIndex('v')
   index.adopt('a'.repeat(32), 'Projects/Plan.md')

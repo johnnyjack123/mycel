@@ -1,4 +1,4 @@
-import { docRoom, folderRoom, indexRoom, settingsRoom, tiesAscend, type FolderTie, type KeysResponse, type LinkClaim } from '@mycel/shared'
+import { MAX_EPOCH_JUMP, docRoom, folderRoom, indexRoom, settingsRoom, tiesAscend, type FolderTie, type KeysResponse, type LinkClaim } from '@mycel/shared'
 import {
   aesKey,
   blobIdFor,
@@ -39,6 +39,8 @@ import { log } from '../log.js'
 const SEALED_PREFIX = 'mycel:sealed:'
 const TIES_PREFIX = 'mycel:ties:'
 const FLOOR_PREFIX = 'mycel:epoch:'
+/** The highest epoch of a room this device has proof of (`provenEpoch`). */
+const PROVEN_PREFIX = 'mycel:epoch-proven:'
 /** How far a presence update's time may lie from this device's clock. */
 const PRESENCE_SKEW_MS = 30 * 60 * 1000
 
@@ -114,10 +116,17 @@ export class KeyRing {
   private noteFolder: ((docId: string) => string | null) | null = null
   /** room -> the highest epoch this device knew it in, kept in `secrets` once above 0. */
   private readonly floors = new Map<string, number>()
+  /** room -> the highest epoch this device has proof of (`provenEpoch`), kept in `secrets` once above 0. */
+  private readonly proven = new Map<string, number>()
   private epochRecord: EpochRecord | null = null
   private behind: ((room: string, epoch: number, floor: number) => void) | null = null
   /** Rooms already reported as moved back, so the log says it once per epoch. */
   private readonly toldBehind = new Map<string, number>()
+  /** Rooms whose server named an epoch too far past any proven, so the log says it once per epoch. */
+  private readonly toldUnproven = new Map<string, number>()
+  private othersWroteListener: ((room: string) => void) | null = null
+  /** Rooms already told as written in by someone else, once per run. */
+  private readonly toldWritten = new Set<string>()
 
   constructor(
     private readonly vault: OpenVault,
@@ -162,6 +171,15 @@ export class KeyRing {
     this.epochRecord = record
   }
 
+  /**
+   * Told when a frame or snapshot of one of this account's rooms turns out to be someone else's, signed and taken: they
+   * wrote there, whatever this account's record of roles says now. A writer through a folder the note left, or one
+   * removed before 0.9.33 recorded writers, went uncounted, and sharing the note again claimed their links (audit 3, L7).
+   */
+  onOthersWrote(listener: (room: string) => void): void {
+    this.othersWroteListener = listener
+  }
+
   /** Told when the server names an epoch below the floor: the owner's device moves the room on. */
   onEpochBehind(listener: (room: string, epoch: number, floor: number) => void): void {
     this.behind = listener
@@ -196,19 +214,54 @@ export class KeyRing {
     return false
   }
 
+  /**
+   * The highest epoch of a room this device has proof of: a key of it sealed under its owner's signature, or a frame or
+   * snapshot of it whose signature held - nothing the server can make up. Kept apart from the floor, which also rises
+   * with what the server names (`learnEpoch`), and never raised by that.
+   */
+  private provenEpoch(room: string): number {
+    let proven = this.proven.get(room)
+    if (proven === undefined) {
+      const saved = Number(this.secrets.load(`${PROVEN_PREFIX}${room}`) ?? '0')
+      proven = Number.isInteger(saved) && saved > 0 ? saved : 0
+      this.proven.set(room, proven)
+    }
+    return proven
+  }
+
+  private prove(room: string, epoch: number): void {
+    if (!Number.isSafeInteger(epoch) || epoch <= this.provenEpoch(room)) return
+    this.proven.set(room, epoch)
+    this.secrets.save(`${PROVEN_PREFIX}${room}`, String(epoch))
+  }
+
   /** An epoch known for certain - a key of it sealed to this account under its owner's signature: the floor rises to it. */
-  private raiseFloor(room: string, epoch: number): void {
+  private raiseFloor(room: string, epoch: number, proven = true): void {
+    if (proven) this.prove(room, epoch)
     if (epoch <= this.epochFloor(room)) return
     this.floors.set(room, epoch)
     this.secrets.save(`${FLOOR_PREFIX}${room}`, String(epoch))
     this.epochRecord?.raise(room, epoch)
   }
 
-  /** What the server said a room's epoch is: the floor rises with it, and an epoch below it is reported. */
+  /**
+   * What the server said a room's epoch is: the floor rises with it - but only so far past what this device has proof
+   * of that the owner can still move the room past the floor in one jump the server takes. Named 1025 past it once, the
+   * floor stood where no jump reached, and the room was blocked for good on every device of the account (audit 3, L1).
+   * An epoch below the floor is reported.
+   */
   private learnEpoch(room: string, epoch: number): void {
     const floor = this.epochFloor(room)
     if (epoch > floor) {
-      this.raiseFloor(room, epoch)
+      const proven = this.provenEpoch(room)
+      if (epoch > proven + MAX_EPOCH_JUMP - 1) {
+        if (this.toldUnproven.get(room) !== epoch) {
+          this.toldUnproven.set(room, epoch)
+          log.warn(`${room}: the server says epoch ${epoch}, more than a jump past any this device has proof of (${proven}); not taken for the floor`)
+        }
+        return
+      }
+      this.raiseFloor(room, epoch, false)
       return
     }
     if (epoch < floor) {
@@ -410,7 +463,16 @@ export class KeyRing {
     kind: 'frame' | 'snapshot',
     frame: OpenedFrame
   ): Promise<FrameVerdict> {
-    return frameVerdict(this.signerPublicKey(owner), owner, room, epoch, tie, kind, frame)
+    const verdict = await frameVerdict(this.signerPublicKey(owner), owner, room, epoch, tie, kind, frame)
+    if (verdict === 'ok') {
+      // Opened under the epoch's key and signed by someone who may write there: the epoch is no word of the server's.
+      this.prove(room, epoch)
+      if (owner === this.account.accountId && frame.author !== owner && !this.toldWritten.has(room)) {
+        this.toldWritten.add(room)
+        this.othersWroteListener?.(room)
+      }
+    }
+    return verdict
   }
 
   get username(): string {
@@ -781,6 +843,11 @@ export class KeyRing {
   /** The folder epoch an epoch of a note of this account's belongs to, as known or as the server says; null for its own key. */
   ownNoteTie(docId: string, epoch: number): Promise<FolderTie | null> {
     return this.tieOf(docId, epoch, { owned: true, folder: true })
+  }
+
+  /** The shared folder this vault's index has a note in; null for none, or before the index is known. */
+  indexFolder(docId: string): string | null {
+    return this.noteFolder?.(docId) ?? null
   }
 
   /** Whether this vault's index has the note in the folder a tie names - or the tie names none. */

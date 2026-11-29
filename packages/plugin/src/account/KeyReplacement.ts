@@ -199,25 +199,27 @@ export class KeyReplacement {
         const aad = frameAad(room, frame.epoch)
         frames.push({ frame, aad, opened: await this.open(room, crypto, 'frame', frame.seq, frame.epoch, frame.data, aad) })
       }
-      // An item no key of its epoch opens is bytes nobody sealed - but only where that key opens something else of the
-      // epoch. Opening nothing, the key is not the epoch's - a tie the server named wrongly - and every item would
-      // be written anew as nothing: the replacement stops instead, nothing changed (audit 2, H4).
-      const proven = new Set([...snapshots.map((item) => [item.snapshot.epoch, item.opened] as const), ...frames.map((item) => [item.frame.epoch, item.opened] as const)].filter(([, opened]) => !('unreadable' in opened)).map(([epoch]) => epoch))
-      const readable = (epoch: number, kind: string, seq: number, opened: Opened): Opened => {
-        if (!('unreadable' in opened)) return opened
-        if (!proven.has(epoch)) throw new KeyReplacementError(`${room}: nothing of epoch ${epoch} opens with its key (${kind} #${seq}); nothing of it was changed`)
-        log.warn(`${room}: ${kind} #${seq} opens with no key of its epoch; it goes on as an empty change`)
-        return { ok: false, authorTs: 0 }
+      // An item no key of its epoch opens is nobody's readable content: bytes pushed by anyone who may write, damaged on
+      // the server's disk - or sealed under the key of a tie the server named wrongly. Its bytes go on as they are:
+      // unreadable before and after, nothing emptied should the tie be wrong, and nothing to stop at. Emptied, a wrong
+      // tie lost the epoch (audit 2, H4); stopped at, a writer's garbage as an epoch's only item stopped the
+      // replacement, and all sync, for good (audit 3, H3).
+      const kept = (kind: string, seq: number, epoch: number, opened: Opened): boolean => {
+        if (!('unreadable' in opened)) return false
+        log.warn(`${room}: ${kind} #${seq} opens with no key of epoch ${epoch}; its bytes are kept as they are`)
+        return true
       }
-      for (const { snapshot, aad, opened: raw } of snapshots) {
-        const opened = readable(snapshot.epoch, 'snapshot', snapshot.uptoSeq, raw)
+      for (const { snapshot, aad, opened } of snapshots) {
         if (doc && opened.ok) Y.applyUpdate(doc, opened.frame.update)
-        if (!written) request.snapshots.push({ uptoSeq: snapshot.uptoSeq, data: await this.seal(rings.after, crypto.after, room, snapshot.epoch, opened, aad) })
+        if (written) continue
+        const data = kept('snapshot', snapshot.uptoSeq, snapshot.epoch, opened) ? snapshot.data : await this.seal(rings.after, crypto.after, room, snapshot.epoch, opened, aad)
+        request.snapshots.push({ uptoSeq: snapshot.uptoSeq, data })
       }
-      for (const { frame, aad, opened: raw } of frames) {
-        const opened = readable(frame.epoch, 'frame', frame.seq, raw)
+      for (const { frame, aad, opened } of frames) {
         if (doc && opened.ok) Y.applyUpdate(doc, opened.frame.update)
-        if (!written) request.frames.push({ seq: frame.seq, data: await this.seal(rings.after, crypto.after, room, frame.epoch, opened, aad) })
+        if (written) continue
+        const data = kept('frame', frame.seq, frame.epoch, opened) ? frame.data : await this.seal(rings.after, crypto.after, room, frame.epoch, opened, aad)
+        request.frames.push({ seq: frame.seq, data })
       }
       if (written) return doc
       if (roomKind(room) === 'doc') await this.sameTies(room, whole, rings, [...snapshots.map((item) => item.snapshot.epoch), ...frames.map((item) => item.frame.epoch)])
@@ -286,7 +288,7 @@ export class KeyReplacement {
     }
     // The epoch's keys are here and open nothing: bytes nobody sealed - pushed by anyone who may write,
     // or damaged on the server's disk. Every device drops such a frame; stopping at it here stopped the
-    // replacement on every start, and with it all sync (audit 2, H4). It goes on as an empty change.
+    // replacement on every start, and with it all sync (audit 2, H4). Its bytes are kept as they are.
     if (keyed) return { ok: false, authorTs: 0, unreadable: true }
     throw new KeyReplacementError(`${room}: no key opens ${kind} #${seq}; nothing of it was changed`)
   }
@@ -314,27 +316,36 @@ export class KeyReplacement {
     const subject = roomSubject(room)
     const sealAll = async (epochs: number[], recipient: Recipient, next?: { epoch: number; tie: FolderTie | null }): Promise<Record<string, string>> =>
       kind === 'fld' ? ring.sealFolderKeys(subject, epochs, recipient) : ring.sealEpochKeys(subject, epochs, recipient, next)
-    const folder = kind === 'doc' ? (whole.folder ?? null) : null
+    // The note's folder as this vault's index has it, never the server's word: a private note the server put in a
+    // folder had its keys sealed to that folder's members, and its next epoch tied to the folder (audit 3, H2).
+    const folder = kind === 'doc' ? ring.indexFolder(subject) : null
+    if (kind === 'doc' && (whole.folder ?? null) !== folder) {
+      throw new KeyReplacementError(
+        `${room}: the server has the note in ${whole.folder ? `the folder ${whole.folder}` : 'no folder'}, this vault's index ${folder ? `in the folder ${folder}` : 'in none'}; nothing of it was changed`
+      )
+    }
     for (const [holder, epochs] of Object.entries(whole.keys)) {
       const recipient = this.recipient(settings, room, holder, folder, false)
       if (recipient) request.keys[holder] = await sealAll(epochs, recipient)
     }
-    if (whole.members.length === 0 && !whole.folder) return
+    if (whole.members.length === 0 && !folder) return
     const epoch = whole.epoch + 1
     const rotation: Rotation = { epoch, keys: {} }
     let tie: FolderTie | null = null
-    if (kind === 'doc' && whole.folder) {
+    if (kind === 'doc' && folder) {
       const folderEpoch = await this.api
-        .keys(folderRoom(whole.folder))
+        .keys(folderRoom(folder))
         .then((keys) => keys.epoch)
         .catch(() => null)
       if (folderEpoch !== null) {
-        tie = { folder: whole.folder, epoch: folderEpoch }
+        tie = { folder, epoch: folderEpoch }
         rotation.folderEpoch = folderEpoch
       }
     }
     for (const member of whole.members) {
-      const sealed = await sealAll([epoch], this.recipient(settings, room, member, folder, true) as Recipient, { epoch, tie })
+      const recipient = this.recipient(settings, room, member, folder, true)
+      if (!recipient) continue
+      const sealed = await sealAll([epoch], recipient, { epoch, tie })
       rotation.keys[member] = sealed[String(epoch)] as string
     }
     request.rotation = rotation
@@ -345,7 +356,9 @@ export class KeyReplacement {
    * signing key. Only someone this account gave the note or its folder to, as `Sharing.memberKeys` (P6):
    * a contact the server listed as holder of a private note was sealed its new keys, and read it (audit 2,
    * H1). A member nobody gave it to stops the replacement; one who only held keys before - they left -
-   * gets nothing sealed anew. Null: nothing for them.
+   * gets nothing sealed anew, and neither does a contact who replaced their keys and has not confirmed the new
+   * ones: whoever took the keys before would open it (audit 3, M3). They keep the keys they held, which open
+   * nothing written anew, and are renewed once confirmed (`renewNeeded`, `Sharing.renewFor`). Null: nothing for them.
    */
   private recipient(settings: AccountSettings | null, room: string, account: string, folder: string | null, member: boolean): Recipient | null {
     const contact = settings?.contact(account)
@@ -353,6 +366,10 @@ export class KeyReplacement {
       throw new KeyReplacementError(
         `${account.slice(0, 8)} holds keys of a shared note or folder of yours but is no contact. Take them out of it, then let the replacement go on.`
       )
+    }
+    if (contact.replacedAt !== undefined) {
+      log.warn(`${room}: ${account.slice(0, 8)} replaced their keys and has not confirmed the new ones; nothing sealed anew to them until then`)
+      return null
     }
     const role = settings?.shareRole(room, account) ?? (folder ? (settings?.shareRole(folderRoom(folder), account) ?? null) : null)
     if (role === null) {

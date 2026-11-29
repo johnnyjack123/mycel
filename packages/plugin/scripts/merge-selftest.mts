@@ -1229,14 +1229,20 @@ async function rejects(task: () => Promise<unknown>): Promise<boolean> {
   }
   const asked: string[] = []
   const forgotten: string[] = []
+  let serverTime: number | null = null
+  const befores: number[] = []
   const api = {
     purge: (room: string) => {
       asked.push(room)
       return (answers[room] as () => Promise<unknown>)()
-    }
+    },
+    serverNow: async () => serverTime
   }
   const store = {
-    expiredDeleted: () => ['gone', 'shared', 'missing', 'offline'].map((docId) => ({ docId, path: `${docId}.md`, deletedAt: 0 })),
+    expiredDeleted: (before: number) => {
+      befores.push(before)
+      return ['gone', 'shared', 'missing', 'offline'].map((docId) => ({ docId, path: `${docId}.md`, deletedAt: 0 }))
+    },
     forgetDeleted: async (docId: string) => {
       forgotten.push(docId)
     }
@@ -1249,6 +1255,17 @@ async function rejects(task: () => Promise<unknown>): Promise<boolean> {
   check(purged === 2 && forgotten.join() === 'gone,missing', 'a note goes once the server let go of it, or never had it', forgotten)
   check(!forgotten.includes('shared'), 'one still shared stays in the trash, to be asked about again')
   check(!forgotten.includes('offline'), 'and so does one the server could not be asked about')
+  // Audit 3, L2: by the earlier of this device's clock and the server's - a clock set ahead purges nothing sooner.
+  const day = 24 * 60 * 60 * 1000
+  const realNow = Date.now()
+  befores.length = 0
+  serverTime = realNow - 45 * day
+  await trash.purge(realNow)
+  check(befores[0] === serverTime - 30 * day, "the trash goes by the server's clock where it is behind this device's", befores)
+  befores.length = 0
+  serverTime = realNow + 45 * day
+  await trash.purge(realNow)
+  check(befores[0] === realNow - 30 * day, "and by this device's where the server's is ahead", befores)
 }
 
 // --- settings of all devices, changed elsewhere -----------------------------------------------

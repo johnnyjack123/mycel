@@ -796,10 +796,14 @@ export class Folders {
     void this.askMoveInFile(to, change.fileId, change.from).catch((error: unknown) => log.error(`${change.to}: asking about it failed`, error))
   }
 
-  /** A file new on this device: in a folder this account writes in, it goes into the folder at once. */
+  /** A file new on this device: in a folder this account writes in, it goes into the folder at once - found by a scan, once asked (audit 3, H4). */
   private async createdFile(change: Extract<LocalFileChange, { kind: 'created' }>): Promise<void> {
     const place = this.placeOf(change.path)
     if (!place || !this.files) return
+    if (change.found) {
+      await this.askMoveInFile(place, change.fileId, null)
+      return
+    }
     const { folderId, folder } = place
     if (!this.mayWrite(folder)) {
       if (!this.toldReader.has(folderId)) {
@@ -877,10 +881,18 @@ export class Folders {
     }, this.options.settleMs)
   }
 
-  /** A note new on this device: in a folder this account writes in, it is the folder's from its first frame. */
+  /**
+   * A note new on this device: in a folder this account writes in, it is the folder's from its first frame. One a
+   * scan found there - written while the sync stood still, brought by a device meeting the vault - is asked about, as
+   * a note moved in is: taken in at once, a private note lying where someone's folder lands went to them (audit 3, H4).
+   */
   private created(change: Extract<LocalChange, { kind: 'created' }>): void {
     const place = this.placeOf(change.path)
     if (!place) return
+    if (change.found) {
+      void this.askMoveIn(place, change.docId, null).catch((error: unknown) => log.error(`${change.path}: asking about it failed`, error))
+      return
+    }
     const { folderId, folder } = place
     if (!this.mayWrite(folder)) {
       if (!this.toldReader.has(folderId)) {

@@ -8,6 +8,7 @@ import type { DocStore } from './DocStore.js'
 import { baselessMerge } from './Reconciler.js'
 import type { JoinRecord, StateStore } from './StateStore.js'
 import type { VaultIndex } from './VaultIndex.js'
+import { vaultHolds } from './vaultPaths.js'
 import { log } from '../log.js'
 
 // A device meeting a vault on the server for the first time - a new device, another
@@ -74,6 +75,12 @@ export interface JoinPlan {
    * every large file everywhere (audit 2, M1).
    */
   heldBack: string[]
+  /**
+   * Notes and files only the server has that this device leaves there because a file here has the name but for its
+   * case or composition - one file on Windows, macOS and most phones. Counted as only the server's, overwriting the
+   * server deleted them everywhere (audit 3, L4).
+   */
+  clashing: string[]
   /** What the copy made first holds: every file of this vault. */
   backup: { files: number; bytes: number }
 }
@@ -443,7 +450,12 @@ export class Joining {
       else notes.onlyHere.push(file.path)
     }
     const notePaths = new Set(notesHere.map((file) => file.path))
-    for (const path of notesThere.keys()) if (!notePaths.has(path)) notes.onlyThere.push(path)
+    const clashing: string[] = []
+    for (const path of notesThere.keys()) {
+      if (notePaths.has(path)) continue
+      if (vaultHolds(app.vault, path)) clashing.push(path)
+      else notes.onlyThere.push(path)
+    }
     const filesBoth: Array<{ file: TFile; entry: AttachmentEntry }> = []
     for (const file of filesHere) {
       const entry = filesThere.get(file.path)
@@ -455,6 +467,7 @@ export class Joining {
     for (const [path, entry] of filesThere) {
       if (filePaths.has(path)) continue
       if (attachments.leavesOnServer(entry.size)) heldBack.push(path)
+      else if (vaultHolds(app.vault, path)) clashing.push(path)
       else files.onlyThere.push(path)
     }
 
@@ -495,6 +508,7 @@ export class Joining {
     }
     for (const list of [notes, files, merges]) for (const paths of Object.values(list)) paths.sort()
     heldBack.sort()
+    clashing.sort()
 
     const here = notesHere.length + filesHere.length
     const there = notesThere.size + filesThere.size
@@ -519,6 +533,7 @@ export class Joining {
       merges,
       files,
       heldBack,
+      clashing,
       backup: { files: everything.length, bytes: everything.reduce((sum, file) => sum + file.stat.size, 0) }
     }
   }

@@ -119,6 +119,12 @@ jobs:
         env:
           MYCEL_RESTIC: restic
 
+      # The third audit's (docs/AUDIT3.md), the same way.
+      - name: Third audit self-test
+        run: npm run test:audit3
+        env:
+          MYCEL_RESTIC: restic
+
       # The end-to-end self-tests need a live server that lets them create
       # accounts, so start one and wait for it.
       - name: Start the sync server
