@@ -347,8 +347,10 @@ someone's notes. Treat them as rules, not preferences.
     new again), and one that stopped while carrying out a choice carries it on unasked.
 35. **A vault deleted on the server is never made anew unasked, its id never taken again, and
     only its record of deletion lets the server clear it** (0.9.24). Deleting moves it from the
-    account's `vaults` to `deletedVaults` - every check of access asks `vaults` - and closes its
-    connections with `CLOSE_VAULT_DELETED`; its data stays for `VAULT_DELETE_GRACE_MS`, and only
+    account's `vaults` to `deletedVaults` - every check of access asks `vaults`, and its rooms answer
+    its owner as no one's (`RoomHub.deletedVaultIds`, 0.9.34) - and closes its
+    connections with `CLOSE_VAULT_DELETED`; `user remove` keeps the account's vault ids as `retired`,
+    never made again; its data stays for `VAULT_DELETE_GRACE_MS`, and only
     the sweep clears it then, from that record alone (as invariant 21 for accounts): its own shares
     end as forks (invariant 20), the shares accepted into it are left, its folder goes, the record
     stays. A device whose vault name finds a deleted vault stops and asks (`VaultDeletedError`,
@@ -428,7 +430,8 @@ someone's notes. Treat them as rules, not preferences.
   bundle carries `replacing` (the old secret wrapped under the new), and any device of the
   account signing in carries it on before anything syncs; a room done is marked
   `rewrittenBy`. A vault keeps its id - devices find it by its sealed name. Contacts hear
-  `contact-replaced`, trust nothing in its name and seal nothing to it until a new friend
+  `contact-replaced` - from their inbox, signed with the signing key replaced, and taken only on
+  that signature (`signContactReplacement`, 0.9.34) -, trust nothing in its name and seal nothing to it until a new friend
   code confirmed the new keys (`Contacts.markReplaced`, `pin`); their device then reseals
   and rotates what it shares with it (`renewFor`, kept as `renewNeeded` until done).
 - **Two-factor sign-in** (TOTP, optional) guards the sign-in only - nothing is
@@ -470,6 +473,8 @@ before (`RoomLog.append`, 0.9.1; `headSeq` counts frames still being written,
 `writtenSeq` does not); every other file it writes through `server/src/durable.ts`.
 One server per data folder (`server.lock`), and `accounts.lock` between it and the CLI; a
 stale lock is taken over by one process alone, under a takeover lock (`tryLock`, 0.9.17).
+A whole log and `GET /times` are read at most 8 at a time per account and 24 in all, 256 waiting
+(`RoomHub.heavy`, 0.9.34): read whole, thousands asked for at once filled the server's memory.
 
 **Every note live** (0.9.2): a device holds at most `maxLoadedDocuments` notes open; one it
 lets go (`DocStore.evict`, never with an unacknowledged change, never held) is **watched**
@@ -683,7 +688,9 @@ people: whoever runs it can read the vaults on it.
   guard holds the copy for - copy or not -, or another history than it followed, forgets no
   backup, nor do the runs after it until confirmed (`retentionHold`, `retentionHeld` in the
   job's state, 0.9.13): a sync server handing out older states run after run would otherwise
-  have the retention push every good backup out. A held copy is asked about in a
+  have the retention push every good backup out. So does a run that could not read ten or more
+  notes and files more than the run before (`moreUnreadable`, 0.9.34): content withheld counts
+  as much as content gone. A held copy is asked about in a
   window over everything (`CopyWaitsModal`) - with the settings, whatever the tab,
   and live -, and letting it follow is waited for to the end (`Backups.followCopy`):
   a row that only said "waits" and stayed after the click left the user guessing.
@@ -1093,6 +1100,15 @@ device alone, and *Undo in the Time Machine…* landing at the moment before.
   and runs as root, so the `bin/*.mjs` wrappers drop to the same user themselves: a
   file the CLI wrote as root (`accounts.json`, an invitation) could not be written or
   read by the running server afterwards. Never put `USER` back into a Dockerfile.
+  Both compose files drop every capability but `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID` and
+  `SETGID` and set `no-new-privileges` (0.9.34); CI's smoke runs start the images so. Whatever
+  the start needs besides must be added to both, or the image fails on every host that took the
+  compose file over.
+- **A name is taken by its letters regardless of case and composition** (0.9.34, `pathKey`):
+  `plan.md` beside `Plan.md` is one file on Windows, macOS and most phones, while Obsidian looks
+  paths up by their letters. Every search for a free name asks `vaultHolds`/`pathTaken`
+  (`sync/vaultPaths.ts`, the indexes), never `getAbstractFileByPath` alone, and a note or file
+  the index has at such a name is not created from the server.
 - **restic for `test:backup`** is pinned (0.19.1, CI checks its checksum, and so
   does `Dockerfile.backup` per architecture). On the development machine it lies
   outside the repository; `docs/PROGRESS.md` says where. rclone is pinned the same
