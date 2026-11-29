@@ -590,10 +590,15 @@ try {
     )
     const after = await victor.api.log(room)
     const newer = after.frames.filter((frame) => frame.seq > headBefore)
+    // Moved back to the epoch of the revocation itself (audit 5, L1: a catch-up goes to the floor, never past it): its key
+    // was sealed to nobody the victim revoked. What counts is that the attacker holds no key of what is written now.
+    const sealedToAttacker = metaFile
+      ? Object.keys((JSON.parse(readFileSync(metaFile, 'utf8')) as { sealedKeys?: Record<string, Record<string, string>> }).sealedKeys?.[mallory.accountId] ?? {}).map(Number)
+      : []
     check(
-      newer.length > 0 && newer.every((frame) => frame.epoch > revokedAt) && after.epoch > revokedAt,
-      'but never under the earlier epoch the server went back to: the victim moves the note past it first',
-      { revokedAt, epoch: after.epoch, frames: newer.map((frame) => frame.epoch) }
+      newer.length > 0 && newer.every((frame) => frame.epoch >= revokedAt && !sealedToAttacker.includes(frame.epoch)) && after.epoch >= revokedAt,
+      'but never under the earlier epoch the server went back to, nor one the attacker holds: the victim moves the note past it first',
+      { revokedAt, epoch: after.epoch, frames: newer.map((frame) => frame.epoch), sealedToAttacker }
     )
     victor.close(view)
   }
