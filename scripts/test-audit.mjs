@@ -14,7 +14,7 @@ if (!audit || !/^\d+$/.test(audit)) {
   console.log('usage: node scripts/test-audit.mjs <number of the audit>')
   process.exit(2)
 }
-const ORDINALS = { 2: 'second', 3: 'third', 4: 'fourth', 5: 'fifth' }
+const ORDINALS = { 2: 'second', 3: 'third', 4: 'fourth', 5: 'fifth', 6: 'sixth', 7: 'seventh', 8: 'eighth', 9: 'ninth' }
 const which = ORDINALS[audit] ?? `${audit}th`
 // Scripts that cannot skip themselves without restic.
 const NEEDS_RESTIC = new Set(['restic-snapshot-id-injection.mts'])

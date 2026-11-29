@@ -8,6 +8,27 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 0.9 - hardening (from 2026-11-03, spec `docs/PHASE8.md`)
 
+- **0.9.38** (2026-11-29, branch `fix/audit6`) - **the sixth audit's findings fixed.**
+  - **The sixth audit** (`docs/AUDIT6.md`) read the fixes of 0.9.37 (`audit-5`..`audit-6`) and found 1 high, 2 medium
+    and 4 low findings, all reproduced. Every one is fixed; the scripts are `npm run test:audit6`, in CI. By the
+    user's new rule the medium ones start no round; whether the high one does is the user's call.
+  - ***Replace all keys* goes by this device's own copy of the settings and the index too** (H1): the server could
+    hand over an earlier state of either - every item of it genuine - and have a note's new keys sealed to someone
+    revoked, or to a folder the note had left.
+  - **A revocation is never lost to a catch-up** (M2): a catch-up the server started while a revocation waited took
+    its place, and the floor never reached the revocation. Every rotation is kept until answered, and no catch-up
+    starts meanwhile.
+  - **A folder shared with history seals a note's own epochs only as far as the account knows the note** (M1).
+  - **Smaller** (L1 to L4): a folder's catch-up no longer creeps its notes' floors; a catch-up whose request failed is
+    tried again in the same run; a frame damaged on the server's disk in one of the account's own rooms is held as
+    another log - the index merged, a note asked about - instead of waited on for good, and no longer stops *Replace
+    all keys* on a device with its own copy of the index; a folder's history is recorded on its notes too, so a member
+    who also has a note on its own is renewed.
+  - **Verified**: every script of the sixth audit ends without a `FAIL` (`test:audit6`; each failed before its fix -
+    one script changed to confirm the owner's new keys first, as the design requires), the second's to fifth's still
+    do, and every suite passed, one after another (`test:backup` with restic, `socket`, `vault` and `folders` against a
+    scratch server).
+
 - **0.9.37** (2026-11-29, branch `fix/audit5`) - **the fifth audit's findings fixed.**
   - **The fifth audit** (`docs/AUDIT5.md`) read the fixes of 0.9.36 (`audit-4`..`audit-5`) and found 1 high, 1
     medium and 2 low findings, all reproduced - the high one a regression of 0.9.36's own fix. Every one is fixed; the

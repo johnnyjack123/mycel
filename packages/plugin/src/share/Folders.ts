@@ -1644,6 +1644,7 @@ export class Folders {
     const title = await this.keys.sealTitle(folderId, opened.index.name || baseName(path), recipientKey)
     const wasWriter = this.sharing.roleOf(folderRoom(folderId), account) === 'write'
     let since = 0
+    const historyFrom: string[] = []
     if (withHistory) {
       await this.retrying(async () => {
         const state = await this.api.folderState(folderId)
@@ -1655,6 +1656,9 @@ export class Folders {
           if (note.since !== 0) continue
           const own = await this.ownEpochs(note.docId, folderId)
           if (own.length > 0) noteKeys[note.docId] = await this.keys.sealEpochKeys(note.docId, own, recipientKey)
+          // Their access to the note's own history begins at its start too: recorded on the folder alone, a note also
+          // shared with them on its own, without history, had them skipped by every renewal (audit 6, L4).
+          if (own.length > 0) historyFrom.push(note.docId)
         }
         await this.api.shareFolder({ folderId, account, role, withHistory: true, title, keys, noteKeys })
       })
@@ -1672,6 +1676,7 @@ export class Folders {
     }
     this.sharing.recordRole(folderRoom(folderId), account, role)
     this.sharing.recordSince(folderRoom(folderId), account, since)
+    for (const docId of new Set(historyFrom)) this.sharing.recordSince(docRoom(docId), account, 0)
     // Shared again to read, with history: the certificate they hold for the current epoch has to stop counting.
     if (wasWriter && role === 'read' && withHistory) await this.rotate(folderId)
     log.info(`${path}: shared with ${account} to ${role}, ${withHistory ? 'with' : 'without'} history`)
@@ -1701,7 +1706,10 @@ export class Folders {
       .filter(([, tie]) => tie.folder === folderId)
       .map(([epoch]) => Number(epoch))
     const first = tied.length > 0 ? Math.min(...tied) : response.epoch + 1
-    return Array.from({ length: first }, (_value, epoch) => epoch)
+    // None past the epoch this account knows the note in: named by the server, an own epoch the note never reached was
+    // sealed, and the note leaving the folder later went on under it (audit 6, M1).
+    const upTo = Math.min(first - 1, this.keys.knownEpoch(docRoom(docId), response.epoch))
+    return Array.from({ length: Math.max(0, upTo + 1) }, (_value, epoch) => epoch)
   }
 
   /** The folder and every note in it to a new epoch, sealed for everyone who stays. */
@@ -1732,6 +1740,10 @@ export class Folders {
   async catchUpEpoch(folderId: string): Promise<void> {
     const folder = this.index.folder(folderId)
     if (this.catchingUp.has(folderId) || !folder || folder.owner) return
+    if (this.keys.rotating(folderRoom(folderId))) {
+      log.info(`${folder.path}: a rotation of it waits for the server's answer; not caught up meanwhile`)
+      return
+    }
     if (this.caughtUp.has(folderId)) {
       log.warn(`${folder.path}: the server went back below its epoch again; not moved on again before the next start`)
       return
@@ -1740,8 +1752,8 @@ export class Folders {
     try {
       const state = await this.api.folderState(folderId)
       if (state.epoch >= this.keys.epochFloor(folderRoom(folderId))) return
-      this.caughtUp.add(folderId)
       await this.rotate(folderId, undefined, true)
+      this.caughtUp.add(folderId)
       log.info(`${this.index.folder(folderId)?.path ?? folderId}: moved on past the epoch the server went back from`)
     } catch (error) {
       log.error(`${this.index.folder(folderId)?.path ?? folderId}: moving it past the epoch the server went back from failed`, error)
