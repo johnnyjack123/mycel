@@ -37,6 +37,11 @@ export interface RoomCrypto {
   self?: string
   key(epoch: number): Promise<CryptoKey | null>
   /**
+   * Every key of this room derives from this account's own: a frame its key does not open is damaged, or nobody's,
+   * never one whose key is still to come. Absent: a key may come later.
+   */
+  derived?: boolean
+  /**
    * What the server said the epoch it is in belongs to: a shared folder's
    * epoch, whose key the note's derives from, or none. Told before anything
    * is sent under that epoch.
@@ -524,6 +529,15 @@ export class VaultSocket {
     return false
   }
 
+  /**
+   * The frame this device stood on came back in bytes the key of its epoch does not open, in a room whose keys derive
+   * from this account's own: damaged on the server's disk, or written there by nobody - not the log this device knew.
+   * Taken for a key still to come, the room waited for it for good, and with the index nothing synced (audit 6, L3).
+   */
+  private async damaged(registration: Registration, epoch: number): Promise<boolean> {
+    return registration.options.crypto.derived === true && (await registration.options.crypto.key(epoch).catch(() => null)) !== null
+  }
+
   private otherLog(registration: Registration, seq: number): boolean {
     return registration.verify.state === 'mismatch' && seq >= registration.verify.seq
   }
@@ -837,6 +851,10 @@ export class VaultSocket {
     if (registration.dead) return
     // Unreadable: leave lastSeq where it is, so the next catch-up brings it again.
     if (!plaintext) {
+      if (comparing && (await this.damaged(registration, epoch))) {
+        registration.verify.state = 'mismatch'
+        return
+      }
       if (comparing) this.sameContent(registration, seq, null)
       this.stall(registration)
       return
@@ -914,6 +932,10 @@ export class VaultSocket {
     if (registration.dead) return
     const snapshot = plaintext ? unpackFrame(plaintext) : null
     const content = plaintext ? `snapshot:${await fingerprint(snapshot ? frameContent(snapshot) : plaintext)}` : null
+    if (comparing && !plaintext && (await this.damaged(registration, epoch))) {
+      registration.verify.state = 'mismatch'
+      return
+    }
     if (comparing) this.sameContent(registration, uptoSeq, content)
     if (!plaintext || !content) {
       // Only the frame the cursor ends at, which nothing confirmed, is asked for again.
