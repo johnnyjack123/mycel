@@ -5,6 +5,18 @@ services:
     image: ghcr.io/johnnyjack123/mycel-backup:latest
     container_name: mycel-backup
     restart: unless-stopped
+    # Nothing beyond what the start needs - handing its folders over, then running as PUID:PGID -, and
+    # nothing inside can gain a privilege again (a setuid binary, a capability); see docs/SERVER.md.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETUID
+      - SETGID
     environment:
       # The sync server, as devices are given it: wss://sync.example.com
       MYCEL_SERVER: ${MYCEL_SERVER:?set MYCEL_SERVER in .env}
