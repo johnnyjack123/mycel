@@ -226,8 +226,14 @@ export class RoomHub {
   private readonly rooms = new Map<string, OpenRoom>()
   private readonly opening = new Map<string, Promise<OpenRoom | null>>()
   private readonly clients = new Set<RoomClient>()
-  /** Vaults deleted on the server whose data is still there (`closeVault`, the sweep), or gone. */
+  /** Vaults deleted on the server whose data is still there (`closeVault`, the sweep), or gone - read before the server listens. */
   private deletedVaultIds = new Set<string>()
+  /**
+   * Which deletion or restore of a vault came last, by a count: a sweep's list, read before one of them, must not undo
+   * it - a vault restored meanwhile was closed again and its owner denied until the next sweep (audit 3, L9).
+   */
+  private readonly vaultChanged = new Map<string, number>()
+  private vaultChanges = 0
   private readonly disconnectListeners = new Set<(account: string) => void>()
   /** Accounts removed while connections of theirs may still be open; they create nothing any more. */
   private readonly gone = new Set<string>()
@@ -268,7 +274,11 @@ export class RoomHub {
           for (const key of meta.attachments ?? []) this.markAttached(key, meta.room, true)
         }
       }),
-      this.locks.load()
+      this.locks.load(),
+      // Denied from the first request: until the first sweep, the owner of a deleted vault reached its rooms (audit 3, L9).
+      this.accounts.pendingVaultDeletions().then((pending) => {
+        for (const { vaultId } of pending) this.deletedVaultIds.add(vaultId)
+      })
     ]).then(() => undefined)
   }
 
@@ -608,6 +618,7 @@ export class RoomHub {
    */
   closeVault(account: string, vaultId: string): void {
     this.deletedVaultIds.add(vaultId)
+    this.vaultChanged.set(vaultId, ++this.vaultChanges)
     for (const client of Array.from(this.clients)) {
       if (client.account === account && client.vaultId === vaultId) client.close(CLOSE_VAULT_DELETED, 'vault deleted')
     }
@@ -616,6 +627,7 @@ export class RoomHub {
   /** A deleted vault taken back: its owner reaches its rooms again. */
   vaultRestored(vaultId: string): void {
     this.deletedVaultIds.delete(vaultId)
+    this.vaultChanged.set(vaultId, ++this.vaultChanges)
   }
 
   /** Other connections an account holds - the relay's - closed on the same occasions. */
@@ -2290,10 +2302,16 @@ export class RoomHub {
     }
     // Vaults deleted on the server: their connections closed - the CLI only marks them -
     // and once their time is up, their data cleared.
+    const asOf = this.vaultChanges
     const pendingDeletions = await this.accounts.pendingVaultDeletions()
+    // What was deleted or restored here while the list was read is as it was left, not as the list says.
+    const meanwhile = (vaultId: string): boolean => (this.vaultChanged.get(vaultId) ?? 0) > asOf
     // Anew every sweep: a vault the admin took back through the CLI is its owner's again from here.
-    this.deletedVaultIds = new Set(pendingDeletions.map((each) => each.vaultId))
+    const deleted = new Set(pendingDeletions.filter((each) => !meanwhile(each.vaultId)).map((each) => each.vaultId))
+    for (const vaultId of this.deletedVaultIds) if (meanwhile(vaultId)) deleted.add(vaultId)
+    this.deletedVaultIds = deleted
     for (const { accountId, vaultId, deletedAt } of pendingDeletions) {
+      if (meanwhile(vaultId)) continue
       this.closeVault(accountId, vaultId)
       // A vault taken back and deleted again is news again.
       const key = `${accountId}/${vaultId}/${deletedAt}`
