@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { check, delay, Device, eventually, failures, useServer } from './harness.mjs'
 
-const { isFilePath, isNotePath, isVaultPath, vaultPathProblem, CONTENT_FIELD, NOTE_ATTACHMENTS_FIELD, NOTE_LINKS_FIELD, frameAad } = await import('@mycel/shared')
+const { isFilePath, isNotePath, isVaultPath, portablePathProblem, vaultPathProblem, CONTENT_FIELD, NOTE_ATTACHMENTS_FIELD, NOTE_LINKS_FIELD, frameAad } = await import('@mycel/shared')
 const { linkedNotes } = await import('../src/share/LinkedNotes.js')
 const { theirLinkOpened } = await import('../src/share/LinkGuard.js')
 const { gateApp, PathRefused } = await import('../src/guard.js')
@@ -54,6 +54,13 @@ const { startServer } = await import('../../server/src/server.js')
   }
   for (const path of ['Notes/Plan.md', 'Shared/X/Sub/Deep.md', 'Pictures/photo 2.png', 'a.b.c/d.e.md', 'Ünïcödé/日本語.md', 'Draft.']) {
     check(isVaultPath(path), `${JSON.stringify(path)} is a path in a vault`, vaultPathProblem(path))
+  }
+  for (const path of ['Shared/CON.png', 'Shared/nul', 'Shared/Com1.txt/x.md', 'Shared/lpt9.md', 'Shared/note.md.', 'Shared/a:b.md']) {
+    check(portablePathProblem(path) !== null, `${JSON.stringify(path)} is refused in a shared folder (${portablePathProblem(path) ?? 'taken!'})`)
+  }
+  // Audit 3, M1: a name that only begins with a device name is an ordinary one.
+  for (const path of ['Work/Contacts.md', 'Work/Concepts/Idea.md', 'Config.md', 'Content/Auxiliary.md', 'Nullstellen.md', 'Prnt.md', 'com10.md', 'Lpt.md', 'Console.png']) {
+    check(portablePathProblem(path) === null, `${JSON.stringify(path)} is taken in a shared folder`, portablePathProblem(path))
   }
   check(isNotePath('X/a.md') && !isNotePath('X/a.png') && !isNotePath('../a.md'), 'a note is a vault path ending in .md')
   check(isFilePath('X/a.png') && !isFilePath('X/a.md') && !isFilePath('.obsidian/a.js'), 'a file is any other vault path')
