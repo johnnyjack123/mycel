@@ -191,8 +191,6 @@ export class Folders {
   /** Folders whose first pass since opening is still to come: the one that looks for what a crash left. */
   private readonly fresh = new Set<string>()
   private readonly toldReader = new Set<string>()
-  /** Notes a scan found in a folder's place, asked about: their room is this vault's until taken in (`roomFolder`). */
-  private readonly found = new Set<string>()
   private readonly mootWaiters = new Set<() => void>()
   private readonly peopleCache = new Map<string, { at: number; names: string[]; strangers: number }>()
   /** Folders this device is leaving or keeping as its own: their end is no news here. */
@@ -379,13 +377,15 @@ export class Folders {
   }
 
   /**
-   * The folder a missing note is created in on the server - one this account may write in. Never for a note a scan
-   * found in its place (`found`): it is the folder's only once asked, and its room went to the folder's owner before
-   * anyone was - answered "move it back out", the note never synced again (audit 4, M1).
+   * The folder a missing note is created in on the server - one this account may write in, and only the one the index
+   * has the note in: a note made in a folder has it from its creation on (`created`, sent in the same frame), a note
+   * copied in from before its handle opens (`copyIn`). By its place, a note a scan found there went to the folder's
+   * owner before anyone was asked, and answered "move it back out" never synced again (audit 4, M1) - and a list of
+   * found notes held in memory forgot it at a restart before the room was made (audit 5, L2).
    */
-  roomFolder(docId: string, entry: IndexEntry | undefined): string | null {
+  roomFolder(_docId: string, entry: IndexEntry | undefined): string | null {
     if (!entry) return null
-    const folderId = entry.folder ?? (this.found.has(docId) ? undefined : this.placeOf(entry.path)?.folderId)
+    const folderId = entry.folder
     const folder = folderId ? this.index.folder(folderId) : undefined
     if (!folderId || !folder || folder.endedAt || folder.leftAt || !this.mayWrite(folder)) return null
     // Someone else's note lying in the folder stays theirs.
@@ -896,7 +896,6 @@ export class Folders {
     const place = this.placeOf(change.path)
     if (!place) return
     if (change.found) {
-      this.found.add(change.docId)
       void this.askMoveIn(place, change.docId, null).catch((error: unknown) => log.error(`${change.path}: asking about it failed`, error))
       return
     }
@@ -1465,8 +1464,10 @@ export class Folders {
   private async copyIn(place: FolderPlace, docId: string): Promise<void> {
     const path = joinPath(place.mount, place.rel)
     const target = await this.index.nextId(path)
-    await this.store.forkInto(docId, target)
-    this.index.setFolderOf(target, { id: place.folderId, path: place.rel, owner: place.folder.owner, role: place.folder.role })
+    const folder = { id: place.folderId, path: place.rel, owner: place.folder.owner, role: place.folder.role }
+    // In the folder by the index before its handle opens: its room is made in the folder by that alone (`roomFolder`).
+    await this.store.forkInto(docId, target, () => this.index.setFolderOf(target, folder))
+    this.index.setFolderOf(target, folder)
     const opened = await this.opened(place.folderId)
     opened?.index.add(target, place.rel, this.keys.accountId)
     log.info(`${path}: copied into its shared folder`)
@@ -1640,10 +1641,13 @@ export class Folders {
     }
     const title = await this.keys.sealTitle(folderId, opened.index.name || baseName(path), recipientKey)
     const wasWriter = this.sharing.roleOf(folderRoom(folderId), account) === 'write'
+    let since = 0
     if (withHistory) {
       await this.retrying(async () => {
         const state = await this.api.folderState(folderId)
-        const keys = await this.keys.sealFolderKeys(folderId, Array.from({ length: state.epoch + 1 }, (_value, epoch) => epoch), recipientKey)
+        // Up to the epoch this account knows the folder in, never the server's number alone (audit 5, M1).
+        const upTo = Math.min(state.epoch, this.keys.epochFloor(folderRoom(folderId)))
+        const keys = await this.keys.sealFolderKeys(folderId, Array.from({ length: upTo + 1 }, (_value, epoch) => epoch), recipientKey)
         const noteKeys: Record<string, Record<string, string>> = {}
         for (const note of this.ownNotesIn(folderId, state)) {
           if (note.since !== 0) continue
@@ -1661,9 +1665,11 @@ export class Folders {
         if (missing) await this.startingPoints(folderId, progress)
         const keys = await this.keys.sealFolderKeys(folderId, [state.epoch], recipientKey)
         await this.api.shareFolder({ folderId, account, role, withHistory: false, title, keys })
+        since = state.epoch
       })
     }
     this.sharing.recordRole(folderRoom(folderId), account, role)
+    this.sharing.recordSince(folderRoom(folderId), account, since)
     // Shared again to read, with history: the certificate they hold for the current epoch has to stop counting.
     if (wasWriter && role === 'read' && withHistory) await this.rotate(folderId)
     log.info(`${path}: shared with ${account} to ${role}, ${withHistory ? 'with' : 'without'} history`)
@@ -1697,11 +1703,11 @@ export class Folders {
   }
 
   /** The folder and every note in it to a new epoch, sealed for everyone who stays. */
-  private async rotate(folderId: string, leaving?: string): Promise<FolderRotation> {
+  private async rotate(folderId: string, leaving?: string, catchUp = false): Promise<FolderRotation> {
     let used: FolderRotation | null = null
     await this.retrying(async () => {
       const state = await this.api.folderState(folderId)
-      const rotation = await this.rotationFor(folderId, state, leaving)
+      const rotation = await this.rotationFor(folderId, state, leaving, catchUp)
       if (leaving) await this.api.revokeFolder(folderId, { account: leaving, rotation })
       else await this.api.rotateFolder(folderId, rotation)
       used = rotation
@@ -1711,6 +1717,8 @@ export class Folders {
 
   /** Folders being moved past an epoch the server went back from. */
   private readonly catchingUp = new Set<string>()
+  /** Folders moved past such an epoch in this run: once, as a note's (`Sharing.catchUpEpoch`). */
+  private readonly caughtUp = new Set<string>()
 
   /**
    * The server says a folder of this vault's is in an epoch below one this
@@ -1720,11 +1728,16 @@ export class Folders {
   async catchUpEpoch(folderId: string): Promise<void> {
     const folder = this.index.folder(folderId)
     if (this.catchingUp.has(folderId) || !folder || folder.owner) return
+    if (this.caughtUp.has(folderId)) {
+      log.warn(`${folder.path}: the server went back below its epoch again; not moved on again before the next start`)
+      return
+    }
     this.catchingUp.add(folderId)
     try {
       const state = await this.api.folderState(folderId)
       if (state.epoch >= this.keys.epochFloor(folderRoom(folderId))) return
-      await this.rotate(folderId)
+      this.caughtUp.add(folderId)
+      await this.rotate(folderId, undefined, true)
       log.info(`${this.index.folder(folderId)?.path ?? folderId}: moved on past the epoch the server went back from`)
     } catch (error) {
       log.error(`${this.index.folder(folderId)?.path ?? folderId}: moving it past the epoch the server went back from failed`, error)
@@ -1733,8 +1746,8 @@ export class Folders {
     }
   }
 
-  private async rotationFor(folderId: string, state: FolderStateResponse, leaving?: string): Promise<FolderRotation> {
-    const epoch = this.keys.nextEpoch(folderRoom(folderId), state.epoch)
+  private async rotationFor(folderId: string, state: FolderStateResponse, leaving?: string, catchUp = false): Promise<FolderRotation> {
+    const epoch = this.keys.nextEpoch(folderRoom(folderId), state.epoch, catchUp)
     const staying = state.members.filter((member) => member.account !== leaving)
     const keys: Record<string, string> = {}
     for (const [member, key] of await this.sharing.memberKeys(staying, { kind: 'folder', folderId })) {
@@ -1743,7 +1756,7 @@ export class Folders {
     const notes: Record<string, NoteRotation> = {}
     for (const note of this.ownNotesIn(folderId, state)) {
       if (note.members.length === 0) continue
-      const next = this.keys.nextEpoch(docRoom(note.docId), note.epoch)
+      const next = this.keys.nextEpoch(docRoom(note.docId), note.epoch, catchUp)
       notes[note.docId] = { epoch: next, keys: await this.sealForMembers(note.docId, note.members, next, { folder: folderId, epoch }) }
     }
     return { epoch, keys, notes }
@@ -1798,8 +1811,7 @@ export class Folders {
     for (const folderId of this.ownFolderIds()) {
       const room = folderRoom(folderId)
       const sealed = await this.api.sealedEpochs(room)
-      const held = sealed.members[account] ?? []
-      const epochs = [...held, ...this.keys.epochsSince(room, held, sealed.epoch)]
+      const epochs = this.keys.renewalEpochs(room, sealed.members[account] ?? [], sealed.epoch, this.sharing.sinceOf(room, account))
       if (epochs.length === 0) continue
       const recipient = (await this.sharing.memberKeys([{ account }], { kind: 'folder', folderId })).get(account)
       if (!recipient) continue

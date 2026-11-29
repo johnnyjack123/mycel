@@ -339,7 +339,9 @@ export class SyncSession {
         roles: {
           get: (room, account) => accountSettings.shareRole(room, account),
           set: (room, account, role) => accountSettings.setShareRole(room, account, role),
-          written: (room) => accountSettings.othersMayHaveWritten(room)
+          written: (room) => accountSettings.othersMayHaveWritten(room),
+          since: (room, account) => accountSettings.shareSince(room, account),
+          setSince: (room, account, epoch) => accountSettings.setShareSince(room, account, epoch)
         },
         approveFiles: (docId) => this.sharedFiles?.approve(docId),
         claimLinks: async (docId) => this.linkClaims?.claimAll(docId),

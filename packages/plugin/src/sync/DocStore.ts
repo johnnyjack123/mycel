@@ -1706,7 +1706,7 @@ export class DocStore {
    * out together, so another device sees the path taken by the new note in the
    * same breath as the old one's tombstone, and does not trash the file.
    */
-  async forkInto(docId: string, newDocId: string): Promise<TFile | null> {
+  async forkInto(docId: string, newDocId: string, registered?: () => void): Promise<TFile | null> {
     const moved = await this.withLock(docId, async () => {
       // Looked up under the lock: the end of a share arrives as a message, a
       // notice and an index change, and whichever comes second finds it done.
@@ -1724,6 +1724,8 @@ export class DocStore {
       this.forget(docId)
       await this.history.clear(docRoom(docId))
       if (current) this.index.replace(docId, newDocId, current)
+      // What the new note's entry carries besides, before anything opens it - a shared folder it is copied into.
+      registered?.()
       // This device may still hold the note where it last had it: a rename
       // that came just before - a note moved into someone's shared folder and
       // copied in there at once - was not applied here yet. The file is this

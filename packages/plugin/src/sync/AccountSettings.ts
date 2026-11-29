@@ -41,6 +41,8 @@ const ROLE_KEY = 'role:'
 /** A room someone was ever given to write in: kept after their role goes (audit 2, H2). */
 const WRITTEN_KEY = 'written:'
 const EPOCH_KEY = 'epoch:'
+/** The epoch a member's access to a room began - 0 for a share with history (audit 5, M1). */
+const SINCE_KEY = 'since:'
 const LINK_ASKED_KEY = 'linkAsked:'
 
 /** Someone this account shares with. Their keys are pinned when the contact is made. */
@@ -252,7 +254,22 @@ export class AccountSettings {
 
   setShareRole(room: string, account: string, role: ShareRole | null): void {
     this.put(`${ROLE_KEY}${room}|${account}`, role)
+    if (role === null) this.put(`${SINCE_KEY}${room}|${account}`, null)
     if (role === 'write') this.put(`${WRITTEN_KEY}${room}`, true)
+  }
+
+  /**
+   * The epoch from which this account gave someone a room - 0 with its history -, as this account recorded it: renewing
+   * their keys seals nothing before it, whatever the server lists them as holding. Null where nothing is recorded.
+   */
+  shareSince(room: string, account: string): number | null {
+    return wholeNumber(this.map.get(`${SINCE_KEY}${room}|${account}`)) ?? null
+  }
+
+  /** Where someone's access to a room began; given again, the earlier of the two counts (history is never taken back). */
+  setShareSince(room: string, account: string, epoch: number): void {
+    const before = this.shareSince(room, account)
+    if (before === null || epoch < before) this.put(`${SINCE_KEY}${room}|${account}`, epoch)
   }
 
   /** Someone else's frame was found in the room, signed and taken (`KeyRing.onOthersWrote`). */
