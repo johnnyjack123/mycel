@@ -162,10 +162,13 @@ interface JobState {
    */
   retentionHeld?: { since: number; why: string; shrunk?: Shrunk[] }
   /**
-   * Notes and files the last run could not read whole - content the sync server withheld or damaged, frames no key
-   * opens. Many more of them is the retention held too: counted by what vanished alone, a server withholding content
-   * had every new backup miss it while the retention forgot the good ones (audit 2, M6).
+   * How many notes and files could not be read whole - content the sync server withheld or damaged, frames no key
+   * opens - at the runs within a week before the newest that held nothing back. Many more of them is the retention
+   * held too: counted by what vanished alone, a server withholding content had every new backup miss it while the
+   * retention forgot the good ones (audit 2, M6). Only a confirmation starts it afresh.
    */
+  unreadable?: Unreadable[]
+  /** Before 0.9.35: the last run's count alone, which nine more a run never passed (audit 3, M2). */
   incomplete?: number
   verifiedCacheAt?: number
   /** What the trusted copy was last brought level with (`layoutDigest`). */
@@ -327,7 +330,64 @@ export function moreUnreadable(before: number | undefined, now: number, floor: n
   if (before === undefined) return null
   const more = now - before
   if (more < Math.max(1, floor)) return null
-  return `${more} more note(s) or file(s) than before could not be read whole from the sync server; no earlier backup is let go of until that is confirmed`
+  return `${more} more note(s) or file(s) than at the week's runs before could not be read whole from the sync server; no earlier backup is let go of until that is confirmed`
+}
+
+/** How many notes and files a run that held nothing back could not read whole. */
+export interface Unreadable {
+  at: number
+  count: number
+}
+
+/**
+ * What "more unreadable" measures by: the fewest of the runs within the week before the newest. Measured by the
+ * last run alone, nine more a run were never held, and a server withholding content wore every good backup away
+ * (audit 3, M2) - the lesson `guardReference` learned for what vanishes.
+ */
+export function unreadableReference(seen: readonly Unreadable[]): number | undefined {
+  const newest = seen.at(-1)?.at
+  if (newest === undefined) return undefined
+  return Math.min(...seen.filter((entry) => entry.at >= newest - WEEK_MS).map((entry) => entry.count))
+}
+
+/** The counts once a run held nothing back at `now`: within the week before, or - confirmed - only this one. */
+export function unreadableAt(seen: readonly Unreadable[], now: Unreadable, confirmed: boolean): Unreadable[] {
+  if (confirmed) return [now]
+  return [...seen.filter((entry) => entry.at >= now.at - WEEK_MS), now].slice(-COUNTS_KEPT)
+}
+
+/** What decides whether a run keeps every backup. */
+export interface RetentionState {
+  followed?: Counted[]
+  retentionHeld?: { since: number; why: string; shrunk?: Shrunk[] }
+  unreadable?: Unreadable[]
+  incomplete?: number
+}
+
+/**
+ * Whether this run keeps every backup (`retentionHeld`), and what it counts for the runs after it: much vanished,
+ * another history, or many more notes and files unreadable than at the week's runs hold it, until confirmed.
+ */
+export function decideRetention(
+  state: RetentionState,
+  run: { at: number; live: { notes: number; files: number }; incomplete: number; diverged: number; guard: number; floor: number; acceptShrink: boolean }
+): void {
+  // Kept every backup, and goes on keeping them until confirmed - the confirmation the copy takes.
+  // A guard turned off takes what vanished, as it does for the copy; another history still waits for a yes.
+  if (run.acceptShrink || (run.guard <= 0 && state.retentionHeld?.shrunk)) state.retentionHeld = undefined
+  // Before 0.9.35 only the last run's count was kept: it starts the week's.
+  if (state.unreadable === undefined && state.incomplete !== undefined) state.unreadable = [{ at: run.at, count: state.incomplete }]
+  state.incomplete = undefined
+  const seen: Unreadable = { at: run.at, count: run.incomplete }
+  if (run.acceptShrink) {
+    state.unreadable = [seen]
+    return
+  }
+  const unreadable = moreUnreadable(state.unreadable ? unreadableReference(state.unreadable) : undefined, run.incomplete, run.floor)
+  const hold = retentionHold(guardReference(state.followed ?? []), run.live, run.guard, run.floor, run.diverged) ?? (unreadable ? { why: unreadable } : null)
+  // Nothing is counted while it holds: the counts it holds against stay, however long.
+  if (hold) state.retentionHeld = { since: state.retentionHeld?.since ?? run.at, ...hold }
+  else state.unreadable = unreadableAt(state.unreadable ?? [], seen, false)
 }
 
 /** Lays the notes out below `root`, each file with the time it last changed. */
@@ -435,17 +495,7 @@ export async function runBackup(job: Job, options: RunnerOptions, control: RunCo
   const guard = job.config.trustedGuard ?? BACKUP_GUARD_DEFAULT
   const floor = options.vanishFloor ?? 10
   state.followed ??= []
-  // Kept every backup, and goes on keeping them until confirmed - the confirmation the copy takes.
-  // A guard turned off takes what vanished, as it does for the copy; another history still waits for a yes.
-  if (control.acceptShrink || (guard <= 0 && state.retentionHeld?.shrunk)) state.retentionHeld = undefined
-  const incomplete = layout.incomplete.size
-  if (control.acceptShrink) state.incomplete = incomplete
-  if (!control.acceptShrink) {
-    const unreadable = moreUnreadable(state.incomplete, incomplete, floor)
-    const hold = retentionHold(guardReference(state.followed), live, guard, floor, report.diverged) ?? (unreadable ? { why: unreadable } : null)
-    if (hold) state.retentionHeld = { since: state.retentionHeld?.since ?? now(), ...hold }
-    else state.incomplete = incomplete
-  }
+  decideRetention(state, { at: now(), live, incomplete: layout.incomplete.size, diverged: report.diverged, guard, floor, acceptShrink: control.acceptShrink === true })
   const retention = state.retentionHeld
   if (retention) {
     report.retention = retention.shrunk ? { held: retention.why, shrunk: retention.shrunk } : { held: retention.why }

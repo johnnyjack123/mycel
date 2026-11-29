@@ -17,7 +17,7 @@ import { check, delay, Device, eventually, failures, finish, useServer, VAULT } 
 
 const { loadConfig } = await import('../../server/src/config.js')
 const { startServer } = await import('../../server/src/server.js')
-const { followedAt, guardReference, moreUnreadable, runBackup, vanished } = await import('../../backup/src/run.js')
+const { decideRetention, followedAt, guardReference, moreUnreadable, runBackup, vanished } = await import('../../backup/src/run.js')
 const { readConfig } = await import('../../backup/src/config.js')
 const { atOf, nextAt } = await import('../../backup/src/schedule.js')
 const { Restic } = await import('../../backup/src/restic.js')
@@ -177,6 +177,25 @@ function untar(archive: string, into: string): boolean {
     check(moreUnreadable(2, 12, 10)?.startsWith('10 more') === true, 'ten more notes or files unreadable than last time hold the retention (audit 2, M6)')
     check(moreUnreadable(2, 11, 10) === null && moreUnreadable(40, 12, 10) === null, 'fewer more, or fewer than before, do not')
     check(moreUnreadable(undefined, 50, 10) === null, 'the first run keeping the count only starts it')
+    {
+      // Audit 3, M2: measured by the fewest of the week, nine more a run are held by the second such run.
+      const HOUR = 60 * 60 * 1000
+      const decide = (state: import('../../backup/src/run.js').RetentionState, at: number, incomplete: number, acceptShrink = false): void =>
+        decideRetention(state, { at, live: { notes: 1000, files: 0 }, incomplete, diverged: 0, guard: 50, floor: 10, acceptShrink })
+      const creeping: import('../../backup/src/run.js').RetentionState = { followed: [] }
+      decide(creeping, 0, 0)
+      decide(creeping, HOUR, 9)
+      check(creeping.retentionHeld === undefined, 'nine more unreadable than the week before hold nothing')
+      decide(creeping, 2 * HOUR, 18)
+      check(creeping.retentionHeld?.why.startsWith('18 more') === true, 'nine more again are held: the week measures, not the last run', creeping.retentionHeld)
+      decide(creeping, 3 * HOUR, 18, true)
+      check(creeping.retentionHeld === undefined && creeping.unreadable?.length === 1 && creeping.unreadable[0]?.count === 18, 'a confirmation starts the count afresh')
+      const old: import('../../backup/src/run.js').RetentionState = { followed: [], incomplete: 5 }
+      decide(old, 0, 14)
+      check(old.retentionHeld === undefined && old.incomplete === undefined && old.unreadable?.map((entry) => entry.count).join() === '5,14', "0.9.34's count starts the week's")
+      decide(old, HOUR, 15)
+      check(old.retentionHeld?.why.startsWith('10 more') === true, 'and is measured by from then on')
+    }
 
     // Measured by the most within the week before the newest run it followed, not by that run alone.
     const DAY = 24 * 60 * 60 * 1000
