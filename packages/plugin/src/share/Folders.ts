@@ -1771,7 +1771,12 @@ export class Folders {
     }
     const notes: Record<string, NoteRotation> = {}
     for (const note of this.ownNotesIn(folderId, state)) {
-      if (note.members.length === 0) continue
+      // Every note, those without members of their own too: left to the server, their floor rose only where a device
+      // had them open, and a note let go went on under the folder epoch before a revocation (audit 7, H1).
+      if (note.members.length === 0) {
+        notes[note.docId] = { epoch: this.keys.nextEpoch(docRoom(note.docId), note.epoch, catchUp), keys: {} }
+        continue
+      }
       const next = this.keys.nextEpoch(docRoom(note.docId), note.epoch, catchUp)
       notes[note.docId] = { epoch: next, keys: await this.sealForMembers(note.docId, note.members, next, { folder: folderId, epoch }) }
     }

@@ -133,6 +133,8 @@ export class KeyRing {
    * never reached the revocation (audit 6, M2).
    */
   private readonly proposed = new Map<string, Map<number, { proves: boolean; raises: boolean; at: number }>>()
+  /** Notes tied to a folder epoch below the folder's floor, so the log says it once per epoch. */
+  private readonly toldFolderBehind = new Map<string, number>()
   /** Rooms whose server named an epoch too far past any proven, so the log says it once per epoch. */
   private readonly toldUnproven = new Map<string, number>()
   private othersWroteListener: ((room: string) => void) | null = null
@@ -398,7 +400,19 @@ export class KeyRing {
    * merely ahead of the index (a note that just joined) only makes it wait.
    */
   private tieAgrees(docId: string, tie: FolderTie | null): boolean {
-    if (!tie || !this.noteFolder) return true
+    if (!tie) return true
+    // The folder epoch a note's key derives from is part of its epoch: tied to one below the folder's floor, the note was
+    // written under a key someone revoked from the folder holds - a server restored from before the revocation, or one
+    // that never named the notes' new epochs (audit 7, H1). The note waits for its folder to move on.
+    const folderFloor = this.epochFloor(folderRoom(tie.folder))
+    if (tie.epoch < folderFloor) {
+      if (this.toldFolderBehind.get(docRoom(docId)) !== tie.epoch) {
+        this.toldFolderBehind.set(docRoom(docId), tie.epoch)
+        log.error(`${docRoom(docId)}: tied to epoch ${tie.epoch} of the folder ${tie.folder}, which this account knew in epoch ${folderFloor}; nothing written under that key until the folder moves on`)
+      }
+      return false
+    }
+    if (!this.noteFolder) return true
     if (this.noteFolder(docId) === tie.folder) return true
     log.warn(`${docRoom(docId)}: the server ties it to the folder ${tie.folder}, which this vault does not have it in; nothing written under that key`)
     return false

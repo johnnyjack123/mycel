@@ -160,7 +160,10 @@ export class Sharing {
   private async nextTie(docId: string): Promise<FolderTie | null> {
     const folder = this.store.entry(docId)?.folder
     if (!folder || !this.options.folderEpoch) return null
-    return { folder, epoch: await this.options.folderEpoch(folder) }
+    // Never a folder epoch below the one this account knows the folder in: a catch-up tied the note to the folder epoch a
+    // restored server named, whose key someone revoked holds (audit 7, H1). The server refuses such a tie until the
+    // folder moved on, and the note waits for it.
+    return { folder, epoch: Math.max(await this.options.folderEpoch(folder), this.keys.epochFloor(folderRoom(folder))) }
   }
 
   /** The key of someone a note or folder is shared with now: pinned when the contact was made. */
