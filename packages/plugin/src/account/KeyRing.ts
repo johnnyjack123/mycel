@@ -257,6 +257,16 @@ export class KeyRing {
   }
 
   /**
+   * A revocation about to be sent: the floor rises to its epoch before the request. Raised only once the server answered,
+   * a server holding the answer past the time a proposal is kept - or a restart in between - left the floor below the
+   * revocation (audit 7, L3). Until the server names the epoch nothing is written under the one before; refused, the
+   * room is behind its floor and caught up past it.
+   */
+  revoking(room: string, epoch: number): void {
+    if (Number.isSafeInteger(epoch) && epoch > this.epochFloor(room)) this.raiseFloor(room, epoch, false)
+  }
+
+  /**
    * Whether a rotation of the room this device chose - not a catch-up - waits for the server's answer: no catch-up
    * meanwhile (audit 6, M2). A catch-up whose request failed holds nothing back: tried again, it takes its place.
    */

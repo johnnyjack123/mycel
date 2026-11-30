@@ -206,6 +206,11 @@ export class Sharing {
     return this.options.roles.since?.(room, account) ?? null
   }
 
+  /** Whether this account recorded giving someone the room itself - not only through a folder. */
+  hasRecordedRole(room: string, account: string): boolean {
+    return this.options.roles.get(room, account) !== null
+  }
+
   /**
    * The pinned keys of everyone the server lists in a note or folder, for a
    * key about to be sealed to them. Never the server's word for a key: a
@@ -517,6 +522,7 @@ export class Sharing {
     const members = await this.api.members(docId)
     const staying = members.members.filter((member) => member.account !== account)
     const rotation = await this.rotationFor(docId, this.keys.nextEpoch(docRoom(docId), members.epoch), staying)
+    this.keys.revoking(docRoom(docId), rotation.epoch)
     await this.api.revoke({ docId, account, rotation })
     this.keys.moved(docRoom(docId), rotation.epoch)
     this.recordRole(docRoom(docId), account, null)
