@@ -100,7 +100,8 @@ export class KeyReplacement {
    * whole, and every item of an earlier state opens and is signed: given the settings as they stood before a revocation,
    * or the index before a note left a folder, the replacement sealed every new key of the note to the person they no
    * longer reach (audit 6, H1). Taken together with this copy, what was decided since stands. Read into documents of
-   * its own, so nothing is written to the databases.
+   * its own: nothing of the records changes (opening adds no more than an empty update, and only for a vault whose
+   * databases this Obsidian vault holds).
    */
   private async localRecords(vaultId: string): Promise<{ settings: Uint8Array | null; index: Uint8Array | null }> {
     const open = this.options.local?.(vaultId) ?? null
