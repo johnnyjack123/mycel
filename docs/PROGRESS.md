@@ -73,14 +73,10 @@ the user runs the new setup and reports back. Each finding or wish was a version
    backup server in 0.9.35; and the compose files of 0.9.34 - `security_opt`, `cap_drop`, `cap_add` - are
    worth taking over into their own) and tries what 0.9.33 to 0.9.38 bring ("Still to try on devices"). No
    more features are planned for 1.0.0 (the user: "von meiner Seite für v1.0 ready").
-2. **Whether a seventh audit runs - the user decides, tomorrow (2026-11-30).** The user asked to start no agent
-   at the end of 2026-11-29. By the rule set that day (`CLAUDE.md`, Conventions), only a finding that loses data or
-   stops the sync with no attacker, or that one attacker can use alone, starts a round; the sixth audit's medium
-   findings need a malicious server and a second party or a narrow timing. Its H1 (high) needs the same, but the
-   rule names only medium ones. Claude's recommendation: one more, narrow audit of `audit-6..HEAD`, because H1's fix
-   is new code in the most sensitive place (*Replace all keys* reading the device's own databases) and L3's fix
-   changes how the socket treats a frame that does not open (`RoomCrypto.derived`). If it finds nothing that starts
-   a round, the loop ends there. Briefed from `docs/AUDIT-BRIEF.md`.
+2. **The seventh and last audit** (the user, 2026-11-30: "starte den letzten Audit"), of `audit-6..HEAD` (0.9.38),
+   narrowed: first whether 0.9.38's fixes break ordinary use - a room held or a note asked about for nothing, a
+   stall, data lost with no attacker - and what one attacker can do alone. Agreed beforehand: **no eighth round**.
+   Whatever it finds is fixed, or accepted in its report with the reason, and the audit loop before 1.0.0 ends.
 3. Then 1.0.0. What it needs besides is the user's call: publishing, item 12 (a release tagged
    `x.y.z`, the README, the Docker images still private).
 
@@ -273,8 +269,8 @@ Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
 
 ## In flight / half-finished
 
-- **Nothing in flight** (end of 2026-11-29). The seventh audit, if the user wants it, reads `git diff audit-6 HEAD`
-  (0.9.38). `fix/audit6` (0.9.38), `fix/audit5` (0.9.37), `fix/audit4` (0.9.36), `fix/audit3` (0.9.35), `fix/audit2-rest` (0.9.34), `fix/audit2` and `fix/cosmetics` (0.9.33) are
+- **The seventh audit** (2026-11-30): an agent in a worktree of its own reads `git diff audit-6 HEAD` (0.9.38); its
+  commit is tagged `audit-7` once it reported. `fix/audit6` (0.9.38), `fix/audit5` (0.9.37), `fix/audit4` (0.9.36), `fix/audit3` (0.9.35), `fix/audit2-rest` (0.9.34), `fix/audit2` and `fix/cosmetics` (0.9.33) are
   merged.
 
 Besides it, every branch on the remote is merged into `main`, except `debug/start-race`. It holds
