@@ -72,9 +72,13 @@ try {
   await desk.folders?.share('Team', other.accountId, 'write', false)
   const folderId = desk.index?.liveFolders().find(({ folder }) => folder.path === 'Team')?.folderId as string
   const docId = desk.index?.docIdForPath('Team/Plan.md') as string
+  // The folder first: a note reached both ways lands where it arrived first, and the share of the plan on its own
+  // arriving before the folder put it at Shared/Plan.md (seen in CI).
+  check(await eventually(() => other.vault.text('Shared/Team/Plan.md') === 'plan\n', 20_000), 'the folder is shared with the contact')
   // The plan is also shared with the contact on its own.
   await desk.sharing?.share(docId, other.accountId, 'write', false)
-  check(await eventually(() => other.vault.text('Shared/Team/Plan.md') === 'plan\n', 15_000), 'the folder is shared with the contact, and the plan on its own as well')
+  await delay(2_000)
+  check(other.vault.text('Shared/Team/Plan.md') === 'plan\n', 'and the plan on its own as well')
   const room = docRoom(docId)
   const fld = folderRoom(folderId)
   // The contact writes in it: their signed frame is the desk's proof of the epoch the plan is in.
