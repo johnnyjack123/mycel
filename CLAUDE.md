@@ -37,7 +37,8 @@ The security audit (0.9.8) and its residual risks closed in 0.9.9 - every findin
 its check, and what is known and not fixed - is **`docs/AUDIT.md`**; the second audit before 1.0.0 (0.9.33),
 its findings and what became of each, **`docs/AUDIT2.md`**; the third, of what 0.9.33 and 0.9.34 changed
 (0.9.35), **`docs/AUDIT3.md`**; the fourth, of 0.9.35's fixes (0.9.36), **`docs/AUDIT4.md`**; the fifth, of 0.9.36's
-fixes (0.9.37), **`docs/AUDIT5.md`**; the sixth, of 0.9.37's (0.9.38), **`docs/AUDIT6.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
+fixes (0.9.37), **`docs/AUDIT5.md`**; the sixth, of 0.9.37's (0.9.38), **`docs/AUDIT6.md`**; the seventh and last before
+1.0.0, narrowed to ordinary use (0.9.39), **`docs/AUDIT7.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
 Licence: AGPL-3.0-or-later (`LICENSE.md`, the user, 2026-11-03).
 
 ## Non-negotiable invariants
@@ -341,11 +342,15 @@ someone's notes. Treat them as rules, not preferences.
     this device chose) - named further, the floor stood where no jump reached, and the room was blocked for good
     (audit 3, L1). Never the account's own frames: its devices write under whatever epoch the server names, and
     each round of them carried the floor a jump further (audit 4, L2). A device writes, and moves a room on, only
-    within that jump (`writable`). A rotation it chose proves its epoch only as a step from one proven, and raises the
-    floor once the server took it (`KeyRing.moved`) - every one kept until answered, and no catch-up while one waits: a
-    catch-up in its place left the floor below a revocation (audit 6, M2); a catch-up the server starts by going back
-    moves the room to the floor itself, never past it, once a run, and raises no floor - past it, each catch-up crept the
-    floor a jump (audit 5, L1; a folder's notes one, audit 6, L1).
+    within that jump (`writable`, one past the floor at least). A rotation it chose proves its epoch only as a step from
+    one proven, and raises the floor once the server took it (`KeyRing.moved`) - every one kept until answered, and no
+    catch-up while one waits: a catch-up in its place left the floor below a revocation (audit 6, M2); a revocation
+    raises it before it is sent (`revoking`, audit 7, L3). A catch-up the server starts by going back moves the room one
+    past the floor, once a run, and raises no floor - raising it, each catch-up crept the floor a jump (audit 5, L1; a
+    folder's notes one, audit 6, L1); moved to the floor itself, it wrote under a key sealed up to the floor (audit 7, M1).
+    A note's tie is part of its epoch: never written under a folder epoch below the folder's floor (`tieAgrees`), and
+    every folder rotation names every note in it - left to the server, a note let go kept the floor before a folder's
+    revocation, and after a restore was written under the key the revoked member kept (audit 7, H1).
     An own note is read under a folder's key, for the epoch it is in and later, only when the index has
     it in that folder - as it is written (audit 2, M9).
 34. **A device new to a vault on the server touches nothing before the person chose, and
@@ -1051,6 +1056,7 @@ npm run test:audit3    # every attack of the third audit (docs/AUDIT3.md), the s
 npm run test:audit4    # every attack of the fourth audit (docs/AUDIT4.md)
 npm run test:audit5    # every attack of the fifth audit (docs/AUDIT5.md)
 npm run test:audit6    # every attack of the sixth audit (docs/AUDIT6.md)
+npm run test:audit7    # every attack of the seventh audit (docs/AUDIT7.md)
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
                        # restic on the PATH or named by MYCEL_RESTIC (where it lies here: docs/PROGRESS.md)
 npm run bench          # what a first sync, a restart, typing and a catch-up cost (docs/PERFORMANCE.md) — servers of its own
