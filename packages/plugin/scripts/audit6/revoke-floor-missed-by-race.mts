@@ -91,7 +91,7 @@ try {
   const members = api.members.bind(api)
   const rotateNote = api.rotateNote.bind(api)
   const revoke = api.revoke.bind(api)
-  const keyring = owner.keys as unknown as { learnEpoch(room: string, epoch: number): void; proposed: Map<string, { epoch: number }> }
+  const keyring = owner.keys as unknown as { learnEpoch(room: string, epoch: number): void; proposed: Map<string, Map<number, unknown>> }
   let lying = false
   api.members = async (asked) => {
     const real = await members(asked)
@@ -107,10 +107,11 @@ try {
     // The server holds the answer back and names epoch 0 for the diary meanwhile: what the socket's `learn` does.
     lying = true
     keyring.learnEpoch(room, 0)
-    await eventually(() => keyring.proposed.get(room)?.epoch !== revokedTo, 5_000)
-    await delay(300)
+    // Time for the catch-up the epoch below the floor starts (0.9.38 keeps every proposal per epoch, and refuses a
+    // catch-up while a rotation waits; since 0.9.39 the floor stood at the revocation before the request).
+    await delay(1_500)
     lying = false
-    console.log(`      before the answer: proposal ${JSON.stringify(keyring.proposed.get(room))}, floor ${owner.keys?.epochFloor(room)}, open ${owner.socket?.isSynced(room)}, watched ${owner.socket?.isWatched(room)}`)
+    console.log(`      before the answer: proposals ${JSON.stringify([...(keyring.proposed.get(room)?.keys() ?? [])])}, floor ${owner.keys?.epochFloor(room)}, open ${owner.socket?.isSynced(room)}, watched ${owner.socket?.isWatched(room)}`)
     const answer = await revoke(request)
     console.log(`      right after the answer: floor ${owner.keys?.epochFloor(room)}`)
     return answer

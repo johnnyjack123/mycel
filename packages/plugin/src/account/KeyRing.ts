@@ -133,6 +133,8 @@ export class KeyRing {
    * never reached the revocation (audit 6, M2).
    */
   private readonly proposed = new Map<string, Map<number, { proves: boolean; raises: boolean; at: number }>>()
+  /** Notes tied to a folder epoch below the folder's floor, so the log says it once per epoch. */
+  private readonly toldFolderBehind = new Map<string, number>()
   /** Rooms whose server named an epoch too far past any proven, so the log says it once per epoch. */
   private readonly toldUnproven = new Map<string, number>()
   private othersWroteListener: ((room: string) => void) | null = null
@@ -217,12 +219,13 @@ export class KeyRing {
    * epoch below a floor it raised itself, and a catch-up to past that floor, taken for proof, let it creep the floor a
    * jump per round (audit 5, L1).
    *
-   * `catchUp`: the server went back below the floor - the room moves to the floor itself, whose key nobody removed holds
-   * (every later epoch would be past it), and no floor rises.
+   * `catchUp`: the server went back below the floor - the room moves one past it, and no floor rises (a catch-up the
+   * server starts creeps nothing then). Never to the floor itself: keys are sealed up to the floor - a renewal, a share
+   * with history -, and one sealed at a floor the server raised was the key a catch-up then wrote under (audit 7, M1).
    */
   nextEpoch(room: string, serverEpoch: number, catchUp = false): number {
     const floor = this.epochFloor(room)
-    const next = catchUp && serverEpoch < floor ? floor : Math.max(Math.min(serverEpoch, this.writable(room)), floor) + 1
+    const next = catchUp && serverEpoch < floor ? floor + 1 : Math.max(Math.min(serverEpoch, this.writable(room)), floor) + 1
     const now = Date.now()
     const open = this.proposed.get(room) ?? new Map<number, { proves: boolean; raises: boolean; at: number }>()
     for (const [epoch, proposal] of open) if (now - proposal.at > PROPOSAL_KEPT_MS) open.delete(epoch)
@@ -251,6 +254,16 @@ export class KeyRing {
     const proposal = this.answered(room, epoch)
     if (proposal?.raises) this.raiseFloor(room, epoch, proposal.proves)
     else if (proposal?.proves) this.prove(room, epoch)
+  }
+
+  /**
+   * A revocation about to be sent: the floor rises to its epoch before the request. Raised only once the server answered,
+   * a server holding the answer past the time a proposal is kept - or a restart in between - left the floor below the
+   * revocation (audit 7, L3). Until the server names the epoch nothing is written under the one before; refused, the
+   * room is behind its floor and caught up past it.
+   */
+  revoking(room: string, epoch: number): void {
+    if (Number.isSafeInteger(epoch) && epoch > this.epochFloor(room)) this.raiseFloor(room, epoch, false)
   }
 
   /**
@@ -397,7 +410,19 @@ export class KeyRing {
    * merely ahead of the index (a note that just joined) only makes it wait.
    */
   private tieAgrees(docId: string, tie: FolderTie | null): boolean {
-    if (!tie || !this.noteFolder) return true
+    if (!tie) return true
+    // The folder epoch a note's key derives from is part of its epoch: tied to one below the folder's floor, the note was
+    // written under a key someone revoked from the folder holds - a server restored from before the revocation, or one
+    // that never named the notes' new epochs (audit 7, H1). The note waits for its folder to move on.
+    const folderFloor = this.epochFloor(folderRoom(tie.folder))
+    if (tie.epoch < folderFloor) {
+      if (this.toldFolderBehind.get(docRoom(docId)) !== tie.epoch) {
+        this.toldFolderBehind.set(docRoom(docId), tie.epoch)
+        log.error(`${docRoom(docId)}: tied to epoch ${tie.epoch} of the folder ${tie.folder}, which this account knew in epoch ${folderFloor}; nothing written under that key until the folder moves on`)
+      }
+      return false
+    }
+    if (!this.noteFolder) return true
     if (this.noteFolder(docId) === tie.folder) return true
     log.warn(`${docRoom(docId)}: the server ties it to the folder ${tie.folder}, which this vault does not have it in; nothing written under that key`)
     return false
@@ -720,9 +745,14 @@ export class KeyRing {
     const room = docRoom(docId)
     const given = options.owner
     const ownerOf = (): string => (typeof given === 'function' ? given() : given) ?? this.account.accountId
+    const self = this.account.accountId
     return {
-      self: this.account.accountId,
-      derived: options.owned === true && given === null,
+      self,
+      // Asked when it matters: the sync names the owner by a function, and a note copied into someone's folder becomes
+      // theirs. Fixed at creation, no live note of the sync was ever taken for one whose keys derive here (audit 7, L1).
+      get derived(): boolean {
+        return options.owned === true && ownerOf() === self
+      },
       key: async (epoch) => {
         const tie = await this.tieOf(docId, epoch, options)
         const id = `${room}#${epoch}#${tie ? `${tie.folder}.${tie.epoch}` : 'own'}`

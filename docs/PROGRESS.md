@@ -2,8 +2,8 @@
 
 _Last updated: 2026-11-29 · **Phase: the device run before 1.0.0.** 0.9 - hardening and the
 security audit - is built. The user started afresh on 2026-11-13 and is trying everything on
-real devices. Each thing they find or ask for becomes the next patch: 0.9.19 to 0.9.38 so far.
-Current version: **0.9.38** (on `main`).
+real devices. Each thing they find or ask for becomes the next patch: 0.9.19 to 0.9.39 so far.
+Current version: **0.9.39** (on `main`).
 1.0.0 follows once everything is verified on devices, then publishing, if the user wants it._
 
 ## Where we are
@@ -20,7 +20,7 @@ Designs: `docs/PHASE2.md` (keys, sharing), `docs/PHASE3.md` (accounts without na
 forks, trash, surviving the server), `docs/PHASE4.md` (attachments), `docs/PHASE5.md` (recovery
 codes, 2FA), `docs/PHASE6.md` (the backup server), `docs/PHASE7.md` (shared folders),
 `docs/TIMEMACHINE.md` (the Time Machine), `docs/PHASE8.md` (0.9). The audits are in
-`docs/AUDIT.md` to `docs/AUDIT6.md` (`audit-6` at 4d7adff); how the next one is briefed, `docs/AUDIT-BRIEF.md`. Running them: `docs/SERVER.md`, `docs/BACKUP.md`. Every version and how its
+`docs/AUDIT.md` to `docs/AUDIT7.md` (`audit-7` at 5dc287e, the last before 1.0.0); how the next one is briefed, `docs/AUDIT-BRIEF.md`. Running them: `docs/SERVER.md`, `docs/BACKUP.md`. Every version and how its
 fixes were verified: `docs/CHANGELOG.md`.
 
 ### The phase: the device run before 1.0.0
@@ -67,16 +67,17 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 0.9.36 | 11-29 | The fourth audit, on the fixes of 0.9.35: 1 high, 2 medium, 2 low, all fixed (`docs/AUDIT4.md`) - *Replace all keys* stopped for good by a note that ever left a shared folder (H1), a found note's room going to the folder's owner (M1), a renewed contact missing the replacement's epoch (M2). |
 | 0.9.37 | 11-29 | The fifth audit, on the fixes of 0.9.36: 1 high, 1 medium, 2 low, all fixed (`docs/AUDIT5.md`) - *Replace all keys* sealing a private note's keys to a folder member once the server withheld the index (H1, a regression of 0.9.36), renewals sealing whatever epochs the server listed (M1). |
 | 0.9.38 | 11-29 | The sixth audit, on the fixes of 0.9.37: 1 high, 2 medium, 4 low, all fixed (`docs/AUDIT6.md`) - *Replace all keys* trusting an earlier state of the account's records the server handed over (H1), a revocation lost to a catch-up (M2), a damaged frame stopping all sync (L3). |
+| 0.9.39 | 11-30 | The seventh and last audit, narrowed to ordinary use: 1 high, 1 medium, 3 low, all fixed (`docs/AUDIT7.md`) - a folder's notes written under the key of a revoked member once the server was restored (H1); the audit loop before 1.0.0 ends. |
 
 **Next:**
-1. The user installs 0.9.38 (a **server update** again: the sync server changed in 0.9.35 and 0.9.36, the
+1. The user installs 0.9.39 (a **server update** again: the sync server changed in 0.9.35 and 0.9.36, the
    backup server in 0.9.35; and the compose files of 0.9.34 - `security_opt`, `cap_drop`, `cap_add` - are
-   worth taking over into their own) and tries what 0.9.33 to 0.9.38 bring ("Still to try on devices"). No
+   worth taking over into their own) and tries what 0.9.33 to 0.9.39 bring ("Still to try on devices"). No
    more features are planned for 1.0.0 (the user: "von meiner Seite für v1.0 ready").
-2. **The seventh and last audit** (the user, 2026-11-30: "starte den letzten Audit"), of `audit-6..HEAD` (0.9.38),
-   narrowed: first whether 0.9.38's fixes break ordinary use - a room held or a note asked about for nothing, a
-   stall, data lost with no attacker - and what one attacker can do alone. Agreed beforehand: **no eighth round**.
-   Whatever it finds is fixed, or accepted in its report with the reason, and the audit loop before 1.0.0 ends.
+2. **The audits before 1.0.0 are done** (seven; the last, narrowed, on 2026-11-30, fixed as 0.9.39, no eighth round
+   as agreed). The next one comes with the next minor or major version (`CLAUDE.md`, Conventions) and reads
+   `audit-7..HEAD`. Left for after 1.0.0 (`docs/AUDIT7.md`, known and left): a member who leaves on their own keeps
+   their role in the owner's record; `renewFor` never rotates a note in a folder the person is not a member of.
 3. Then 1.0.0. What it needs besides is the user's call: publishing, item 12 (a release tagged
    `x.y.z`, the README, the Docker images still private).
 
@@ -112,6 +113,8 @@ the user runs the new setup and reports back. Each finding or wish was a version
 ### Still to try on devices
 
 What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newest first:
+- **0.9.39:** after a server was restored from a backup, a shared folder's notes may wait - shown as unsent - until
+  the window about a member the server lists again was answered; then they go out.
 - **0.9.38:** a note of the account's own whose frame on the server is damaged asks whether the server lost data
   instead of never syncing again.
 - **0.9.37:** nothing new to look at; a share made from now on records where the person's access began.
@@ -269,8 +272,7 @@ Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
 
 ## In flight / half-finished
 
-- **The seventh audit** (2026-11-30): an agent in a worktree of its own reads `git diff audit-6 HEAD` (0.9.38); its
-  commit is tagged `audit-7` once it reported. `fix/audit6` (0.9.38), `fix/audit5` (0.9.37), `fix/audit4` (0.9.36), `fix/audit3` (0.9.35), `fix/audit2-rest` (0.9.34), `fix/audit2` and `fix/cosmetics` (0.9.33) are
+- **Nothing in flight** (2026-11-30). `fix/audit7` (0.9.39), `fix/audit6` (0.9.38), `fix/audit5` (0.9.37), `fix/audit4` (0.9.36), `fix/audit3` (0.9.35), `fix/audit2-rest` (0.9.34), `fix/audit2` and `fix/cosmetics` (0.9.33) are
   merged.
 
 Besides it, every branch on the remote is merged into `main`, except `debug/start-race`. It holds
@@ -460,6 +462,15 @@ How to run the end-to-end suites without touching the user's server is in CLAUDE
 ---
 
 ## Log
+
+### 2026-11-30
+- The user asked whether another round made sense; Claude recommended one more, narrowed to ordinary use and one
+  attacker alone, with no eighth round - agreed.
+- The seventh audit came back: 1 high, 1 medium, 3 low (`docs/AUDIT7.md`). Its high one was ordinary use and lay outside
+  0.9.38's diff: after a folder's revocation and a server restored from before it, the owner wrote the folder's notes under
+  the folder key the revoked member kept. Fixed as 0.9.39 on `fix/audit7`. Along the way: with the fix nothing is written
+  while the folder waits, so H1's script now asserts that and then deals with the listed member; 0.9.38's fix for damaged
+  frames had never applied to notes (L1). The audit loop before 1.0.0 ends here.
 
 ### 2026-11-29
 - The user asked about Docker: whether a taken-over container reaches the home network (by default

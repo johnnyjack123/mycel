@@ -1718,6 +1718,10 @@ export class Folders {
     await this.retrying(async () => {
       const state = await this.api.folderState(folderId)
       const rotation = await this.rotationFor(folderId, state, leaving, catchUp)
+      if (leaving) {
+        this.keys.revoking(folderRoom(folderId), rotation.epoch)
+        for (const [docId, note] of Object.entries(rotation.notes)) this.keys.revoking(docRoom(docId), note.epoch)
+      }
       if (leaving) await this.api.revokeFolder(folderId, { account: leaving, rotation })
       else await this.api.rotateFolder(folderId, rotation)
       this.keys.moved(folderRoom(folderId), rotation.epoch)
@@ -1771,7 +1775,12 @@ export class Folders {
     }
     const notes: Record<string, NoteRotation> = {}
     for (const note of this.ownNotesIn(folderId, state)) {
-      if (note.members.length === 0) continue
+      // Every note, those without members of their own too: left to the server, their floor rose only where a device
+      // had them open, and a note let go went on under the folder epoch before a revocation (audit 7, H1).
+      if (note.members.length === 0) {
+        notes[note.docId] = { epoch: this.keys.nextEpoch(docRoom(note.docId), note.epoch, catchUp), keys: {} }
+        continue
+      }
       const next = this.keys.nextEpoch(docRoom(note.docId), note.epoch, catchUp)
       notes[note.docId] = { epoch: next, keys: await this.sealForMembers(note.docId, note.members, next, { folder: folderId, epoch }) }
     }
@@ -1840,6 +1849,12 @@ export class Folders {
   async revoke(folderId: string, account: string): Promise<void> {
     await this.rotate(folderId, account)
     this.sharing.recordRole(folderRoom(folderId), account, null)
+    // Where their access to a note's history began went with the folder too, unless the note is theirs on its own: kept,
+    // a later share of the note without history renewed every epoch the server listed (audit 7, L2).
+    for (const { docId, entry } of this.index.live()) {
+      const room = docRoom(docId)
+      if (entry.folder === folderId && !entry.owner && !this.sharing.hasRecordedRole(room, account)) this.sharing.recordRole(room, account, null)
+    }
     log.info(`${this.index.folder(folderId)?.path ?? folderId}: access of ${account} revoked`)
   }
 

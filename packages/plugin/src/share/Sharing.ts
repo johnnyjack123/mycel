@@ -160,7 +160,10 @@ export class Sharing {
   private async nextTie(docId: string): Promise<FolderTie | null> {
     const folder = this.store.entry(docId)?.folder
     if (!folder || !this.options.folderEpoch) return null
-    return { folder, epoch: await this.options.folderEpoch(folder) }
+    // Never a folder epoch below the one this account knows the folder in: a catch-up tied the note to the folder epoch a
+    // restored server named, whose key someone revoked holds (audit 7, H1). The server refuses such a tie until the
+    // folder moved on, and the note waits for it.
+    return { folder, epoch: Math.max(await this.options.folderEpoch(folder), this.keys.epochFloor(folderRoom(folder))) }
   }
 
   /** The key of someone a note or folder is shared with now: pinned when the contact was made. */
@@ -201,6 +204,11 @@ export class Sharing {
   /** Where someone's access to a room began, as recorded; null for a share recorded before 0.9.37. */
   sinceOf(room: string, account: string): number | null {
     return this.options.roles.since?.(room, account) ?? null
+  }
+
+  /** Whether this account recorded giving someone the room itself - not only through a folder. */
+  hasRecordedRole(room: string, account: string): boolean {
+    return this.options.roles.get(room, account) !== null
   }
 
   /**
@@ -514,6 +522,7 @@ export class Sharing {
     const members = await this.api.members(docId)
     const staying = members.members.filter((member) => member.account !== account)
     const rotation = await this.rotationFor(docId, this.keys.nextEpoch(docRoom(docId), members.epoch), staying)
+    this.keys.revoking(docRoom(docId), rotation.epoch)
     await this.api.revoke({ docId, account, rotation })
     this.keys.moved(docRoom(docId), rotation.epoch)
     this.recordRole(docRoom(docId), account, null)

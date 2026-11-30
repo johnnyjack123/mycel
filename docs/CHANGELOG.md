@@ -8,6 +8,25 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 0.9 - hardening (from 2026-11-03, spec `docs/PHASE8.md`)
 
+- **0.9.39** (2026-11-30, branch `fix/audit7`; the user: "starte den letzten Audit") - **the seventh and last audit's
+  findings fixed; the audit loop before 1.0.0 ends.**
+  - **The seventh audit** (`docs/AUDIT7.md`), narrowed to ordinary use first, read 0.9.38 (`audit-6`..`audit-7`) and
+    found 1 high, 1 medium and 3 low findings. Every one is fixed; the scripts are `npm run test:audit7`, in CI. As
+    agreed beforehand, no further round.
+  - **A folder's notes stay safe after a server is restored** (H1, ordinary use): once a member was revoked from a
+    shared folder and the server restored from a backup taken before, the owner went on writing the folder's notes
+    under the folder key the revoked member kept. A note is never written under a folder epoch below the one the
+    account knows the folder in - it waits for the folder to move on -, and every rotation of a folder raises the floor
+    of every note in it.
+  - **A catch-up goes past the floor again** (M1), so it never lands on a key sealed up to the floor.
+  - **Smaller** (L1 to L3): a damaged frame of one's own note now asks instead of waiting for good (0.9.38's fix had
+    missed the notes); a revocation raises the floor before it is sent; a folder's revocation ends the history its
+    notes recorded for the member.
+  - **Verified**: every script of the seventh audit ends without a `FAIL` (`test:audit7`; each failed before its fix -
+    H1's script changed to assert that nothing is written while the folder waits, then to deal with the listed member),
+    the second's to sixth's still do, and every suite passed, one after another (`test:backup` with restic, `socket`,
+    `vault` and `folders` against a scratch server).
+
 - **0.9.38** (2026-11-29, branch `fix/audit6`) - **the sixth audit's findings fixed.**
   - **The sixth audit** (`docs/AUDIT6.md`) read the fixes of 0.9.37 (`audit-5`..`audit-6`) and found 1 high, 2 medium
     and 4 low findings, all reproduced. Every one is fixed; the scripts are `npm run test:audit6`, in CI. By the
