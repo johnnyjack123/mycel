@@ -17,6 +17,7 @@ import { gateApp } from './guard.js'
 import {
   VAULT_DELETE_GRACE_MS,
   roomSubject,
+  type AccountBundle,
   type BlobUsageResponse,
   userColor,
   type BackupTaskSetting,
@@ -27,7 +28,8 @@ import {
   type VaultLockNotice
 } from '@mycel/shared'
 import { bytes, randomBytes, toBase64, toHex } from '@mycel/shared/crypto'
-import { ConnectApi, type HttpClient } from './account/api'
+import { ApiError, ConnectApi, type HttpClient } from './account/api'
+import { deletedVaultVerdict, parseDeletedVault, type DeletedVaultState } from './account/deletedVault'
 import { judgePassword } from './account/password'
 import { probeServer, type ServerProbe } from './account/probe'
 import { hashWasmArgon2id } from './account/argon2'
@@ -119,6 +121,8 @@ const FOLDER_DECIDE_MS = 30_000
 const TRASHED_BY_ROLLBACK_MS = 10 * 60 * 1000
 // Shared notes' files are compared with their lists this often, besides on every change.
 const SHARED_FILES_EVERY_MS = 60_000
+/** How often a vault deleted on the server is asked about while the card offers it back. */
+const DELETED_CHECK_EVERY_MS = 5 * 60_000
 // A link no list names yet waits this long for this account's claim before it is left alone.
 const SHARED_FILES_CLAIM_MS = 10_000
 // Changes of the vault index are applied together, this long after the last one.
@@ -344,12 +348,10 @@ export default class MycelPlugin extends Plugin {
   private readonly reviewMarks = new ReviewMarks()
   private unwatchReviews: (() => void) | null = null
   private reviewMarksTimer: number | null = null
-  /** The vault this device syncs was deleted on the server (0.9.24); nothing syncs while it is set. */
-  private deletedVault: DeletedVaultInfo | null = null
+  /** The window about a vault deleted on the server (0.9.24); what it offers stays in `settings.deletedVault` (0.9.40). */
   private deletedModal: VaultDeletedModal | null = null
-  /** Closed with "Not now": not shown again by itself until the vault changes. */
-  private deletedDismissed: string | null = null
   private deletionHandling: Promise<void> | null = null
+  private deletedCheck: Promise<void> | null = null
   /** The vault this device is deleting this very moment. */
   private deletingHere: string | null = null
   /** Editors and the reading view follow the links of shared notes across restarts of the sync, through this. */
@@ -405,6 +407,7 @@ export default class MycelPlugin extends Plugin {
       if (this.settings.disconnecting) void this.finishDisconnect()
       else if (this.sync?.joinWaiting) this.joinAgain()
       else if (this.claimedElsewhere && !this.store) void this.askToTakeOver()
+      else if (this.settings.deletedVault && !this.store) this.showDeleted()
     })
     // Another Obsidian vault on this computer took over the vault of the server this one syncs: its window says so here.
     this.registerDomEvent(window, 'storage', (event: StorageEvent) => {
@@ -457,6 +460,7 @@ export default class MycelPlugin extends Plugin {
     this.register(notices.handle('share-linked-note', async (data) => this.shareLinkedNote(data)))
     this.register(notices.handle('join-vault', async () => this.joinAgain()))
     this.register(notices.handle('disconnect-finish', async () => this.finishDisconnect()))
+    this.register(notices.handle('vault-deleted', async () => this.showDeleted()))
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => this.noteMenu(menu, file)))
     this.registerEvent(
       this.app.workspace.on('editor-menu', (menu, _editor, info) => {
@@ -561,9 +565,8 @@ export default class MycelPlugin extends Plugin {
       id: 'vault-deleted',
       name: 'The vault was deleted on the server…',
       checkCallback: (checking) => {
-        const deleted = this.deletedVault
-        if (!deleted) return false
-        if (!checking) this.vaultWasDeleted(deleted, false, true)
+        if (!this.settings.deletedVault) return false
+        if (!checking) this.showDeleted()
         return true
       }
     })
@@ -586,6 +589,8 @@ export default class MycelPlugin extends Plugin {
     this.registerVaultEvents()
     this.registerInterval(window.setInterval(() => void this.compact(), COMPACT_EVERY_MS))
     this.registerInterval(window.setInterval(() => this.sharedFiles?.scheduleAll(), SHARED_FILES_EVERY_MS))
+    // A vault deleted on the server: taken back on another device, made anew, or gone meanwhile - no socket says so.
+    this.registerInterval(window.setInterval(() => void this.checkDeleted(), DELETED_CHECK_EVERY_MS))
 
     // The vault is not fully indexed while Obsidian is still starting, and a
     // scan that races it would treat half the notes as missing. A past the
@@ -598,6 +603,7 @@ export default class MycelPlugin extends Plugin {
         // Disconnecting stopped half way - Obsidian closed, a failure -: carried on before anything syncs.
         if (this.settings.disconnecting) void this.finishDisconnect()
         else if (free) void this.startSync()
+        void this.checkDeleted()
       })
     })
   }
@@ -713,6 +719,7 @@ export default class MycelPlugin extends Plugin {
       const vaultIds = Array.isArray(marker.vaultIds) ? marker.vaultIds.filter((id): id is string => typeof id === 'string') : []
       settings.disconnecting = { keepCopies: marker.keepCopies !== false, vaultIds }
     }
+    settings.deletedVault = parseDeletedVault(stored.deletedVault)
     this.settings = settings
     if (!settings.deviceId) {
       settings.deviceId = toHex(randomBytes(8))
@@ -728,6 +735,11 @@ export default class MycelPlugin extends Plugin {
   private async storeToken(token: string | null, username: string | null): Promise<void> {
     this.settings.token = token ?? ''
     this.settings.username = username ?? ''
+    // A session stored while a deleted vault's is kept is a sign-in here - of any account -, and it replaced the kept
+    // keys in Obsidian's storage: taken back, the vault no longer syncs here by itself. In the same write, so a crash
+    // between the two never leaves the card believing in keys that are another account's.
+    const kept = this.settings.deletedVault
+    if (token && kept?.dormant) kept.dormant = false
     await this.saveData(this.settings)
   }
 
@@ -930,55 +942,231 @@ export default class MycelPlugin extends Plugin {
       void this.handleVaultDeleted(running, false)
       return
     }
-    const deleted = this.deletedVault
-    if (deleted && bundle.vaults.some((vault) => vault.vaultId === deleted.vaultId)) {
-      // Taken back elsewhere - on another device, or by the admin.
-      this.deletedVault = null
-      this.deletedModal?.close()
-      new Notice(`Mycel: "${deleted.name || this.vaultName()}" was taken back on the server; it syncs again.`, 8_000)
-      void this.startSync()
-    }
+    void this.checkDeleted()
   }
 
-  // --- a vault deleted on the server (0.9.24) -------------------------------------------
+  // --- a vault deleted on the server (0.9.24; offered back on a card since 0.9.40) ---------------------
 
-  /** The vault this device synced, deleted on the server: nothing syncs until the person chose. */
-  private vaultWasDeleted(info: DeletedVaultInfo, deletedHere: boolean, asked = false): void {
+  /**
+   * The vault this device synced, deleted on the server (the user's design, 2026-12-01): the device looks signed
+   * out - the sign-in form, for another account or another vault name - while it keeps this account's session, keys
+   * and all, and the card at the top of the Account tab offers the vault back until its data is gone. Signed in and
+   * syncing nothing, as before, read as half signed in; and once its window was closed, nothing offered it back.
+   */
+  private async vaultWasDeleted(info: DeletedVaultInfo, deletedHere: boolean): Promise<void> {
     // The server closes this device's socket too: whichever hears of it first, it was deleted here.
     const own = deletedHere || this.deletingHere === info.vaultId
-    this.deletedVault = info
-    this.renderStatus()
-    log.warn(`the vault was deleted on the server (${info.by}, ${new Date(info.deletedAt).toISOString()}): nothing syncs`)
+    const before = this.settings.deletedVault
+    const told = before !== null && before.vaultId === info.vaultId
+    const token = this.settings.token
+    this.settings.deletedVault = {
+      ...info,
+      serverUrl: this.settings.serverUrl,
+      username: this.settings.username || (told ? before.username : ''),
+      accountId: this.unlocked?.bundle.accountId ?? (told ? before.accountId : ''),
+      token: token || (told ? before.token : ''),
+      // The session signed in now is the one that found it deleted: kept as it is, and looking signed out.
+      dormant: token !== '',
+      vaultSetting: this.settings.vaultName
+    }
+    this.settings.username = ''
+    this.settings.token = ''
+    await this.saveData(this.settings)
+    this.unlocked = null
+    log.warn(
+      `the vault was deleted on the server (${info.by}, ${new Date(info.deletedAt).toISOString()}): nothing syncs; this device looks signed out and keeps the session that can take it back`
+    )
     // Its data gone, what this device kept of it for the sync is of no use any more.
     if (info.purgedAt !== null) void this.clearLocalVault(info.vaultId)
-    if (this.deletedDismissed === info.vaultId && !asked && !own) return
+    this.renderStatus()
+    this.settingTab?.refresh()
+    if (!told) {
+      // Kept in the notification center: the window closed, it is found there, in the status bar and in the settings.
+      noticeWithAction(
+        `Mycel: "${info.name || this.vaultName()}" was deleted on the server. Nothing syncs here; Settings → Mycel → Account offers it back until ${new Date(info.purgeAt).toLocaleString()}.`,
+        10_000,
+        { label: 'What now…', kind: 'vault-deleted', data: null }
+      )
+    }
+    this.showDeleted(own)
+  }
+
+  /** The window about the deleted vault - what happened, the way on. Also from the status bar, the command and the notification center. */
+  showDeleted(own = false): void {
+    const state = this.settings.deletedVault
+    if (!state) {
+      new Notice('Mycel: no deleted vault waits for a choice any more.')
+      return
+    }
     this.deletedModal?.close()
-    const modal = new VaultDeletedModal(this.app, info, own, {
-      restore: async () => {
-        if (!this.unlocked) throw new Error('Sign in first.')
-        this.unlocked = await this.session.restoreVault(this.unlocked, info.vaultId)
-        this.deletedVault = null
-        this.deletedDismissed = null
-        new Notice(`Mycel: "${info.name || this.vaultName()}" is back on the server; it syncs again.`, 8_000)
-        await this.startSync()
-      },
-      uploadAnew: async () => {
-        if (!this.unlocked) throw new Error('Sign in first.')
-        await this.session.createVaultAnew(this.unlocked, info.name || this.vaultName(), info.vaultId)
-        this.deletedVault = null
-        this.deletedDismissed = null
-        void this.clearLocalVault(info.vaultId)
-        await this.startSync()
-      },
+    const modal = new VaultDeletedModal(this.app, state, own, {
+      restore: () => this.takeDeletedBack(),
+      uploadAnew: state.dormant ? () => this.uploadDeletedAnew() : null,
       otherVault: () => this.openOwnSettings()
     })
     modal.onClose = () => {
       modal.contentEl.empty()
       if (this.deletedModal === modal) this.deletedModal = null
-      if (this.deletedVault?.vaultId === info.vaultId) this.deletedDismissed = info.vaultId
     }
     this.deletedModal = modal
     modal.open()
+  }
+
+  /** The server and session a deleted vault was seen on, whatever this device is signed in to now. */
+  private keptApi(state: DeletedVaultState): ConnectApi {
+    return new ConnectApi(() => state.serverUrl, obsidianHttp, () => state.token || null)
+  }
+
+  /** "Take it back", from the card or the window: through the kept session, whatever is signed in now. */
+  async takeDeletedBack(): Promise<void> {
+    const state = this.settings.deletedVault
+    if (!state) return
+    const signIn = `Sign in as ${state.username}, then take it back.`
+    if (!state.token) throw new Error(`this device's session of ${state.username} has ended. ${signIn}`)
+    try {
+      await this.keptApi(state).restoreVault(state.vaultId)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        await this.keptSessionRefused(state)
+        throw new Error(`the server no longer takes this device's session of ${state.username}. ${signIn}`)
+      }
+      throw error
+    }
+    log.info(`took the deleted vault ${state.vaultId} back on the server`)
+    await this.deletedSettled('back', state)
+  }
+
+  /** "Upload anew", for the session kept as it was: a new vault of the name, from this device's files, compared first. */
+  async uploadDeletedAnew(): Promise<void> {
+    const state = this.settings.deletedVault
+    if (!state?.dormant || !state.token || this.settings.token) throw new Error(`sign in as ${state?.username ?? 'the account'} first.`)
+    // The kept session signed in again for it - and the card back as it was if anything fails.
+    this.settings.deletedVault = null
+    this.settings.username = state.username
+    this.settings.token = state.token
+    this.settings.vaultName = state.vaultSetting
+    await this.saveData(this.settings)
+    let unlocked: Unlocked | null = null
+    try {
+      unlocked = await this.session.unlock()
+      if (unlocked) {
+        this.unlocked = unlocked
+        await this.session.createVaultAnew(unlocked, state.name || this.vaultName(), state.vaultId)
+      }
+    } catch (error) {
+      await this.keepDeleted({ ...state, token: this.settings.token || state.token })
+      throw error
+    }
+    if (!unlocked) {
+      // Refused, and its keys forgotten with it: signing in as the account does it now.
+      await this.keepDeleted({ ...state, token: '', dormant: false })
+      throw new Error(`the server no longer takes this device's session of ${state.username}. Sign in as ${state.username}, then choose again.`)
+    }
+    log.info(`made the deleted vault ${state.vaultId} anew under its name`)
+    void this.clearLocalVault(state.vaultId)
+    this.renderStatus()
+    this.settingTab?.refresh()
+    await this.startSync()
+  }
+
+  /** The card back, its session looking signed out. */
+  private async keepDeleted(state: DeletedVaultState): Promise<void> {
+    this.settings.deletedVault = state
+    this.settings.username = ''
+    this.settings.token = ''
+    this.unlocked = null
+    await this.saveData(this.settings)
+    this.renderStatus()
+    this.settingTab?.refresh()
+  }
+
+  /** The server no longer takes the kept session - a password changed, the devices signed out: signing in as its account takes over. */
+  private async keptSessionRefused(state: DeletedVaultState): Promise<void> {
+    log.info(`the session kept for the deleted vault ${state.vaultId} is no longer taken; signing in as its account takes it back`)
+    state.token = ''
+    const dormant = state.dormant && !this.settings.token
+    state.dormant = false
+    // Its keys are as stale: a password changed elsewhere wrapped them anew.
+    if (dormant) await this.session.signOut()
+    await this.saveData(this.settings)
+    this.settingTab?.refresh()
+  }
+
+  /**
+   * What became of the deleted vault - asked through the kept session, whatever is signed in now: taken back
+   * elsewhere, made anew, gone. At the start, when the settings open, and every few minutes while the card stands.
+   */
+  checkDeleted(): Promise<void> {
+    if (!this.settings.deletedVault) return Promise.resolve()
+    this.deletedCheck ??= (async () => {
+      const state = this.settings.deletedVault
+      if (!state) return
+      let bundle: AccountBundle | null = null
+      if (state.token) {
+        try {
+          bundle = await this.keptApi(state).account()
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 401) await this.keptSessionRefused(state)
+          else log.debug(`asking about the deleted vault failed: ${error instanceof Error ? error.message : String(error)}`)
+        }
+      }
+      // Taken back or made anew here meanwhile: that answered it.
+      if (this.settings.deletedVault !== state) return
+      const verdict = deletedVaultVerdict(state, bundle, Date.now())
+      if (verdict.kind !== 'deleted') {
+        await this.deletedSettled(verdict.kind, state)
+        return
+      }
+      if (JSON.stringify(verdict.state) !== JSON.stringify(state)) {
+        this.settings.deletedVault = verdict.state
+        await this.saveData(this.settings)
+        this.settingTab?.refresh()
+      }
+    })().finally(() => {
+      this.deletedCheck = null
+    })
+    return this.deletedCheck
+  }
+
+  /** What became of the deleted vault, settled: the card goes, and the kept session syncs again or goes with it. */
+  private async deletedSettled(kind: 'back' | 'replaced' | 'gone', state: DeletedVaultState): Promise<void> {
+    if (this.settings.deletedVault?.vaultId !== state.vaultId) return
+    this.deletedModal?.close()
+    this.settings.deletedVault = null
+    const name = state.name || 'The vault'
+    const kept = state.dormant && state.token !== '' && !this.settings.token
+    log.info(`the deleted vault ${state.vaultId}: ${kind}${kept ? ', its session signed in again' : ''}`)
+    if (kept && kind !== 'gone') {
+      // Kept as it was: signed in again, it syncs - the vault itself, or the one made anew in its place, met as a new one.
+      this.settings.username = state.username
+      this.settings.token = state.token
+      this.settings.vaultName = state.vaultSetting
+      await this.saveData(this.settings)
+      if (kind === 'replaced') void this.clearLocalVault(state.vaultId)
+      new Notice(
+        kind === 'back' ? `Mycel: "${name}" is back on the server; it syncs again.` : `Mycel: "${name}" was made anew on another device of yours; this one connects to it.`,
+        10_000
+      )
+      this.renderStatus()
+      this.settingTab?.refresh()
+      await this.startSync()
+      return
+    }
+    // Nothing left to come back to, or another session signed in here: the kept one goes.
+    if (state.dormant && !this.settings.token) await this.session.signOut()
+    if (kind !== 'back') void this.clearLocalVault(state.vaultId)
+    await this.saveData(this.settings)
+    const sameAccount = this.unlocked?.bundle.accountId === state.accountId
+    new Notice(
+      kind === 'back'
+        ? `Mycel: "${name}" is back on the server. ${sameAccount ? `To sync it here, choose "${name}" as the vault on the server and switch.` : `To sync it here, sign in as ${state.username} with "${name}" as the vault on the server.`}`
+        : kind === 'replaced'
+          ? `Mycel: "${name}" was made anew on another device; the deleted one can no longer be taken back.`
+          : `Mycel: "${name}" is gone from the server - the time to take it back is over.${kept ? ' Sign in to sync this vault again.' : ''}`,
+      12_000
+    )
+    this.renderStatus()
+    this.settingTab?.refresh()
   }
 
   /** The socket or the account says the running vault was deleted: the sync stops, and the person is asked. One at a time. */
@@ -994,7 +1182,7 @@ export default class MycelPlugin extends Plugin {
         }
       }
       const info = vaultId && this.unlocked ? await this.session.describeDeleted(this.unlocked, vaultId) : null
-      if (info) this.vaultWasDeleted(info, own)
+      if (info) await this.vaultWasDeleted(info, own)
       // Not deleted after all - taken back meanwhile.
       else void this.startSync()
     })().finally(() => {
@@ -1046,6 +1234,8 @@ export default class MycelPlugin extends Plugin {
     try {
       const cleared = await deleteLocalStores(vaultId)
       if (cleared > 0) log.info(`cleared ${cleared} local store(s) of the deleted vault ${vaultId}`)
+      // Its databases gone, there is nothing left here to hold for it.
+      this.claims.release(vaultId)
     } catch (error) {
       log.warn('clearing the local stores of a deleted vault failed', error)
     }
@@ -1283,7 +1473,7 @@ export default class MycelPlugin extends Plugin {
       this.frozenSettings?.destroy()
       this.frozenSettings = null
       this.movedSettings = null
-      this.deletedVault = null
+      this.deletedModal?.close()
       this.claimedElsewhere = null
       notices.clear()
       await log.clear()
@@ -1596,6 +1786,12 @@ export default class MycelPlugin extends Plugin {
   /** Checked after every wait: whatever it built is torn down by the stop that bumped `syncRun`. */
   private async openSync(run: number): Promise<void> {
     const stopped = (): boolean => run !== this.syncRun
+    // The session of a vault deleted on the server, kept as it was while this device looks signed out: unlocked now,
+    // it would ask with a token the settings no longer hold, and the refusal would forget its keys.
+    if (this.settings.deletedVault?.dormant && !this.settings.token) {
+      this.renderStatus()
+      return
+    }
     let unlocked = await this.session.unlock()
     if (stopped()) return
     if (!unlocked) {
@@ -1607,6 +1803,12 @@ export default class MycelPlugin extends Plugin {
       return
     }
     this.unlocked = unlocked
+    const kept = this.settings.deletedVault
+    if (kept && !kept.dormant && kept.accountId === unlocked.bundle.accountId && kept.serverUrl === this.settings.serverUrl && kept.token !== this.settings.token) {
+      // Signed in as its account again: this session takes the deleted vault back too - also once the kept one was refused.
+      kept.token = this.settings.token
+      await this.saveData(this.settings)
+    }
     if (unlocked.previous) {
       const carriedOn = await this.carryOnReplacement(unlocked)
       if (stopped() || !carriedOn) {
@@ -1623,7 +1825,7 @@ export default class MycelPlugin extends Plugin {
     } catch (error) {
       if (stopped()) return
       if (error instanceof VaultDeletedError) {
-        this.vaultWasDeleted(error.info, false)
+        await this.vaultWasDeleted(error.info, false)
         return
       }
       log.error('opening the vault failed', error)
@@ -1631,7 +1833,6 @@ export default class MycelPlugin extends Plugin {
       return
     }
     if (stopped()) return
-    this.deletedVault = null
     // One Obsidian vault per vault of the server on this computer: their databases would be the same (0.9.29).
     const holder = this.claims.claim(vault.vaultId)
     if (holder) {
@@ -2928,8 +3129,8 @@ export default class MycelPlugin extends Plugin {
       this.statusBar.setText(this.disconnectRunning ? 'Mycel: disconnecting this vault…' : 'Mycel: disconnecting not finished - click')
       return
     }
-    if (this.deletedVault && !this.store) {
-      this.statusBar.setText('Mycel: vault deleted on the server - nothing syncs')
+    if (this.settings.deletedVault && !this.store && !this.settings.username) {
+      this.statusBar.setText('Mycel: vault deleted on the server - click')
       return
     }
     if (this.claimedElsewhere && !this.store) {

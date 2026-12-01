@@ -86,6 +86,8 @@ export interface MoveInQuestion {
   strangers: number
   /** Someone else's folder: the note is copied in, and becomes theirs. */
   copy: boolean
+  /** Where "Move it back" puts it: where it came from, or the top of the vault. */
+  backTo: string
   /** Resolves when the question no longer stands - answered on another device, the note moved again. */
   moot: Promise<void>
 }
@@ -426,12 +428,15 @@ export class Folders {
     return vaultHolds(this.app.vault, path, except) || this.index.pathTaken(path, except)
   }
 
-  /** The path itself, or the first free one next to it. */
+  /** The path itself, or the first free one next to it - a file keeping its extension. */
   private freePlace(path: string): string {
     if (!this.taken(path)) return path
-    const stem = path.replace(/\.md$/, '')
-    let candidate = `${stem} 2.md`
-    for (let n = 3; this.taken(candidate); n += 1) candidate = `${stem} ${n}.md`
+    const dot = path.lastIndexOf('.')
+    const split = dot > path.lastIndexOf('/') + 1 ? dot : path.length
+    const stem = path.slice(0, split)
+    const extension = path.slice(split)
+    let candidate = `${stem} 2${extension}`
+    for (let n = 3; this.taken(candidate); n += 1) candidate = `${stem} ${n}${extension}`
     return candidate
   }
 
@@ -1185,6 +1190,7 @@ export class Folders {
         linked: [],
         strangers: audience.strangers,
         copy: false,
+        backTo: this.backTarget(path, from),
         moot: this.moot(stands)
       })
       if (!stands()) return
@@ -1328,6 +1334,7 @@ export class Folders {
         linked,
         strangers: audience.strangers,
         copy: Boolean(folder.owner),
+        backTo: this.backTarget(path, from),
         moot: this.moot(() => {
           const now = this.index.entry(docId)
           return Boolean(now && !now.deletedAt && now.path === path && !opened.index.has(docId))
@@ -1383,19 +1390,24 @@ export class Folders {
     }
   }
 
+  /**
+   * Where "Move it back" puts a note or file: where it came from, or - come into the folder some other way, written
+   * there while the sync stood still - the top of the vault. The window names it: in a large vault nobody found it.
+   */
+  private backTarget(path: string, from: string | null): string {
+    if (from && !this.taken(from)) return from
+    return this.freePlace(this.placeOf(path) ? baseName(path) : path)
+  }
+
   /** Moves a note back where it came from, as the user would: links rewritten along. */
   private async moveBack(path: string, to: string | null): Promise<void> {
     const file = this.app.vault.getAbstractFileByPath(path)
     if (!(file instanceof TFile)) return
-    let target = to && !this.taken(to) ? to : null
-    if (!target) {
-      // Came into the folder some other way: out of it, next to it.
-      const place = this.placeOf(path)
-      target = this.freePlace(place ? baseName(path) : path)
-    }
+    const target = this.backTarget(path, to)
     const parent = target.includes('/') ? target.slice(0, target.lastIndexOf('/')) : ''
     if (parent && !this.app.vault.getAbstractFileByPath(parent)) await this.app.vault.createFolder(parent)
     await this.app.fileManager.renameFile(file, target)
+    log.info(`${path}: moved back out of the shared folder, to ${target}`)
   }
 
   /** The note as it stands now, encrypted under the key of an epoch about to begin. */

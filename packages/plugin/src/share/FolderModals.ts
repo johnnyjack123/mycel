@@ -401,9 +401,14 @@ export class MoveInModal extends Modal {
       for (const file of question.files) files.createEl('li', { text: file })
     }
     this.renderLinked(contentEl)
+    const slash = question.backTo.lastIndexOf('/')
+    const where =
+      slash < 0
+        ? `at the top of the vault, as "${question.backTo}"`
+        : `into "${question.backTo.slice(0, slash)}", as "${question.backTo.slice(slash + 1)}"`
     contentEl.createEl('p', {
       cls: 'setting-item-description',
-      text: 'Until you decide it stays here, unshared. Moved back, nobody ever sees it.'
+      text: `Until you decide it stays here, unshared. "Move it back" puts it ${where} - and nobody ever sees it.`
     })
     const buttons: ButtonComponent[] = []
     new Setting(contentEl)

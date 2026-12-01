@@ -1618,3 +1618,60 @@ button.mycel-merge-grip:hover {
   margin: 0.75em 0;
   cursor: pointer;
 }
+
+/* The log under This device: the newest entry on top, scrolling in a box of its own. */
+.mycel-log-view {
+  max-height: 22em;
+  overflow-y: auto;
+  margin: 0 0 1em;
+  padding: 0.4em 0.6em;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  background-color: var(--background-secondary);
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.4;
+  user-select: text;
+}
+
+.mycel-log-entry {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 0.1em 0;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.mycel-log-entry:last-child {
+  border-bottom: 0;
+}
+
+.mycel-log-error {
+  color: var(--text-error);
+}
+
+.mycel-log-warn {
+  color: var(--text-warning);
+}
+
+.mycel-log-debug,
+.mycel-log-empty {
+  color: var(--text-muted);
+}
+
+/* A vault deleted on the server, offered back at the top of the Account tab until its data is gone. */
+.mycel-deleted-card {
+  margin: 0 0 1.25em;
+  padding: 0.5em 0.9em 0.25em;
+  border-left: 3px solid var(--text-error);
+  background-color: var(--background-secondary);
+  border-radius: 4px;
+}
+
+.mycel-deleted-title {
+  font-weight: var(--font-semibold);
+  margin-top: 0.25em;
+}
+
+.mycel-deleted-card .setting-item {
+  border-top: 0;
+}

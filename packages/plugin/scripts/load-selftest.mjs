@@ -456,6 +456,137 @@ if (exported) {
     globalThis.window.localStorage = savedWindow.localStorage
     globalThis.window.indexedDB = savedWindow.indexedDB
   }
+
+  // A vault deleted on the server (0.9.40): the device looks signed out while it keeps that account's session, keys
+  // and all, for the card's "Take it back". A start must not unlock it: with no token in the settings the server
+  // refuses, and the refusal forgets the keys. Told the vault is back, the kept session syncs again; its time over,
+  // the kept session goes; a sign-in of anyone meanwhile replaced its keys.
+  const savedRequest = obsidian.requestUrl
+  try {
+    registered.layoutReady.length = 0
+    const raw = new Map()
+    globalThis.window.localStorage = {
+      get length() {
+        return raw.size
+      },
+      key: (index) => Array.from(raw.keys())[index] ?? null,
+      getItem: (key) => raw.get(key) ?? null,
+      setItem: (key, value) => void raw.set(key, String(value)),
+      removeItem: (key) => void raw.delete(key)
+    }
+    globalThis.window.indexedDB = { databases: async () => [], deleteDatabase: () => ({}) }
+    const day = 24 * 60 * 60 * 1000
+    const deletedVault = (patch = {}) => ({
+      vaultId: 'vault-d',
+      name: 'Notes',
+      deletedAt: Date.now() - day,
+      purgeAt: Date.now() + 6 * day,
+      purgedAt: null,
+      by: 'owner',
+      device: 'PC',
+      replacedBy: null,
+      restorable: true,
+      serverUrl: 'wss://notes.example.com',
+      username: 'someone',
+      accountId: 'acc',
+      token: 'kept',
+      dormant: true,
+      vaultSetting: 'Notes',
+      ...patch
+    })
+    const answers = { account: 503, bundle: null }
+    const asked = []
+    obsidian.requestUrl = async ({ url, headers }) => {
+      const path = url.replace(/^\w+:\/\/[^/]+/, '')
+      asked.push(`${path} ${headers?.Authorization ?? ''}`.trim())
+      if (path.endsWith('/auth/refresh')) return { status: 401, json: { error: 'no token' } }
+      if (path.endsWith('/account')) return { status: answers.account, json: answers.bundle }
+      return { status: 503, json: {} }
+    }
+    const make = async (deleted) => {
+      let stored = { serverUrl: 'wss://notes.example.com', username: '', token: '', setupShown: true, deletedVault: deleted }
+      const instance = new PluginClass()
+      instance.app.appId = 'this'
+      instance.app.loadLocalStorage = (key) => (raw.has(`this-${key}`) ? JSON.parse(raw.get(`this-${key}`)) : null)
+      instance.app.saveLocalStorage = (key, value) => {
+        if (value === null) raw.delete(`this-${key}`)
+        else raw.set(`this-${key}`, JSON.stringify(value))
+      }
+      instance.loadData = async () => stored
+      instance.saveData = async (data) => {
+        stored = JSON.parse(JSON.stringify(data))
+      }
+      await instance.onload()
+      return { instance, stored: () => stored }
+    }
+    raw.set('this-mycel:master', '"AAAA"')
+
+    const first = await make(deletedVault())
+    for (const callback of registered.layoutReady) await callback()
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    check(
+      raw.has('this-mycel:master') && !asked.some((line) => line.startsWith('/auth/refresh')),
+      'a start with a deleted vault\'s session kept unlocks nothing: its keys stay for taking the vault back',
+      asked
+    )
+    check(
+      first.instance.store === null && first.stored().token === '' && first.stored().deletedVault?.dormant === true,
+      'nothing syncs, the device looks signed out, and the card keeps its session',
+      first.stored()
+    )
+    check(asked.includes('/account Bearer kept'), 'and what became of the vault is asked through the kept session', asked)
+
+    answers.account = 200
+    answers.bundle = { accountId: 'acc', vaults: [{ vaultId: 'vault-d' }], deletedVaults: [] }
+    let started = 0
+    first.instance.startSync = async () => {
+      started += 1
+    }
+    await first.instance.checkDeleted()
+    const back = first.stored()
+    check(
+      back.deletedVault === null && back.username === 'someone' && back.token === 'kept' && back.vaultName === 'Notes' && started === 1 && raw.has('this-mycel:master'),
+      'taken back on another device: the kept session is signed in again, and syncs',
+      back
+    )
+    await first.instance.onunload()
+
+    registered.layoutReady.length = 0
+    const signedIn = await make(deletedVault())
+    await signedIn.instance.storeToken('fresh', 'someone else')
+    check(
+      signedIn.stored().deletedVault?.dormant === false && signedIn.stored().deletedVault?.token === 'kept' && signedIn.stored().token === 'fresh',
+      'a sign-in meanwhile - its keys replace the kept ones - keeps the card, and its session to take the vault back',
+      signedIn.stored()
+    )
+    await signedIn.instance.onunload()
+
+    registered.layoutReady.length = 0
+    answers.bundle = {
+      accountId: 'acc',
+      vaults: [],
+      deletedVaults: [
+        { vaultId: 'vault-d', sealedName: '', deletedAt: 0, purgeAt: Date.now() - 1, purgedAt: Date.now() - 1, by: 'owner', sealedBy: null, replacedBy: null, restorable: false }
+      ]
+    }
+    const gone = await make(deletedVault())
+    gone.instance.startSync = async () => {
+      started += 1
+    }
+    await gone.instance.checkDeleted()
+    check(
+      gone.stored().deletedVault === null && gone.stored().token === '' && gone.stored().username === '' && !raw.has('this-mycel:master') && started === 1,
+      'its data gone from the server: the card and the kept session go, and nothing syncs',
+      { stored: gone.stored(), keys: Array.from(raw.keys()) }
+    )
+    await gone.instance.onunload()
+  } catch (error) {
+    check(false, "a deleted vault's session kept while the device looks signed out", error?.stack ?? String(error))
+  } finally {
+    obsidian.requestUrl = savedRequest
+    globalThis.window.localStorage = savedWindow.localStorage
+    globalThis.window.indexedDB = savedWindow.indexedDB
+  }
 }
 
 // A bundle built from other sources than the ones here - once from a stash that
