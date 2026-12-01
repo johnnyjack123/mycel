@@ -1,9 +1,9 @@
 # Progress
 
-_Last updated: 2026-11-29 · **Phase: the device run before 1.0.0.** 0.9 - hardening and the
+_Last updated: 2026-12-01 · **Phase: the device run before 1.0.0.** 0.9 - hardening and the
 security audit - is built. The user started afresh on 2026-11-13 and is trying everything on
-real devices. Each thing they find or ask for becomes the next patch: 0.9.19 to 0.9.39 so far.
-Current version: **0.9.39** (on `main`).
+real devices. Each thing they find or ask for becomes the next patch: 0.9.19 to 0.9.40 so far.
+Current version: **0.9.40** (on `main`).
 1.0.0 follows once everything is verified on devices, then publishing, if the user wants it._
 
 ## Where we are
@@ -68,12 +68,13 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 0.9.37 | 11-29 | The fifth audit, on the fixes of 0.9.36: 1 high, 1 medium, 2 low, all fixed (`docs/AUDIT5.md`) - *Replace all keys* sealing a private note's keys to a folder member once the server withheld the index (H1, a regression of 0.9.36), renewals sealing whatever epochs the server listed (M1). |
 | 0.9.38 | 11-29 | The sixth audit, on the fixes of 0.9.37: 1 high, 2 medium, 4 low, all fixed (`docs/AUDIT6.md`) - *Replace all keys* trusting an earlier state of the account's records the server handed over (H1), a revocation lost to a catch-up (M2), a damaged frame stopping all sync (L3). |
 | 0.9.39 | 11-30 | The seventh and last audit, narrowed to ordinary use: 1 high, 1 medium, 3 low, all fixed (`docs/AUDIT7.md`) - a folder's notes written under the key of a revoked member once the server was restored (H1); the audit loop before 1.0.0 ends. |
+| 0.9.40 | 12-01 | The user's findings and design: a vault deleted on the server is offered back on a card at the top of Account until its data is gone, the device looking signed out meanwhile; the log shown in the settings; the move-in window saying where *Move it back* puts a note. |
 
 **Next:**
-1. The user installs 0.9.39 (a **server update** again: the sync server changed in 0.9.35 and 0.9.36, the
-   backup server in 0.9.35; and the compose files of 0.9.34 - `security_opt`, `cap_drop`, `cap_add` - are
-   worth taking over into their own) and tries what 0.9.33 to 0.9.39 bring ("Still to try on devices"). No
-   more features are planned for 1.0.0 (the user: "von meiner Seite für v1.0 ready").
+1. The user installs 0.9.40 (the plugin only; the servers are as in 0.9.39, which the user runs - the compose
+   files of 0.9.34, `security_opt`, `cap_drop`, `cap_add`, are still worth taking over into their own) and tries
+   what is left ("Still to try on devices"). No more features are planned for 1.0.0 (the user: "von meiner Seite
+   für v1.0 ready").
 2. **The audits before 1.0.0 are done** (seven; the last, narrowed, on 2026-11-30, fixed as 0.9.39, no eighth round
    as agreed). The next one comes with the next minor or major version (`CLAUDE.md`, Conventions) and reads
    `audit-7..HEAD`. Left for after 1.0.0 (`docs/AUDIT7.md`, known and left): a member who leaves on their own keeps
@@ -109,89 +110,67 @@ the user runs the new setup and reports back. Each finding or wish was a version
   findings around them (the window without a backup server, a mark beside the same state, undo
   not saying where it goes) became part of 0.9.33. *Disconnect this vault* and *Replace all keys*
   tried too (2026-11-27), and shared notes and folders with a second account long before.
+- 2026-12-01, with 0.9.39 on every device and the servers updated:
+  - the first start after updating, and a name a case apart on Windows (`plan.md` beside `Plan.md`);
+  - a note moved into a shared folder through the explorer, asked about - the window should say where *Move it back*
+    puts it, which became part of 0.9.40;
+  - the joining window on real vaults - every choice, *Overwrite the server with this vault* too, and its copy;
+  - "Backed up on this device"; notes to compare, on both devices;
+  - Obsidian restarted while the Time Machine showed the past: back to now, the lock lifted, as meant;
+  - everything with a second account: the friend code, notes shared with their files, links, someone else's link,
+    carets, a writer made a reader and back, a contact told of *Replace all keys*;
+  - the sync behind Nginx Proxy Manager with `MYCEL_TRUST_PROXY` (the Pi has an SSD: the push time on an SD card is
+    moot).
+  - Obsidian closed during a disconnect cannot be provoked by hand; `test:load` carries it on.
+  - Found: once closed, nothing led back to the window of a vault deleted on the server, and the device stayed signed
+    in while nothing synced - the user's design became 0.9.40, with the log shown in the settings, their wish.
 
 ### Still to try on devices
 
-What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newest first:
+What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newest first. A phone the user tries after
+1.0.0, and the backup server's rarer paths they leave as they are for now (2026-12-01).
+- **0.9.40:**
+  - the log under This device: the newest entry on top, growing while the tab is open, the place kept when scrolled
+    down to read;
+  - the move-in window naming where *Move it back* puts the note - where it came from, or the top of the vault for a
+    note found in the folder's place;
+  - *Delete on the server…* anew: afterwards the device looks signed out, and the card at the top of Account offers
+    the vault back - after the window was closed, after a restart, after signing in to another vault name or account
+    and out again; *Take it back* from the card syncs again at once; the account's other devices, looking signed out
+    too, sync again by themselves within five minutes (or when their settings open); *Upload anew…* from the card;
+    the status bar ("vault deleted on the server - click") and the notification center opening the window.
 - **0.9.39:** after a server was restored from a backup, a shared folder's notes may wait - shown as unsent - until
   the window about a member the server lists again was answered; then they go out.
 - **0.9.38:** a note of the account's own whose frame on the server is damaged asks whether the server lost data
   instead of never syncing again.
-- **0.9.37:** nothing new to look at; a share made from now on records where the person's access began.
-- **0.9.36:** the joining window's case-clash group, worded anew ("On the server under a file's name here but
-  for its case..."); answered "move it back out", a note found in a writable shared folder's place syncs to the
-  account's other devices.
-- **0.9.35:** the first start after updating opens every note once (slower, once; the log says how
-  many logs are read again from their start); a note written into a writable shared folder's place
-  while Obsidian was closed is asked about in the move-in window instead of going in; the joining window's
-  new group for names a case apart.
-- **0.9.34:** both containers started with the hardened compose files (they start, `invite` works
-  through `docker compose exec`, the backup server still reaches the sync server and backs up); a
-  contact told of *Replace all keys* while their Obsidian was closed sees it at its next start; on
-  Windows, a note `plan.md` made on another device beside an existing `Plan.md` is not created, with
-  a notice (Obsidian's own `create` on Windows was never tried - it may open the other file, which
-  is why the plugin now stops before it).
-- **0.9.33** (once built): *Overwrite the server with this vault* in the joining window (a
-  device after *Disconnect this vault*), its second question, and the other device following;
-  "Backed up on this device" after a rollback or restore without a backup server; *Undo in the
-  Time Machine…* and its window, landing at the moment before; a restore's mark no longer beside
-  the same version; the legend in the bar; the line under the buttons of "Compare versions" not
-  moving.
-- **0.9.32:** on a phone, dragging by the number with a finger while the rest still scrolls, and
-  a tap selecting (not seen in the emulation: it made no click from a tap on any button).
-- **0.9.31:** a note only one side added to, open in an editor on the device that joins and
-  shorter there: marked in the explorer and listed in "Compare versions" afterwards (on the PC:
-  if not, its log says `editor held text the note did not; adopt-remote … base none` for the
-  note). (The range of lines of 0.9.31 is replaced by 0.9.32.)
-- **0.9.30** (*Disconnect this vault* itself tried, 2026-11-27): Obsidian closed during a
-  disconnect - the next start finishes it, nothing syncs meanwhile.
+- **0.9.36:** answered *Move it back*, a note found in a writable shared folder's place syncs to the account's other
+  devices.
+- **0.9.35:** a note written into a writable shared folder's place while Obsidian was closed is asked about in the
+  move-in window instead of going in (moving one in through the explorer was tried).
+- **0.9.34:** both containers started with the hardened compose files (they start, `invite` works through
+  `docker compose exec`, the backup server still reaches the sync server and backs up).
+- **0.9.33:** *Undo in the Time Machine…* and its window, landing at the moment before; a restore's mark no longer
+  beside the same version; the legend in the bar; the line under the buttons of "Compare versions" not moving.
+- **0.9.32:** on a phone, dragging by the number with a finger while the rest still scrolls, and a tap selecting (not
+  seen in the emulation: it made no click from a tap on any button).
+- **0.9.31:** a note only one side added to, open in an editor on the device that joins and shorter there: marked in
+  the explorer and listed in "Compare versions" afterwards (on the PC: if not, its log says `editor held text the note
+  did not; adopt-remote … base none` for the note).
 - **0.9.29:**
-  - notes to compare showing on the other device, put together there, gone on both;
   - the name of a device in the window, the list and a lock's window;
   - the marks on the Time Machine's strip, and the hint when notes still wait to be compared;
-  - a second Obsidian vault on one computer naming the same vault: the window, taking over, the
-    first one stopping;
-  - the status bar's count and tooltip; the vault's rows under All devices; no *Conflict markers*.
-- **0.9.28:**
-  - on the PC with its read-only `timemachine\copies`: a start connecting within seconds of
-    `loaded`, opening and aborting the Time Machine at once, no second window beside its own (a
-    restore and a rollback there worked, 2026-11-27);
-  - on a device whose folders may go, `timemachine/` and old backups cleared as before.
-- **0.9.27:** Obsidian restarted while the past is shown (the rollback on Windows worked).
-- **0.9.26:**
-  - "Compare versions" on a phone (the passages one below the other);
-  - copying a selection from one version in Obsidian;
-  - the setup guide's live comparison on a newly connected vault.
-- **0.9.24:**
-  - *Delete on the server…* in Settings → Account;
-  - the window on every device: *Take it back*, *Upload this vault anew*, *Connect to another
-    vault*, *Not now*.
+  - a second Obsidian vault on one computer naming the same vault: the window, taking over, the first one stopping;
+  - the status bar's count and tooltip; the vault's rows under All devices.
+- **0.9.28:** on the PC, whose vault Google Drive makes read-only folder by folder: nothing to do in
+  `timemachine\copies` itself - open the Time Machine and abort it at once, and start Obsidian. Each should take
+  seconds, with no second window beside the Time Machine's own (before 0.9.28 each waited a minute). On another
+  device, `timemachine/` and old backups cleared as before.
+- **0.9.26:** "Compare versions" on a phone (the passages one below the other); copying a selection from one version
+  in Obsidian; the setup guide's live comparison on a newly connected vault.
 - **0.9.22:** the explorer's marks of notes to look at, and *Done* taking them off.
-- **0.9.19, the joining window on real vaults** - what a device shows when it meets the vault on
-  the server for the first time (a new device, or one after *Disconnect this vault*). Merging both
-  after a disconnect is tried; the other cases are covered by `test:join` and come up on a device
-  only when it happens:
-  - an empty vault (*Download*), a copy of the same state (*Connect*);
-  - an older copy (*Take the server's version*), another vault;
-  - *Not now* and the status bar bringing it back;
-  - the copy in `.obsidian/plugins/mycel/backups/`.
 - **0.9.13:** the window *Every backup is kept* after a suspicious run.
-- **0.9.11:** links in shared notes - the marks of someone else's links in the editor and
-  reading view, opening them, and a link to a note of yours that the people in the note lack.
-- **0.9.9:**
-  - the setup wizard on a phone;
-  - carets between two people who are contacts (the name shown is the one you gave them);
-  - the sync through Nginx Proxy Manager with the token as a WebSocket subprotocol.
-- **0.9.8:**
-  - sharing a note with its files;
-  - a link someone else types into a shared note to a file of yours (the notice, *Share …*);
-  - a friend code between two devices;
-  - the server behind the proxy with `MYCEL_TRUST_PROXY`.
-- **0.9.4/0.9.5:** a writer made a reader and back. Each moves the note to a new epoch, and the
-  log should show no "not signed by someone who may write here".
-- **0.9.1:** how long a push takes on the Pi's SD card with a sync per frame (not measured).
-- **0.8.16:** a device offline while the lock is lifted; the bars under a lock; typing after
-  lifting it.
+- **0.9.9:** the setup wizard on a phone.
+- **0.8.16:** a device offline while the lock is lifted; the bars under a lock; typing after lifting it.
 - **0.7:**
   - a cloud repository (S3/B2, `rclone:`, `sftp:` with a mounted key);
   - the RAM disk's size with a large vault;

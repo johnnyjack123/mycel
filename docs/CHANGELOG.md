@@ -8,6 +8,31 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 0.9 - hardening (from 2026-11-03, spec `docs/PHASE8.md`)
 
+- **0.9.40** (2026-12-01, branch `fix/deleted-vault-card`) - **the user's findings of the device run with 0.9.39, and
+  their design for a vault deleted on the server.** The plugin only.
+  - **A vault deleted on the server is offered back until its data is gone** (the user: once its window was closed,
+    nothing led back to it; and signed in while nothing synced was a state between the two). The device now looks
+    signed out - the sign-in form, for this account with another vault name or another account - while it keeps
+    that account's session, keys and all, in `settings.deletedVault` (`account/deletedVault.ts`). A card at the top of
+    Account offers *Take it back* through that session, whatever is signed in meanwhile, and *Upload anew…*; the status
+    bar and a notice in the notification center open the window again. Taken back - here or on another device, which
+    every device asks about at its start, when the settings open and every five minutes -, a device whose session was
+    kept syncs again by itself; made anew elsewhere, it meets the new vault by its name. Once the data is gone, the
+    card and the kept session go. A sign-in meanwhile replaces the kept keys, and the card stays with the kept token. A
+    start never unlocks the kept session: with no token in the settings the server refuses, and the refusal forgot the
+    keys.
+  - **The log under This device**: today's and yesterday's, the newest entry on top, growing while the tab is open,
+    in a box of its own that scrolls (the user's wish: no more copying it somewhere to read it).
+  - **The move-in window says where *Move it back* puts the note**: back where it came from, or, for a note found
+    in the folder's place, the top of the vault (the user: in a large vault one wondered where it went). A file moved
+    back beside one of its name keeps its extension (`x 2.png`, not `x.png 2.md`).
+  - **Verified**: `test:load` starts a device whose deleted vault's session is kept - nothing unlocked, the keys kept,
+    the vault asked about through the kept session -, then has the vault taken back on another device (signed in
+    again and syncing), a sign-in meanwhile (the card keeps its token), and the data gone (card and keys go). Checked
+    by putting the bug back: without the start's guard the keys were forgotten and both checks failed. `test:merge`
+    checks the card's verdicts and how the log splits into entries; `test:folders` and the found-note scripts of the
+    fourth and fifth audits pass, the log naming where a note was moved back to.
+
 - **0.9.39** (2026-11-30, branch `fix/audit7`; the user: "starte den letzten Audit") - **the seventh and last audit's
   findings fixed; the audit loop before 1.0.0 ends.**
   - **The seventh audit** (`docs/AUDIT7.md`), narrowed to ordinary use first, read 0.9.38 (`audit-6`..`audit-7`) and

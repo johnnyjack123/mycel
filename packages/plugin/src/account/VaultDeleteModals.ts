@@ -2,6 +2,7 @@ import { App, Modal, Setting } from 'obsidian'
 import { busy } from '../busy.js'
 import { deviceWords } from '../device.js'
 import type { DeletedVaultInfo } from './Session.js'
+import type { DeletedVaultState } from './deletedVault.js'
 
 // Deleting a vault on the server, and what a device sees once it was (0.9.24, the
 // user's decisions of 2026-11-21): locked at once on every device, its data kept for
@@ -119,20 +120,42 @@ export class DeleteVaultModal extends Modal {
 
 export interface VaultDeletedActions {
   restore(): Promise<void>
-  uploadAnew(): Promise<void>
+  /** Only while this device keeps that account's session as it was: the vault made anew needs its keys. */
+  uploadAnew: (() => Promise<void>) | null
   otherVault(): void
 }
 
+/** Who deleted it and when, and what is left of it - said alike by the window and the card in the settings. */
+export function deletedStory(info: DeletedVaultInfo, own: boolean): { who: string; left: string; restorable: boolean } {
+  const who = own
+    ? `You deleted it from this device on ${date(info.deletedAt)}.`
+    : info.by === 'admin'
+      ? `The server's admin deleted it on ${date(info.deletedAt)}.`
+      : `It was deleted on ${date(info.deletedAt)}${info.device ? `, from ${/^(a|an) /.test(info.device) ? `${info.device} of yours` : `your device ${deviceWords(info.device)}`}` : ''}.`
+  const restorable = info.restorable && info.purgedAt === null
+  const left =
+    info.purgedAt !== null
+      ? `Its data is gone from the server since ${date(info.purgedAt)}.`
+      : info.restorable
+        ? `Its data stays on the server until ${date(info.purgeAt)}; until then it can be taken back, on every device of your account.`
+        : info.replacedBy
+          ? 'A vault of the same name was made anew in its place, so it can no longer be taken back.'
+          : info.by === 'admin'
+            ? `Its data stays on the server until ${date(info.purgeAt)}; only the server's admin can take it back.`
+            : 'It can no longer be taken back.'
+  return { who, left, restorable }
+}
+
 /**
- * The vault this device syncs was deleted on the server: by whom and when, what is left,
- * and the way on - take it back while it can be, upload it anew, connect to another
- * vault, or not now. Over everything: nothing syncs meanwhile (the user: states that
- * guard data are shown where they cannot be missed).
+ * The vault this device syncs was deleted on the server: by whom and when, what is left, and the way on - take it
+ * back while it can be, upload it anew, sign in to something else. Over everything (the user: states that guard data
+ * are shown where they cannot be missed); closed, the card at the top of the Account tab offers the same until the
+ * vault's data is gone (0.9.40), and the status bar and the notification center open this again.
  */
 export class VaultDeletedModal extends Modal {
   constructor(
     app: App,
-    private readonly info: DeletedVaultInfo,
+    private readonly state: DeletedVaultState,
     /** Deleted from this device a moment ago. */
     private readonly own: boolean,
     private readonly actions: VaultDeletedActions
@@ -141,51 +164,40 @@ export class VaultDeletedModal extends Modal {
   }
 
   onOpen(): void {
-    const { contentEl, info } = this
-    const name = info.name || 'This vault'
+    const { contentEl, state } = this
+    const name = state.name || 'This vault'
+    const story = deletedStory(state, this.own)
     this.titleEl.setText(`"${name}" was deleted on the server`)
-    const who = this.own
-      ? `You deleted it from this device on ${date(info.deletedAt)}.`
-      : info.by === 'admin'
-        ? `The server's admin deleted it on ${date(info.deletedAt)}.`
-        : `It was deleted on ${date(info.deletedAt)}${info.device ? `, from ${/^(a|an) /.test(info.device) ? `${info.device} of yours` : `your device ${deviceWords(info.device)}`}` : ''}.`
-    contentEl.createEl('p', { text: `${who} Nothing syncs on this device any more; your files here stay as they are.` })
-    if (info.purgedAt !== null) {
-      contentEl.createEl('p', { text: `Its data is gone from the server since ${date(info.purgedAt)}.` })
-    } else if (info.restorable) {
-      contentEl.createEl('p', { text: `Its data stays on the server until ${date(info.purgeAt)}; until then it can be taken back.` })
-    } else {
-      contentEl.createEl('p', {
-        text: info.replacedBy
-          ? 'A vault of the same name was made anew in its place, so it can no longer be taken back.'
-          : info.by === 'admin'
-            ? `Its data stays on the server until ${date(info.purgeAt)}; only the server's admin can take it back.`
-            : 'It can no longer be taken back.'
-      })
-    }
+    contentEl.createEl('p', { text: `${story.who} Nothing syncs on this device any more; your files here stay as they are.` })
+    contentEl.createEl('p', { text: story.left })
 
-    if (info.restorable && info.purgedAt === null) {
-      new Setting(contentEl)
-        .setName('Take it back')
-        .setDesc('Everything comes back as it was, on every device of your account.')
-        .addButton((button) =>
+    if (story.restorable) {
+      const back = new Setting(contentEl).setName('Take it back').setDesc('Everything comes back as it was, on every device of your account.')
+      if (state.token) {
+        back.addButton((button) =>
           button
             .setButtonText('Take it back')
             .setCta()
             .onClick(() => void busy(button, () => this.act(() => this.actions.restore())))
         )
+      } else {
+        back.setDesc(`Everything comes back as it was, on every device of your account. This device's session of ${state.username} has ended: sign in as ${state.username} in the settings, then take it back there.`)
+      }
+    }
+    const uploadAnew = this.actions.uploadAnew
+    if (uploadAnew) {
+      new Setting(contentEl)
+        .setName('Upload this vault anew')
+        .setDesc(
+          `A new vault named "${name}" on the server, from the files on this device - compared first, as on any first connection. Your other devices find it by its name.${
+            story.restorable ? ' The deleted one can then no longer be taken back.' : ''
+          }`
+        )
+        .addButton((button) => button.setButtonText('Upload anew').onClick(() => void busy(button, () => this.act(uploadAnew))))
     }
     new Setting(contentEl)
-      .setName('Upload this vault anew')
-      .setDesc(
-        `A new vault named "${name}" on the server, from the files on this device - compared first, as on any first connection. Your other devices find it by its name.${
-          info.restorable && info.purgedAt === null ? ' The deleted one can then no longer be taken back.' : ''
-        }`
-      )
-      .addButton((button) => button.setButtonText('Upload anew').onClick(() => void busy(button, () => this.act(() => this.actions.uploadAnew()))))
-    new Setting(contentEl)
-      .setName('Connect to another vault')
-      .setDesc('Settings → Mycel → Account, "Vault on the server".')
+      .setName('Sign in to something else')
+      .setDesc('This device now looks signed out: in Settings → Mycel → Account, sign in to another vault name or another account.')
       .addButton((button) =>
         button.setButtonText('Open the settings').onClick(() => {
           this.close()
@@ -194,7 +206,11 @@ export class VaultDeletedModal extends Modal {
       )
     new Setting(contentEl)
       .setName('Not now')
-      .setDesc('Nothing syncs until you choose. The command "Mycel: The vault was deleted on the server…" brings this back.')
+      .setDesc(
+        story.restorable
+          ? `Nothing syncs until you choose. The top of Settings → Mycel → Account offers it back until ${date(state.purgeAt)}, whatever you sign in to meanwhile; the status bar and the notification center open this window again.`
+          : 'Nothing syncs until you choose. The top of Settings → Mycel → Account says so until its data is gone.'
+      )
       .addButton((button) => button.setButtonText('Not now').onClick(() => this.close()))
   }
 

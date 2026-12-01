@@ -19,6 +19,13 @@ import type { TickChoice } from './history/TimeMachine'
 import type MycelPlugin from './main'
 import type { OpenCode } from './share/Contacts'
 import type { SharedSettings } from './sync/AccountSettings'
+import { log, logEntries } from './log'
+import type { DeletedVaultState } from './account/deletedVault'
+import { deletedStory } from './account/VaultDeleteModals'
+
+/** What the log box under This device shows at most: enough for two days of an ordinary log, little for the page. */
+const LOG_VIEW_CHARS = 400_000
+const LOG_VIEW_ENTRIES = 2_000
 
 function when(ms: number): string {
   const date = new Date(ms)
@@ -136,6 +143,11 @@ export interface MycelSettings {
    * the rest of these settings at its end. A start that finds it carries it on before anything syncs.
    */
   disconnecting: { keepCopies: boolean; vaultIds: string[] } | null
+  /**
+   * The vault this device synced was deleted on the server (0.9.40): what the card at the top of the Account tab
+   * offers until its data is gone, through every sign-in and sign-out (`account/deletedVault.ts`).
+   */
+  deletedVault: DeletedVaultState | null
 }
 
 export const DEFAULT_SETTINGS: MycelSettings = {
@@ -156,7 +168,8 @@ export const DEFAULT_SETTINGS: MycelSettings = {
   setupShown: false,
   deviceName: '',
   deviceId: '',
-  disconnecting: null
+  disconnecting: null,
+  deletedVault: null
 }
 
 /** Where a phone starts: its storage and data plan are not a desktop's. */
@@ -198,6 +211,8 @@ export class MycelSettingTab extends PluginSettingTab {
   /** Between Obsidian opening the tab and closing it: only then is there anything to bring up to date. */
   private shown = false
   private refreshWaits = false
+  /** The log shown under This device follows what is written while the tab is open; this stops it. */
+  private stopLogView: (() => void) | null = null
 
   /** What the configured server answered; undefined while asking. */
   private probe: ServerProbe | undefined = undefined
@@ -220,7 +235,10 @@ export class MycelSettingTab extends PluginSettingTab {
     // Opened just now: what the account says may have changed on another
     // device while this one was not listening.
     if (!this.shown && this.plugin.settings.username) void this.plugin.refreshAccount()
+    if (!this.shown && this.plugin.settings.deletedVault) void this.plugin.checkDeleted()
     this.shown = true
+    this.stopLogView?.()
+    this.stopLogView = null
     containerEl.empty()
     this.gated = []
     this.serverStatus = null
@@ -325,6 +343,8 @@ export class MycelSettingTab extends PluginSettingTab {
   /** Asked again every time the settings open: the server may have come up meanwhile. */
   hide(): void {
     this.shown = false
+    this.stopLogView?.()
+    this.stopLogView = null
     if (this.probeTimer !== null) window.clearTimeout(this.probeTimer)
     this.probeTimer = null
     this.probing = 0
@@ -419,8 +439,43 @@ export class MycelSettingTab extends PluginSettingTab {
       .addButton((button) => button.setButtonText('Check again').onClick(() => void busy(button, () => this.checkServer())))
   }
 
+  /**
+   * A vault deleted on the server, offered back at the top of the Account tab until its data is gone - through every
+   * sign-in and sign-out meanwhile (the user, 2026-12-01: once its window was closed, nothing led back to it).
+   */
+  private deletedCard(containerEl: HTMLElement): void {
+    const state = this.plugin.settings.deletedVault
+    if (!state) return
+    const name = state.name || 'A vault'
+    const story = deletedStory(state, false)
+    const card = containerEl.createDiv({ cls: 'mycel-deleted-card' })
+    card.createDiv({ cls: 'mycel-deleted-title', text: `"${name}" was deleted on the server` })
+    card.createEl('p', { text: `${story.who} ${story.left}` })
+    if (story.restorable && !state.token) {
+      card.createEl('p', { text: `This device's session of ${state.username} has ended: sign in as ${state.username} to take it back.` })
+    }
+    const actions = new Setting(card).setDesc(
+      state.dormant
+        ? `Or sign in below: as ${state.username} with another vault name, or as another account. This card stays, whatever you sign in to, until the vault's data is gone.`
+        : story.restorable
+          ? `Taken back, it syncs again on the devices of ${state.username} that synced it. This one goes on as it is; to sync it here, sign in as ${state.username} with "${name}" as the vault on the server.`
+          : ''
+    )
+    if (story.restorable && state.token) {
+      actions.addButton((button) =>
+        button
+          .setButtonText('Take it back')
+          .setCta()
+          .onClick(() => void this.run(() => this.plugin.takeDeletedBack(), button))
+      )
+    }
+    // The window says what uploading anew means before anything is made.
+    if (state.dormant) actions.addButton((button) => button.setButtonText('Upload anew…').onClick(() => this.plugin.showDeleted()))
+  }
+
   private account(containerEl: HTMLElement): void {
     const settings = this.plugin.settings
+    this.deletedCard(containerEl)
     if (!settings.username) {
       new Setting(containerEl)
         .setName('Set up step by step')
@@ -1099,6 +1154,54 @@ export class MycelSettingTab extends PluginSettingTab {
     })
   }
 
+  /**
+   * The log of today and yesterday, the newest entry on top, in a box of its own that scrolls (the user: copying it
+   * somewhere to read it every time was in the way). Entries written while it is open come in at the top; whoever
+   * scrolled down to read keeps their place.
+   */
+  private logView(containerEl: HTMLElement): void {
+    const view = containerEl.createDiv({ cls: 'mycel-log-view', attr: { tabindex: '0', 'aria-label': 'Log, newest first' } })
+    const placeholder = view.createDiv({ cls: 'mycel-log-empty', text: 'Reading the log…' })
+    const render = (entry: string): HTMLElement => {
+      const element = view.ownerDocument.createElement('div')
+      const level = /^\S+ (ERROR|WARN|DEBUG)/.exec(entry)?.[1]?.toLowerCase() ?? 'info'
+      element.className = `mycel-log-entry mycel-log-${level}`
+      element.textContent = entry
+      return element
+    }
+    const add = (entry: string): void => {
+      placeholder.remove()
+      const kept = view.scrollTop > 0
+      const before = view.scrollHeight
+      view.prepend(render(entry))
+      if (kept) view.scrollTop += view.scrollHeight - before
+      while (view.childElementCount > LOG_VIEW_ENTRIES) view.lastElementChild?.remove()
+    }
+    // Listening before reading: what is written meanwhile is held, and left out where the read has it already.
+    const meanwhile: string[] = []
+    let read = false
+    const stop = log.onEntry((entry) => {
+      if (read) add(entry)
+      else meanwhile.push(entry)
+    })
+    this.stopLogView = stop
+    void log
+      .recent(LOG_VIEW_CHARS)
+      .then((text) => {
+        if (this.stopLogView !== stop) return
+        const entries = logEntries(text).slice(-LOG_VIEW_ENTRIES)
+        const known = new Set(entries.slice(-meanwhile.length - 1))
+        if (entries.length > 0) placeholder.remove()
+        else placeholder.setText('Nothing logged today or yesterday.')
+        for (let i = entries.length - 1; i >= 0; i -= 1) view.append(render(entries[i] as string))
+        read = true
+        for (const entry of meanwhile) if (!known.has(entry)) add(entry)
+      })
+      .catch((error: unknown) => {
+        placeholder.setText(`Reading the log failed: ${error instanceof Error ? error.message : String(error)}`)
+      })
+  }
+
   private device(containerEl: HTMLElement): void {
     const settings = this.plugin.settings
     containerEl.createEl('p', { cls: 'setting-item-description', text: 'These apply on this device only.' })
@@ -1185,9 +1288,10 @@ export class MycelSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName('Log')
       .setDesc(
-        'Always on: what the plugin does is written to a log in its folder, a week of it - never the text of a note. "Copy log" puts the last two days on the clipboard, errors and warnings first.'
+        'Always on: what the plugin does is written to a log in its folder, a week of it - never the text of a note. Below, today and yesterday, the newest first and growing as it is written. "Copy log" puts them on the clipboard, errors and warnings first.'
       )
       .addButton((button) => button.setButtonText('Copy log').onClick(() => void busy(button, () => this.plugin.copyLog())))
+    this.logView(containerEl)
     // A row of its own: next to "Log", the switch read as turning the log on and off.
     new Setting(containerEl)
       .setName('Detailed logging')

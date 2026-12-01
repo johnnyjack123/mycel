@@ -20,6 +20,8 @@ import { additiveEdits, baselessMerge, reconcile } from '../src/sync/Reconciler.
 import { idsAt, linksIn, linksNear, touchedBy, touches } from '../src/share/links.js'
 import { versionStep } from '../src/share/sharedVersion.js'
 import { besides, numbered, renameInRounds } from '../src/sync/renames.js'
+import { deletedVaultVerdict, parseDeletedVault } from '../src/account/deletedVault.js'
+import { logEntries } from '../src/log.js'
 
 const failures: string[] = []
 
@@ -1563,6 +1565,71 @@ async function rejects(task: () => Promise<unknown>): Promise<boolean> {
   check(!touches(recipe, seen[2] ?? []), 'typing elsewhere on its line does not')
   check(linksNear(current, seen[1] ?? []).length === 1 && linksNear(current, seen[2] ?? []).length === 0, 'and the links near a change are those it touched')
   doc.destroy()
+}
+
+// --- a vault deleted on the server, kept on a card until its data is gone (0.9.40) ---------------------------
+{
+  const day = 24 * 60 * 60 * 1000
+  const now = 1_000 * day
+  const stored = {
+    vaultId: 'v1',
+    name: 'Notes',
+    deletedAt: now - day,
+    purgeAt: now + 6 * day,
+    purgedAt: null,
+    by: 'owner',
+    device: 'Laptop',
+    replacedBy: null,
+    restorable: true,
+    serverUrl: 'wss://example.test',
+    username: 'alex',
+    accountId: 'a1',
+    token: 't',
+    dormant: true,
+    vaultSetting: ''
+  }
+  const state = parseDeletedVault(JSON.parse(JSON.stringify(stored)))
+  check(state !== null && state.dormant && state.token === 't' && state.purgedAt === null, 'the card is read back from data.json as it was written')
+  check(parseDeletedVault(null) === null && parseDeletedVault({ ...stored, accountId: 7 }) === null, 'and nothing it cannot act on is taken for one')
+  if (state) {
+    const record = (changes: Record<string, unknown> = {}) => ({
+      vaultId: 'v1',
+      sealedName: '',
+      deletedAt: state.deletedAt,
+      purgeAt: state.purgeAt,
+      purgedAt: null,
+      by: 'owner' as const,
+      sealedBy: null,
+      replacedBy: null,
+      restorable: true,
+      ...changes
+    })
+    const verdict = (bundle: Parameters<typeof deletedVaultVerdict>[1], at = now) => deletedVaultVerdict(state, bundle, at).kind
+    check(verdict({ vaults: [{ vaultId: 'v1' } as never], deletedVaults: [] }) === 'back', 'in the vaults again: taken back elsewhere')
+    check(verdict({ vaults: [], deletedVaults: [record({ replacedBy: 'v2', restorable: false })] }) === 'replaced', 'made anew in its place: the name finds the new one')
+    check(verdict({ vaults: [], deletedVaults: [record({ purgedAt: now - 1, restorable: false })] }) === 'gone', 'its data cleared: gone')
+    check(verdict({ vaults: [], deletedVaults: [] }) === 'gone', 'no longer listed at all: gone')
+    check(verdict({ vaults: [], deletedVaults: [record()] }) === 'deleted', 'still there and restorable: the card stays')
+    check(verdict({ vaults: [], deletedVaults: [record()] }, state.purgeAt + 1) === 'deleted', 'past its time by this clock while the server still offers it back: the card stays')
+    check(verdict({ vaults: [], deletedVaults: [record({ by: 'admin', restorable: false })] }) === 'deleted', "deleted by the admin: shown until it is gone, though only the admin takes it back")
+    check(verdict({ vaults: [], deletedVaults: [record({ restorable: false })] }, state.purgeAt + 1) === 'gone', 'past its time and no longer offered: gone')
+    check(verdict(null) === 'deleted' && verdict(null, state.purgeAt) === 'gone', 'not asked - unreachable, or the session refused -: the time alone decides')
+    const later = deletedVaultVerdict(state, { vaults: [], deletedVaults: [record({ purgeAt: state.purgeAt + day, by: 'admin', restorable: false })] }, now)
+    check(
+      later.kind === 'deleted' && later.state.purgeAt === state.purgeAt + day && later.state.by === 'admin' && !later.state.restorable && later.state.token === 't' && later.state.dormant,
+      "the card takes the server's word on the rest, and keeps its session"
+    )
+  }
+}
+
+// --- the log, shown newest first under This device (0.9.40) ---------------------------------------------------
+{
+  const text = 'cut off end of a line\n2026-12-01T10:00:00.000Z INFO  started\n2026-12-01T10:00:01.000Z ERROR failed Error: x\n    at a (b.js:1)\n    at c (d.js:2)\n2026-12-01T10:00:02.000Z WARN  odd\n'
+  const entries = logEntries(text)
+  check(entries.length === 4, 'the log splits into its entries', entries)
+  check(entries[2]?.endsWith('at c (d.js:2)') === true && entries[2]?.split('\n').length === 3, "a stack stays with the line that wrote it", entries[2])
+  check(entries[0] === 'cut off end of a line' && entries[3] === '2026-12-01T10:00:02.000Z WARN  odd', 'a line cut off at the start is an entry of its own, and the last one ends without a trailing line')
+  check(logEntries('').length === 0 && logEntries('\n\n').length === 0, 'an empty log has no entries')
 }
 
 console.log(failures.length === 0 ? '\nALL PASS' : `\n${failures.length} FAILED: ${failures.join(', ')}`)

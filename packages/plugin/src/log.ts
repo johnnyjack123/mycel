@@ -29,6 +29,21 @@ export function withSummary(text: string, header: string): string {
   return `${header}\n\n${summary}\n\nThe whole log:\n${text}`
 }
 
+const ENTRY_START = /^\d{4}-\d{2}-\d{2}T/
+
+/** A stretch of the log as its entries, oldest first - a stack or a long detail stays with the line that wrote it. */
+export function logEntries(text: string): string[] {
+  const entries: string[] = []
+  const trimmed = text.replace(/\n+$/, '')
+  if (trimmed === '') return entries
+  for (const line of trimmed.split('\n')) {
+    // The first line may be the end of an entry cut off: an entry of its own then.
+    if (ENTRY_START.test(line) || entries.length === 0) entries.push(line)
+    else entries[entries.length - 1] += `\n${line}`
+  }
+  return entries
+}
+
 /** What the log needs of Obsidian's DataAdapter. */
 export interface LogFiles {
   exists(path: string): Promise<boolean>
@@ -72,6 +87,13 @@ export class Log {
   private pending: string[] = []
   private timer: ReturnType<typeof setTimeout> | null = null
   private writing: Promise<void> = Promise.resolve()
+  private readonly listeners = new Set<(entry: string) => void>()
+
+  /** Every entry as it is written, until the returned function is called: the settings show the log as it grows. */
+  onEntry(listener: (entry: string) => void): () => void {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
 
   /** From now on the log goes to `dir`; what was logged before goes there too. Old days are deleted. */
   async attach(files: LogFiles, dir: string, now = Date.now()): Promise<void> {
@@ -117,6 +139,14 @@ export class Log {
     this.pending.push(line)
     if (this.pending.length > MAX_PENDING) this.pending.splice(0, this.pending.length - MAX_PENDING)
     this.schedule()
+    for (const listener of this.listeners) {
+      try {
+        listener(line)
+      } catch (error) {
+        // Never logged: a listener failing on every entry would log itself forever.
+        console.warn(`${PREFIX} showing the log failed`, error)
+      }
+    }
   }
 
   private schedule(): void {
