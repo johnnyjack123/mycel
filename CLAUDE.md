@@ -386,7 +386,11 @@ someone's notes. Treat them as rules, not preferences.
     end as forks (invariant 20), the shares accepted into it are left, its folder goes, the record
     stays. A device whose vault name finds a deleted vault stops and asks (`VaultDeletedError`,
     `VaultDeletedModal`) - made anew silently, a device that synced it would take the new vault for
-    the old one, whose notes it holds under another key. A name made anew takes the next generation
+    the old one, whose notes it holds under another key. From then on it looks signed out and keeps that account's
+    session, keys and all (`settings.deletedVault`, `account/deletedVault.ts`, 0.9.40): a card at the top of Account
+    offers the vault back through it until its data is gone, whatever is signed in meanwhile; taken back anywhere, a
+    device whose session was kept syncs again by itself. A start never unlocks that kept session (`openSync`): with no
+    token in the settings the server refuses, and the refusal forgets the keys. A name made anew takes the next generation
     of its id (`accountKeys.vaultId(secret, name, generation)`, `replaces`), so a deleted one can no
     longer be restored next to it. Deleting needs the password (a token alone deletes nothing);
     files on the devices are never touched.
@@ -750,7 +754,8 @@ people: whoever runs it can read the vaults on it.
   text — paths, ids, sizes, outcomes. The levels say what to look at: `error`
   for a failure *and* for a note or file kept in two versions, `warn` for the
   unusual handled, `info` for what happened, `debug` (every frame; presence and
-  carets when they change) only with "Detailed logging" on.
+  carets when they change) only with "Detailed logging" on. This device shows today's and
+  yesterday's, newest first and growing as it is written (`log.onEntry`, 0.9.40).
 - **The cloud** in the status bar is `DocStore.noteState` for the active note,
   `AttachmentStore.fileState` for any other file, polled: `unsent` while
   anything this device holds is unconfirmed, `waiting` while the server's state
@@ -1041,7 +1046,7 @@ covered, and all of it must stay green.
 
 ```bash
 npm run test:merge     # merge/reconcile/identity and the crypto — no server, no DOM
-npm run test:load      # the built bundle imports, onload/start/unload run, a disconnect carried on at the start, Obsidian stubbed; current and versioned
+npm run test:load      # the built bundle imports, onload/start/unload run, a disconnect carried on at the start, a deleted vault's kept session at the start, Obsidian stubbed; current and versioned
 npm run test:rooms     # accounts, access, epochs, sharing, compaction, restart, a vault deleted and cleared — in-process
 npm run test:sync      # the editor binding in real CodeMirror, jsdom, in-process relay; the merge window in jsdom, lines dragged in it too
 npm run test:recovery  # a server that lost its data, one restored from a backup, cleaning up blobs — in-process server
@@ -1111,7 +1116,8 @@ since 0.9.32 dragging lines in the merge window in Obsidian's own window and wit
 the lines both have show no numbers (in jsdom the hit test is told what lies under the pointer; a headless Edge
 driven over the DevTools protocol showed it with a real mouse and a finger, but made no click from a tap); since 0.9.33
 *Overwrite the server with this vault* in the joining window and its second question, the windows of a backup on this
-device alone, and *Undo in the Time Machine…* landing at the moment before.
+device alone, and *Undo in the Time Machine…* landing at the moment before; since 0.9.40 the card of a vault deleted on
+the server and the log in the settings.
 
 ## Gotchas
 
