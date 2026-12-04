@@ -16,8 +16,10 @@ import { Notice, noticeWithAction, notices } from './notices.js'
 import { gateApp } from './guard.js'
 import {
   VAULT_DELETE_GRACE_MS,
+  roomKind,
   roomSubject,
   type AccountBundle,
+  type OwnerVaultDeleted,
   type BlobUsageResponse,
   userColor,
   type BackupTaskSetting,
@@ -66,7 +68,7 @@ import { linkedNotes, linkedOutside, type ForeignLink } from './share/LinkedNote
 import type { LinkClaims, LinkPerson, LinkQuestion } from './share/LinkClaims'
 import { describeTheirs, guardLinkOpening, linkGuardExtension, markRendered, type LinkGuardHost } from './share/LinkGuard'
 import type { Contacts, OpenCode } from './share/Contacts'
-import type { MemberPlace, Sharing } from './share/Sharing'
+import { endedBecause, type MemberPlace, type Sharing } from './share/Sharing'
 import { UnknownMembersModal } from './share/UnknownMembersModal'
 import type { SharedFiles } from './share/SharedFiles'
 import { AccountSettings, DEFAULT_SHARED_SETTINGS, type Contact, type RollbackRecord, type SharedSettings } from './sync/AccountSettings'
@@ -90,7 +92,7 @@ import { FileVersionsModal } from './history/FileVersionsModal'
 import { versionNames, type Review, type ReviewStore } from './sync/Reviews'
 import { ReviewListModal, ReviewModal } from './history/ReviewModal'
 import type { VaultIndex } from './sync/VaultIndex'
-import type { SocketStatus, VaultSocket } from './sync/VaultSocket'
+import { DESKTOP_LIVENESS, PHONE_LIVENESS, type SocketStatus, type VaultSocket } from './sync/VaultSocket'
 import { LockSeal, OwnLocks, inLockScope, lockNonce, type LockPurpose, type LockScope } from './sync/VaultLock'
 import { MycelSettingTab, DEFAULT_SETTINGS, MOBILE_DOWNLOAD_LIMIT_MB, type MycelSettings } from './settings'
 import { defaultDeviceName, deviceWords } from './device'
@@ -135,7 +137,8 @@ const LINK_ASK_MS = 5_000
 const BACKUP_CHECK_EVERY_MS = 6 * 60 * 60 * 1000
 const BACKUP_CHECK_DELAY_MS = 60 * 1000
 
-type SyncState = Exclude<NoteSyncState | AttachmentSyncState, 'untracked'>
+/** `unconfirmed`: a note of a contact who replaced their keys - it syncs with them again after a new friend code (0.9.41). */
+type SyncState = Exclude<NoteSyncState | AttachmentSyncState, 'untracked'> | 'unconfirmed'
 
 /** What the cloud says: briefly at the top of its menu, in full as its tooltip. */
 const SYNC_STATUS: Record<SyncState, { label: string; note?: string; file?: string }> = {
@@ -161,6 +164,10 @@ const SYNC_STATUS: Record<SyncState, { label: string; note?: string; file?: stri
   local: {
     label: 'Only on this device',
     file: 'This file is larger than the server takes; it stays on this device.'
+  },
+  unconfirmed: {
+    label: 'Waits for a new friend code',
+    note: "Its owner replaced their keys: it does not sync with them until you exchange a new friend code (Settings → Mycel → Contacts). What you write here waits and goes out then."
   }
 }
 
@@ -943,6 +950,46 @@ export default class MycelPlugin extends Plugin {
       return
     }
     void this.checkDeleted()
+  }
+
+  /**
+   * Someone deleted the vault that notes or folders they share with this account are in (0.9.41): said once per
+   * deletion, in the notification center too. Nothing stops - the others go on writing - until the vault is cleared.
+   */
+  private async ownerVaultNews(rooms: OwnerVaultDeleted[]): Promise<void> {
+    const told = new Set(this.settings.ownerVaultsTold ?? [])
+    const fresh = new Map<string, OwnerVaultDeleted[]>()
+    for (const room of rooms) {
+      const key = `${room.owner}/${room.deletedAt}`
+      if (!told.has(key)) fresh.set(key, [...(fresh.get(key) ?? []), room])
+    }
+    if (fresh.size === 0) return
+    const base = (path: string): string => (path.split('/').pop() ?? path).replace(/\.md$/, '')
+    for (const [key, each] of fresh) {
+      const first = each[0] as OwnerVaultDeleted
+      const folders = new Set(each.filter((room) => roomKind(room.room) === 'fld').map((room) => roomSubject(room.room)))
+      const names: string[] = []
+      for (const room of each) {
+        const id = roomSubject(room.room)
+        if (roomKind(room.room) === 'fld') {
+          const path = this.sync?.index?.folder(id)?.path
+          if (path) names.push(`the folder "${base(path)}"`)
+          continue
+        }
+        const entry = this.store?.entry(id)
+        // A folder's notes go with the folder named.
+        if (entry && !entry.deletedAt && !(entry.folder && folders.has(entry.folder))) names.push(`"${base(entry.path)}"`)
+      }
+      const name = this.contactName(first.owner)
+      const what = names.length > 0 ? names.slice(0, 5).join(', ') + (names.length > 5 ? ` and ${names.length - 5} more` : '') : 'what they share with you'
+      new Notice(
+        `Mycel: ${name} deleted their vault on the server - ${what} ${names.length === 1 ? 'is' : 'are'} in it. Until ${new Date(first.purgeAt).toLocaleString()} the share goes on: you can keep writing, and if ${name} takes the vault back, they get everything. Then it ends, and you keep your copy, with its history.`,
+        0
+      )
+      told.add(key)
+    }
+    this.settings.ownerVaultsTold = Array.from(told).slice(-50)
+    await this.saveData(this.settings)
   }
 
   // --- a vault deleted on the server (0.9.24; offered back on a card since 0.9.40) ---------------------
@@ -1890,7 +1937,8 @@ export default class MycelPlugin extends Plugin {
           linkSettleMs: LINK_SETTLE_MS,
           linkAskMs: LINK_ASK_MS,
           sharedFilesClaimMs: SHARED_FILES_CLAIM_MS,
-          indexApplyMs: INDEX_APPLY_MS
+          indexApplyMs: INDEX_APPLY_MS,
+          liveness: Platform.isMobile ? PHONE_LIVENESS : DESKTOP_LIVENESS
         }
       },
       heldLock: () => this.heldLockId,
@@ -1929,7 +1977,10 @@ export default class MycelPlugin extends Plugin {
           0
         )
         this.settingTab?.refresh()
+        this.renderNoteStatus()
       },
+      ownerVaultNews: (rooms) => void this.ownerVaultNews(rooms),
+      ownerVaultsChanged: () => this.renderNoteStatus(),
       status: (sync, status) => {
         this.status = status
         this.renderStatus()
@@ -2724,7 +2775,7 @@ export default class MycelPlugin extends Plugin {
         return
       case 'ended':
         new Notice(
-          `The share of the folder "${name(news.path)}" with ${news.owner} ended.${news.kept > 0 ? ' Your copy is kept as notes of your own, with their history.' : ''}`,
+          `The share of the folder "${name(news.path)}" with ${news.owner} ended${endedBecause(news.reason, news.owner)}.${news.kept > 0 ? ' Your copy is kept as notes of your own, with their history.' : ''}`,
           12_000
         )
         return
@@ -3045,10 +3096,17 @@ export default class MycelPlugin extends Plugin {
 
   private async processContacts(): Promise<void> {
     try {
+      const waiting = this.contactList().filter((contact) => this.contactUnconfirmed(contact.accountId) !== null)
+      const known = new Set(this.contactList().map((contact) => contact.accountId))
       const added = (await this.contacts?.processInbox()) ?? 0
       if (added > 0) {
-        new Notice(`Mycel: ${added} contact(s) added.`)
+        // A contact confirmed anew is no contact added: "1 contact added" for someone listed all along read as a second one.
+        const again = waiting.filter((contact) => this.contactUnconfirmed(contact.accountId) === null)
+        const fresh = this.contactList().filter((contact) => !known.has(contact.accountId)).length
+        for (const contact of again) new Notice(`Mycel: you and ${this.contactName(contact.accountId)} are connected again - everything you share syncs.`)
+        if (fresh > 0) new Notice(`Mycel: ${fresh} contact(s) added.`)
         this.settingTab?.refresh()
+        this.renderNoteStatus()
       }
     } catch (error) {
       log.warn('reading the contact inbox failed', error)
@@ -3070,9 +3128,15 @@ export default class MycelPlugin extends Plugin {
     return this.contacts?.name(accountId) ?? accountId.slice(0, 8)
   }
 
-  async createContactCode(): Promise<string> {
+  /** `forAccount`: a code to confirm that contact anew, named so in the list of open codes. */
+  async createContactCode(forAccount?: string): Promise<string> {
     if (!this.contacts) throw new Error('Sign in first.')
-    return this.contacts.createCode()
+    return this.contacts.createCode(Date.now(), forAccount)
+  }
+
+  /** Whether nothing shared with this contact syncs until a new friend code, and whose keys were replaced (0.9.41). */
+  contactUnconfirmed(accountId: string): 'theirs' | 'ours' | null {
+    return this.contacts?.unconfirmed(accountId, this.unlocked?.bundle.keysReplacedAt ?? null) ?? null
   }
 
   async contactCodes(): Promise<OpenCode[]> {
@@ -3084,9 +3148,13 @@ export default class MycelPlugin extends Plugin {
     await this.contacts.revokeCode(codeId)
   }
 
-  async redeemContactCode(code: string): Promise<void> {
+  /** The contact the code is from, and whether they were one already - confirmed anew then (0.9.41). */
+  async redeemContactCode(code: string): Promise<{ accountId: string; again: boolean }> {
     if (!this.contacts) throw new Error('Sign in first.')
-    await this.contacts.redeem(code)
+    const before = new Set(this.contactList().map((contact) => contact.accountId))
+    const accountId = await this.contacts.redeem(code)
+    this.renderNoteStatus()
+    return { accountId, again: before.has(accountId) }
   }
 
   renameContact(accountId: string, name: string): void {
@@ -3172,26 +3240,53 @@ export default class MycelPlugin extends Plugin {
     const note = file.extension === 'md'
     const state = note ? (this.store?.noteState(file) ?? 'untracked') : (this.attachments?.fileState(file) ?? 'untracked')
     if (state === 'untracked') return null
+    // Red said only "not confirmed", and nothing said why it stayed so (the device run of 2026-12-04).
+    const owner = note ? this.sharedBy(file) : undefined
+    if (owner && this.contacts?.isReplaced(owner)) {
+      const name = this.contactName(owner)
+      return {
+        file,
+        state: 'unconfirmed',
+        text: `${name} replaced all their keys: this note does not sync with ${name} until you exchange a new friend code (Settings → Mycel → Contacts). What you write here waits and goes out then; nothing is lost.`
+      }
+    }
     const status = SYNC_STATUS[state]
     return { file, state, text: (note ? status.note : status.file) ?? status.label }
   }
 
-  /** Whether a note is shared, and whether only to read; null for one nobody else is in. */
-  private shareState(file: TFile): { readOnly: boolean; text: string } | null {
+  /** The owner of a note someone else shared with this account - on its own or in their folder. */
+  private sharedBy(file: TFile): string | undefined {
+    const store = this.store
+    const docId = store?.ready ? store.docIdForPath(file.path) : undefined
+    const entry = docId ? store?.entry(docId) : undefined
+    return entry && !entry.deletedAt ? entry.owner : undefined
+  }
+
+  /** Whether a note is shared, whether only to read, and whether something keeps it from syncing with someone; null for one nobody else is in. */
+  private shareState(file: TFile): { readOnly: boolean; warning: boolean; text: string } | null {
     const store = this.store
     const docId = file.extension === 'md' && store?.ready ? store.docIdForPath(file.path) : undefined
     const entry = docId ? store?.entry(docId) : undefined
     if (!docId || !entry || entry.deletedAt) return null
     if (entry.owner) {
       const name = this.sharing?.nameOf(entry.owner) ?? 'Someone'
-      return store?.isReadOnly(docId)
-        ? {
-            readOnly: true,
-            text: `${name} shared this note with you to read only, so you cannot change it. "Make my own copy" ends the share for you and gives you a copy you can edit.`
-          }
-        : { readOnly: false, text: `${name} shared this note with you; you can edit it.` }
+      const readOnly = store?.isReadOnly(docId) === true
+      const shared = readOnly
+        ? `${name} shared this note with you to read only, so you cannot change it. "Make my own copy" ends the share for you and gives you a copy you can edit.`
+        : `${name} shared this note with you; you can edit it.`
+      const notes: string[] = []
+      if (this.contacts?.isReplaced(entry.owner)) {
+        notes.push(`${name} replaced all their keys: it does not sync with ${name} until you exchange a new friend code (Settings → Mycel → Contacts).`)
+      }
+      const deleted = this.sharing?.ownerVaultDeleted(docId)
+      if (deleted) {
+        notes.push(
+          `${name} deleted the vault it is in on the server, on ${new Date(deleted.deletedAt).toLocaleString()}. Until ${new Date(deleted.purgeAt).toLocaleString()} the share goes on: you${readOnly ? '' : ' can keep writing, and'} see what the others write, and if ${name} takes the vault back, they get everything. Then the share ends, and you keep your copy, with its history.`
+        )
+      }
+      return { readOnly, warning: notes.length > 0, text: [shared, ...notes].join(' ') }
     }
-    return entry.shared ? { readOnly: false, text: 'You share this note with others.' } : null
+    return entry.shared ? { readOnly: false, warning: false, text: 'You share this note with others.' } : null
   }
 
   /**
@@ -3209,7 +3304,7 @@ export default class MycelPlugin extends Plugin {
 
     const cloud = this.noteStatus
     cloud.empty()
-    cloud.removeClass('is-synced', 'is-unsent', 'is-waiting', 'is-held', 'is-local')
+    cloud.removeClass('is-synced', 'is-unsent', 'is-waiting', 'is-held', 'is-local', 'is-unconfirmed')
     if (active) {
       cloud.show()
       cloud.addClass(`is-${active.state}`)
@@ -3223,6 +3318,7 @@ export default class MycelPlugin extends Plugin {
     const mark = this.shareStatus
     mark.empty()
     mark.toggleClass('is-read-only', Boolean(share?.readOnly))
+    mark.toggleClass('is-warning', Boolean(share?.warning))
     if (share) {
       mark.show()
       setIcon(mark, share.readOnly ? 'lock' : 'users')

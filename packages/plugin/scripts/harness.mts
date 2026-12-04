@@ -270,6 +270,13 @@ export class Device {
   lastStart: import('../src/SyncSession.js').StartOutcome | null = null
   /** How often the server said this device's vault was deleted (0.9.24). */
   vaultDeletions = 0
+  /** Owners' vaults deleted that this device heard of, as the plugin says them once (0.9.41). */
+  readonly ownerVaultNews: import('@mycel/shared').OwnerVaultDeleted[] = []
+
+  /** When the account's keys were last replaced, as the server says it (0.9.41). */
+  get keysReplacedAt(): number | null {
+    return this.unlocked?.bundle.keysReplacedAt ?? null
+  }
 
   constructor(
     /** A recovery may choose another. */
@@ -449,6 +456,9 @@ export class Device {
         this.renewing = this.renewing.then(() => renew(account))
       },
       contactReplaced: () => undefined,
+      ownerVaultNews: (rooms) => {
+        this.ownerVaultNews.push(...rooms)
+      },
       status: (sync, status) => {
         if (status !== 'connected' || this.sync !== sync || !sync.started) return
         void sync.store?.resume().then(() => this.editors.refresh())

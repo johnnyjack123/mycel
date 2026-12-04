@@ -62,6 +62,11 @@ export interface Contact {
   replacedAt?: number
   /** Their keys were confirmed anew: what is shared with them waits to be sealed anew to them. */
   renewNeeded?: number
+  /**
+   * When a friend code last went between the two, either way (0.9.41): this account's keys replaced after it, they
+   * know the ones before, and nothing shared between the two syncs until the next. `addedAt` before 0.9.41.
+   */
+  confirmedAt?: number
 }
 
 /** A code this account handed out; its secret opens the redemption. */
@@ -70,6 +75,8 @@ export interface ContactCode {
   createdAt: number
   expiresAt: number
   usedBy?: string
+  /** Made for a contact to confirm the two anew (0.9.41): a label, nothing more - like any code, whoever has it can redeem it. */
+  for?: string
   /**
    * Deleted before anyone redeemed it. Kept, like a used code, so a
    * redemption the server let through anyway is still refused.

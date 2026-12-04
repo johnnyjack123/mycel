@@ -166,6 +166,10 @@ class VaultConnection implements RoomClient {
     this.message(MUX.error, null, (encoder) => encoding.writeVarString(encoder, message))
   }
 
+  sendPong(): void {
+    this.message(MUX.pong, '', () => undefined)
+  }
+
   close(code: number, reason: string): void {
     this.ws.close(code, reason)
   }
@@ -190,6 +194,12 @@ export function setupVaultConnection(ws: WebSocket, account: string, vaultId: st
   ws.on('message', (raw: unknown) => {
     const message = toUint8Array(raw)
     if (message.length === 0) return
+    // Ahead of the queue: behind a first sync's subscribes, read from the disk one after another, the answer came
+    // later than the device waits for it, and a connection doing work was taken for one gone.
+    if (message[0] === MUX.ping) {
+      connection.sendPong()
+      return
+    }
     queue(async () => {
       const decoder = decoding.createDecoder(message)
       const type = decoding.readVarUint(decoder)

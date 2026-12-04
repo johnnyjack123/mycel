@@ -1615,6 +1615,19 @@ try {
       deleted.purgeAt === at + VAULT_DELETE_GRACE_MS && closed(unaDevice) && !closed(unaElsewhere),
       "a deleted vault is locked at once: its connections close with a code of their own; the account's other vault carries on"
     )
+    // 0.9.41: those it shares with hear of it, and are told when it goes for good - a red cloud said nothing.
+    vicDevice.take()
+    hub.tellMembersOfVault(una, gone)
+    const heard = vicDevice.take().some((message) => message.kind === 'owner-vault')
+    const ownerGone = await hub.ownerVaultsDeleted(vic)
+    check(
+      heard &&
+        ownerGone.some((room) => room.room === `doc:${ownNote}` && room.owner === una && room.deletedAt === at && room.purgeAt === at + VAULT_DELETE_GRACE_MS) &&
+        !ownerGone.some((room) => room.room === `doc:${vicNote}`) &&
+        (await hub.ownerVaultsDeleted(una)).length === 0,
+      "a member hears the owner's vault was deleted, and learns until when - only of the owner's rooms, and the owner of nothing",
+      ownerGone
+    )
     const listed = accounts.bundle((await accounts.get(una)) as StoredAccount)
     check(
       !listed.vaults.some((vault) => vault.vaultId === gone) &&
@@ -1639,6 +1652,7 @@ try {
     check(((await accounts.get(una)) as StoredAccount).vaults[gone] !== undefined, 'taken back within the week, it is there again')
     hub.vaultRestored(gone)
     check((await hub.members(una, ownNote)).members.some((member) => member.account === vic), 'taken back, its owner reaches its rooms again')
+    check((await hub.ownerVaultsDeleted(vic)).length === 0, 'and its members hear of a deleted vault no longer')
 
     // Audit 3, L9: a server started while a vault is deleted denies its owner from the first request, not from the
     // first sweep; and a restore landing while a sweep reads its list is not undone by that sweep.

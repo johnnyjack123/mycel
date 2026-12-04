@@ -54,6 +54,8 @@ export interface OpenCode {
   code: string
   createdAt: number
   expiresAt: number
+  /** The contact it was made for, to confirm them anew. */
+  for?: string
 }
 
 export interface Me {
@@ -130,7 +132,9 @@ export class Contacts {
     const changed = before !== null && (before.publicKey !== contact.publicKey || before.signingKey !== contact.signingKey || before.replacedAt !== undefined)
     // Kept until the shares with them are sealed anew - by whichever device of the account gets there.
     const renew = changed ? Date.now() : before?.renewNeeded
-    this.settings.setContact(contact.accountId, renew === undefined ? contact : { ...contact, renewNeeded: renew })
+    // A code went between the two: they know this account's keys as they are now, replaced or not.
+    const confirmed: Contact = { ...contact, confirmedAt: Date.now() }
+    this.settings.setContact(contact.accountId, renew === undefined ? confirmed : { ...confirmed, renewNeeded: renew })
     if (!changed) return
     log.info(`${contact.accountId.slice(0, 8)}: keys confirmed anew`)
     for (const listener of this.confirmedListeners) listener(contact.accountId)
@@ -170,6 +174,19 @@ export class Contacts {
   /** Whether they replaced their keys and were not confirmed again since. */
   isReplaced(accountId: string): boolean {
     return this.settings.contact(accountId)?.replacedAt !== undefined
+  }
+
+  /**
+   * Whether nothing shared between the two syncs until a new friend code (0.9.41), and why: they replaced their keys,
+   * or this account replaced its own (`keysReplacedAt`, the server's word) since a code last went between the two -
+   * they still know the keys before. Either way it holds both ways: what one seals, the other does not take.
+   */
+  unconfirmed(accountId: string, keysReplacedAt: number | null): 'theirs' | 'ours' | null {
+    const contact = this.settings.contact(accountId)
+    if (!contact) return null
+    if (contact.replacedAt !== undefined) return 'theirs'
+    if (keysReplacedAt !== null && keysReplacedAt > (contact.confirmedAt ?? contact.addedAt)) return 'ours'
+    return null
   }
 
   /** Everyone, named ones first. */
@@ -213,13 +230,16 @@ export class Contacts {
     this.settings.setContact(accountId, { ...contact, localName: localName.trim() || undefined })
   }
 
-  /** A code for one person, valid for seven days. Send it any way but through this server. */
-  async createCode(now = Date.now()): Promise<string> {
+  /**
+   * A code for one person, valid for seven days. Send it any way but through this server. `forAccount`: made to
+   * confirm a contact anew - only what the list of open codes calls it.
+   */
+  async createCode(now = Date.now(), forAccount?: string): Promise<string> {
     const secret = newContactSecret()
     const keys = await contactKeys(secret)
     const expiresAt = now + CODE_LIFETIME_MS
     await this.api.addContactCode({ codeId: keys.codeId, redeemHash: toHex(await sha256(keys.redeemKey)), expiresAt })
-    this.settings.setCode(keys.codeId, { secret: toBase64(secret), createdAt: now, expiresAt })
+    this.settings.setCode(keys.codeId, { secret: toBase64(secret), createdAt: now, expiresAt, ...(forAccount ? { for: forAccount } : {}) })
     log.info(`contact code ${keys.codeId.slice(0, 8)} created`)
     return encodeContactCode(secret, await identityFingerprint(this.me.accountId, this.me.publicKey, this.me.signingPublicKey))
   }
@@ -235,7 +255,8 @@ export class Contacts {
         codeId,
         code: encodeContactCode(fromBase64(code.secret), fingerprint),
         createdAt: code.createdAt,
-        expiresAt: code.expiresAt
+        expiresAt: code.expiresAt,
+        ...(typeof code.for === 'string' ? { for: code.for } : {})
       }))
   }
 

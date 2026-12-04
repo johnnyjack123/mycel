@@ -5,6 +5,7 @@
 //
 //   PORT=1235 MYCEL_REGISTRATION=open MYCEL_DATA_DIR=<scratch> npm run start:server
 //   npm run test:socket -- ws://localhost:1235
+import { createServer as createNetServer, connect as connectTcp, type AddressInfo, type Socket } from 'node:net'
 import * as Y from 'yjs'
 import { Awareness } from 'y-protocols/awareness'
 import { CLOSE_SIGNED_OUT, CONTENT_FIELD, docRoom, indexRoom, socketProtocols } from '@mycel/shared'
@@ -275,6 +276,71 @@ check(
   !(docsTwo[2] as Y.Doc).getText(CONTENT_FIELD).toString().startsWith('after unsubscribe'),
   'an unsubscribed document stops receiving updates'
 )
+
+// A network gone without a word (0.9.41): a proxy that swallows everything both ways and closes nothing - the
+// Wi-Fi away, the router's line down. Before, the socket stayed "connected" until the system's own timeouts, minutes.
+{
+  const target = new URL(serverUrl.replace(/^ws/, 'http'))
+  let swallowing = false
+  const open = new Set<Socket>()
+  const proxy = createNetServer((client) => {
+    // While the network is gone, nothing new gets through either.
+    if (swallowing) {
+      client.destroy()
+      return
+    }
+    const upstream = connectTcp(Number(target.port), target.hostname)
+    open.add(client)
+    open.add(upstream)
+    client.on('data', (data: Buffer) => {
+      if (!swallowing) upstream.write(data)
+    })
+    upstream.on('data', (data: Buffer) => {
+      if (!swallowing) client.write(data)
+    })
+    const end = (): void => {
+      client.destroy()
+      upstream.destroy()
+      open.delete(client)
+      open.delete(upstream)
+    }
+    client.on('close', end)
+    upstream.on('close', end)
+    client.on('error', end)
+    upstream.on('error', end)
+  })
+  await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve))
+  const proxyUrl = `ws://127.0.0.1:${(proxy.address() as AddressInfo).port}`
+  const statuses: string[] = []
+  const quick = new VaultSocket(proxyUrl, one.vault.vaultId, () => one.token() ?? '', {}, { idleMs: 300, answerMs: 300 })
+  quick.onStatus((status) => statuses.push(status))
+  quick.connect()
+  check(await eventually(() => quick.connected), 'a connection through the proxy opens')
+  await delay(2_000)
+  check(quick.connected && !statuses.includes('disconnected'), 'quiet, it is asked whether it is still there, answers, and stays', statuses)
+  swallowing = true
+  const lostAt = Date.now()
+  check(await eventually(() => statuses.includes('disconnected'), 5_000), 'the network gone without a word: the connection counts as lost')
+  const took = Date.now() - lostAt
+  check(took < 2_000, 'within the time it waits for an answer, not the minutes the system takes', took)
+  check(open.size > 0, 'though nothing closed the connection meanwhile', open.size)
+  swallowing = false
+  check(await eventually(() => quick.connected, 15_000), 'the network back, it connects again by itself')
+  const id = await one.keys.docId('liveness.md', 0)
+  const docQuick = new Y.Doc()
+  const docTwo = new Y.Doc()
+  await quick.register(docRoom(id), docQuick, { crypto: one.keys.ownDocCrypto(id), cursor: memoryCursor() })
+  await two.socket.register(docRoom(id), docTwo, { crypto: two.keys.ownDocCrypto(id), cursor: memoryCursor() })
+  docQuick.getText(CONTENT_FIELD).insert(0, 'after the network came back')
+  check(
+    await eventually(() => docTwo.getText(CONTENT_FIELD).toString() === 'after the network came back'),
+    'and syncs as before',
+    docTwo.getText(CONTENT_FIELD).toString()
+  )
+  quick.destroy()
+  for (const socket of open) socket.destroy()
+  await new Promise<void>((resolve) => proxy.close(() => resolve()))
+}
 
 one.socket.destroy()
 two.socket.destroy()

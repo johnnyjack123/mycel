@@ -148,6 +148,8 @@ export interface MycelSettings {
    * offers until its data is gone, through every sign-in and sign-out (`account/deletedVault.ts`).
    */
   deletedVault: DeletedVaultState | null
+  /** Owners' vault deletions this device said once (`owner/deletedAt`, 0.9.41): not again at every start. */
+  ownerVaultsTold: string[]
 }
 
 export const DEFAULT_SETTINGS: MycelSettings = {
@@ -169,7 +171,8 @@ export const DEFAULT_SETTINGS: MycelSettings = {
   deviceName: '',
   deviceId: '',
   disconnecting: null,
-  deletedVault: null
+  deletedVault: null,
+  ownerVaultsTold: []
 }
 
 /** Where a phone starts: its storage and data plan are not a desktop's. */
@@ -850,9 +853,13 @@ export class MycelSettingTab extends PluginSettingTab {
         button.setButtonText('Add').onClick(
           () =>
             void this.run(async () => {
-              await this.plugin.redeemContactCode(this.contactCode)
+              const redeemed = await this.plugin.redeemContactCode(this.contactCode)
               this.contactCode = ''
-              new Notice('Added. Their name appears once one of their devices answers.')
+              new Notice(
+                redeemed.again
+                  ? `You and ${this.plugin.contactName(redeemed.accountId)} are connected again; everything you share syncs once their device has answered.`
+                  : 'Added. Their name appears once one of their devices answers.'
+              )
             }, button)
         )
       )
@@ -860,10 +867,32 @@ export class MycelSettingTab extends PluginSettingTab {
     for (const contact of this.plugin.contactList()) {
       const confirming = this.removing === contact.accountId
       const own = contact.localName && contact.name && contact.localName !== contact.name ? ` · calls themselves ${contact.name}` : ''
-      const replaced = contact.replacedAt !== undefined ? ' · replaced their keys - exchange a new friend code with them; until then what you share waits' : ''
-      new Setting(containerEl)
-        .setName(contact.localName || contact.name || 'Waiting for their device to answer…')
-        .setDesc(`${contact.accountId}${own}${replaced}`)
+      const setting = new Setting(containerEl).setName(contact.localName || contact.name || 'Waiting for their device to answer…').setDesc(`${contact.accountId}${own}`)
+      // Listed as ever, the contact looked connected while nothing between the two synced (the device run of 2026-12-04).
+      const unconfirmed = this.plugin.contactUnconfirmed(contact.accountId)
+      if (unconfirmed) {
+        const who = contact.localName || contact.name || 'They'
+        const why = unconfirmed === 'theirs' ? `${who} replaced all their keys.` : `You replaced all your keys, and ${who} still knows the ones before.`
+        setting.settingEl.addClass('mycel-contact-unconfirmed')
+        setting.descEl.createDiv({
+          cls: 'mycel-contact-warning',
+          text: `Not connected: ${why} Nothing you share with each other syncs - either way - until you exchange a new friend code. Send them a new code, or enter theirs under "Add a contact": this entry is updated, your name for them kept.`
+        })
+        setting.addButton((button) =>
+          button
+            .setButtonText('New friend code')
+            .setCta()
+            .onClick(
+              () =>
+                void this.run(async () => {
+                  const code = await this.plugin.createContactCode(contact.accountId)
+                  await navigator.clipboard.writeText(code).catch(() => undefined)
+                  new Notice(`A code for ${who} is created and copied - send it to them. Once they enter it, you are connected again and everything you share syncs.`)
+                }, button)
+            )
+        )
+      }
+      setting
         .addText((text) =>
           text
             .setPlaceholder('Your name for them')
@@ -894,7 +923,9 @@ export class MycelSettingTab extends PluginSettingTab {
     for (const open of codes) {
       const setting = new Setting(containerEl)
         .setName(open.code)
-        .setDesc(`Not redeemed yet · valid until ${new Date(open.expiresAt).toLocaleString()}`)
+        .setDesc(
+          `Not redeemed yet${open.for ? ` · for ${this.plugin.contactName(open.for)}, to connect again` : ''} · valid until ${new Date(open.expiresAt).toLocaleString()}`
+        )
         .addExtraButton((button) =>
           button
             .setIcon('copy')

@@ -31,6 +31,7 @@ import {
   type LogResponse,
   type NoteRotation,
   type NotifyKind,
+  type OwnerVaultDeleted,
   type RevokeRequest,
   type RoleRequest,
   type OwnedRoom,
@@ -626,6 +627,40 @@ export class RoomHub {
   vaultRestored(vaultId: string): void {
     this.deletedVaultIds.delete(vaultId)
     this.vaultChanged.set(vaultId, ++this.vaultChanges)
+  }
+
+  /**
+   * The notes and folders shared with `account` whose owner deleted the vault they are in (0.9.41): they go on for
+   * everyone else in them until the vault's week is over, and end then. A hint for the devices, which decide nothing
+   * by it - shown, a red cloud there was a riddle.
+   */
+  async ownerVaultsDeleted(account: string): Promise<OwnerVaultDeleted[]> {
+    await this.ready
+    const records = new Map<string, { deletedAt: number; purgeAt: number } | null>()
+    const rooms: OwnerVaultDeleted[] = []
+    for (const meta of Array.from(this.metas.values())) {
+      if (meta.owner === account || !this.deletedVaultIds.has(meta.vaultId)) continue
+      const access = this.access(meta, account)
+      if (!access || access === 'revoked') continue
+      const key = `${meta.owner}/${meta.vaultId}`
+      if (!records.has(key)) {
+        const deleted = (await this.accounts.get(meta.owner))?.deletedVaults?.[meta.vaultId]
+        records.set(key, deleted && deleted.purgedAt === undefined ? { deletedAt: deleted.deletedAt, purgeAt: deleted.purgeAt } : null)
+      }
+      const record = records.get(key)
+      if (record) rooms.push({ room: meta.room, owner: meta.owner, ...record })
+    }
+    return rooms
+  }
+
+  /** Everyone a vault's notes and folders are shared with hears that it was deleted, or taken back: they ask again. */
+  tellMembersOfVault(owner: string, vaultId: string): void {
+    const members = new Set<string>()
+    for (const meta of this.metas.values()) {
+      if (meta.owner !== owner || meta.vaultId !== vaultId) continue
+      for (const member of Object.keys(meta.members)) if (member !== owner) members.add(member)
+    }
+    for (const member of members) this.notify(member, 'owner-vault', { owner })
   }
 
   /** Other connections an account holds - the relay's - closed on the same occasions. */
@@ -2353,6 +2388,7 @@ export class RoomHub {
       if (!this.deletionsTold.has(key)) {
         this.deletionsTold.add(key)
         this.notify(accountId, 'account-changed', { account: accountId })
+        this.tellMembersOfVault(accountId, vaultId)
       }
     }
     for (const { accountId, vaultId } of await this.accounts.vaultPurges(now)) {
