@@ -866,8 +866,8 @@ adds the note to its own index under the share folder.
   between the account and a contact syncs, either way, until a new friend code went between
   them: Contacts marks such a contact on both sides (`Contacts.unconfirmed` - they replaced
   theirs, `replacedAt`; or this account did, the server's `keysReplacedAt`, after the last
-  exchange, `confirmedAt`) with *New friend code* and a field for their code under the row
-  (0.9.42, which takes only that contact's), updating the entry and keeping the name given to them; their notes show an orange cloud saying why (0.9.41). Listed
+  exchange, `confirmedAt`) with *New friend code* and a field for their code, in one card with
+  the contact's row (0.9.42, which takes only that contact's; one card 0.9.43), updating the entry and keeping the name given to them; their notes show an orange cloud saying why (0.9.41). Listed
   as ever, the contact looked connected while nothing synced.
 Presence (cursors, selections) follows from a note being shared: the `shared`
 flag on the index entry, and `DocHandle` only registers awareness while it is
@@ -1284,7 +1284,8 @@ between two snapshots, never a merge.
 
 ## Conventions
 
-- Commit messages, comments and identifiers in English; the user writes German.
+- Commit messages, comments, identifiers and docs in English; the user writes German. **Every answer to the user in the
+  chat is in German** (the user, 2026-12-04).
 - Conventional Commits, `Co-Authored-By` trailer — see the `git-flow` skill.
 - **Push right after every commit** — the user asked for that (2026-09-27);
   it replaces "never push without being asked" for this repository.
