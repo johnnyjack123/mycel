@@ -8,6 +8,14 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 0.9 - hardening (from 2026-11-03, spec `docs/PHASE8.md`)
 
+- **0.9.43** (2026-12-04, branch `fix/contact-card`) - **a contact not connected is one card** (the user: the contact
+  and the row under it read as two separate cards, not as belonging together). The contact's row - name, id, the name
+  given to them, *Remove* - why nothing syncs, *Send … a code* with *New friend code*, and *Or enter the one … sends
+  you* with the field and *Connect* lie in one card with an orange edge, as the card of a deleted vault does. The plugin
+  only; nothing but the layout changed (`test:load`, `test:replace` as before).
+  - **Found on the device run with 0.9.42**: the field of its own and *Connect* work as meant; the layout was the one
+    finding.
+
 - **0.9.42** (2026-12-04, branch `fix/contact-code-field`) - **a field of its own for the code of a contact not
   connected** (the user: the field for new contacts read as making a second one, though it updates the entry). Under
   such a contact a row says why, offers *New friend code*, and takes their code in a field of its own with *Connect*.
