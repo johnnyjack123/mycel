@@ -8,6 +8,19 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 0.9 - hardening (from 2026-11-03, spec `docs/PHASE8.md`)
 
+- **0.9.42** (2026-12-04, branch `fix/contact-code-field`) - **a field of its own for the code of a contact not
+  connected** (the user: the field for new contacts read as making a second one, though it updates the entry). Under
+  such a contact a row says why, offers *New friend code*, and takes their code in a field of its own with *Connect*.
+  Only a code of that contact is taken there; anyone else's is refused before anything is sent, and stays theirs to
+  use. The plugin only. **Verified**: `test:replace` enters A's code at another entry (refused, the code still open),
+  then at A's (connected again, one entry, the name kept).
+  - **Found on the device run with 0.9.41** (both test vaults' logs): the ping is answered since the server's update
+    (12:10; before, an image pulled before CI had published 0.9.41 answered it as unknown), and no connection was given
+    up wrongly; the friend code from the guest's entry connected the two again. The two lines written on both sides
+    while unconnected came out one under the other as they were written, not on one line: a note's text merges
+    letter by letter, and each side had made its line itself (an empty line here, the guest's unsent `test` of
+    12-01 there), so neither line was the other's. Both kept whole, as meant (invariant 4).
+
 - **0.9.41** (2026-12-04, branch `fix/share-states`) - **the user's findings of the device run with 0.9.40: why a shared
   note stops syncing is said where it shows, and a network gone is noticed within seconds.** Plugin and server.
   - **The red cloud the user asked about** came from *Replace all keys*, run five minutes before the vault was deleted

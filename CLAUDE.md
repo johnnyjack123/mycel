@@ -866,8 +866,8 @@ adds the note to its own index under the share folder.
   between the account and a contact syncs, either way, until a new friend code went between
   them: Contacts marks such a contact on both sides (`Contacts.unconfirmed` - they replaced
   theirs, `replacedAt`; or this account did, the server's `keysReplacedAt`, after the last
-  exchange, `confirmedAt`) with *New friend code* from the row, which updates the entry and
-  keeps the name given to them; their notes show an orange cloud saying why (0.9.41). Listed
+  exchange, `confirmedAt`) with *New friend code* and a field for their code under the row
+  (0.9.42, which takes only that contact's), updating the entry and keeping the name given to them; their notes show an orange cloud saying why (0.9.41). Listed
   as ever, the contact looked connected while nothing synced.
 Presence (cursors, selections) follows from a note being shared: the `shared`
 flag on the index entry, and `DocHandle` only registers awareness while it is

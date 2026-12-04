@@ -2,8 +2,8 @@
 
 _Last updated: 2026-12-04 · **Phase: the device run before 1.0.0.** 0.9 - hardening and the
 security audit - is built. The user started afresh on 2026-11-13 and is trying everything on
-real devices. Each thing they find or ask for becomes the next patch: 0.9.19 to 0.9.41 so far.
-Current version: **0.9.41** (on `main`).
+real devices. Each thing they find or ask for becomes the next patch: 0.9.19 to 0.9.42 so far.
+Current version: **0.9.42** (on `main`).
 1.0.0 follows once everything is verified on devices, then publishing, if the user wants it._
 
 ## Where we are
@@ -70,11 +70,13 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 0.9.39 | 11-30 | The seventh and last audit, narrowed to ordinary use: 1 high, 1 medium, 3 low, all fixed (`docs/AUDIT7.md`) - a folder's notes written under the key of a revoked member once the server was restored (H1); the audit loop before 1.0.0 ends. |
 | 0.9.40 | 12-01 | The user's findings and design: a vault deleted on the server is offered back on a card at the top of Account until its data is gone, the device looking signed out meanwhile; the log shown in the settings; the move-in window saying where *Move it back* puts a note. |
 | 0.9.41 | 12-04 | Found by the user, the cause read from both test vaults' logs: a shared note's red cloud came from *Replace all keys*, not from deleting the vault. Contacts not connected are marked on both sides with *New friend code*; their notes' cloud is orange; a note whose owner deleted the vault says so until it ends; a network gone is noticed within ten seconds (a ping). |
+| 0.9.42 | 12-04 | The user: a field of its own at a contact not connected, for their code - only theirs taken there. |
 
 **Next:**
-1. The user installs 0.9.41 - **the plugin and the sync server's image** (it answers the ping, keeps when an account's
-   keys were replaced, and tells members of a deleted vault; the backup server is unchanged; the compose files of 0.9.34,
-   `security_opt`, `cap_drop`, `cap_add`, are still worth taking over into their own) - and tries what is left ("Still to try on devices"). No more features are planned for 1.0.0 (the user: "von meiner Seite
+1. The user installs 0.9.42 (the plugin only; the sync server's image of 0.9.41 runs since 2026-12-04 12:10 - it
+   answers the ping, keeps when an account's keys were replaced and tells members of a deleted vault; the backup
+   server is unchanged; the compose files of 0.9.34, `security_opt`, `cap_drop`, `cap_add`, are still worth taking over
+   into their own) and tries what is left ("Still to try on devices"). No more features are planned for 1.0.0 (the user: "von meiner Seite
    für v1.0 ready").
 2. **The audits before 1.0.0 are done** (seven; the last, narrowed, on 2026-11-30, fixed as 0.9.39, no eighth round
    as agreed). The next one comes with the next minor or major version (`CLAUDE.md`, Conventions) and reads
@@ -130,11 +132,17 @@ the user runs the new setup and reports back. Each finding or wish was a version
   five minutes before the deletion, its contact waiting for a new friend code (both test vaults' logs, read with the
   user's leave); the contact listed as ever, as if connected; the plugin slow to notice the internet gone. All three
   became 0.9.41, with the user's decision that a share goes on for the others while its owner's vault can be taken back.
+- 2026-12-04, with 0.9.41 and the server updated: the ping answered, no connection given up wrongly; the guest's
+  *New friend code*, entered on Joni's side, connected the two again (the guest's unsent line went out). Two lines
+  written on both sides meanwhile came out one under the other, as each side had written its own line - as meant.
+  The field for new contacts read as making a second one: a field at the contact became 0.9.42.
 
 ### Still to try on devices
 
 What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newest first. A phone the user tries after
 1.0.0, and the backup server's rarer paths they leave as they are for now (2026-12-01).
+- **0.9.42:** the row under a contact not connected - *Connect* with their code in its own field; someone else's code
+  refused there.
 - **0.9.41:**
   - Contacts on both sides after *Replace all keys*: the contact marked *not connected* with the reason, *New friend
     code* from its row, the code listed "for" them, entered on the other side: "connected again", the one entry kept
