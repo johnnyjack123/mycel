@@ -79,9 +79,11 @@ the user runs the new setup and reports back. Each finding or wish was a version
    server is unchanged; the compose files of 0.9.34, `security_opt`, `cap_drop`, `cap_add`, are still worth taking over
    into their own) and tries what is left ("Still to try on devices"). No more features are planned for 1.0.0 (the user: "von meiner Seite
    für v1.0 ready").
-2. **The audits before 1.0.0 are done** (seven; the last, narrowed, on 2026-11-30, fixed as 0.9.39, no eighth round
-   as agreed). The next one comes with the next minor or major version (`CLAUDE.md`, Conventions) and reads
-   `audit-7..HEAD`. Left for after 1.0.0 (`docs/AUDIT7.md`, known and left): a member who leaves on their own keeps
+2. **The eighth audit, the one before 1.0.0** (the user, 2026-12-04), ran on 0.9.43 (tagged `audit-8`, a6b659a),
+   narrowed as the seventh: what changed since `audit-7`. Its findings are to be fixed next (0.9.44, `fix/audit8`); some
+   stop the sync with no attacker, so the rule asks for one more round on the fixes (`audit-8..HEAD`). The report and
+   its scripts wait unpushed in the local branch `worktree-agent-a624c7722914697f4` (commit 97049f6) - the repository is
+   public, so they reach `main` with the fixes, never before. Left for after 1.0.0 (`docs/AUDIT7.md`, known and left): a member who leaves on their own keeps
    their role in the owner's record; `renewFor` never rotates a note in a folder the person is not a member of.
 3. Then 1.0.0. What it needs besides is the user's call: publishing, item 12 (a release tagged
    `x.y.z`, the README, the Docker images still private).
