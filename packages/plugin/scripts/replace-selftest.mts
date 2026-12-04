@@ -171,7 +171,18 @@ try {
     (await A1.contacts?.openCodes())?.some((open) => open.code === forC && open.for === C.accountId) === true,
     'a code made to connect a contact again says whom it is for'
   )
-  await C.contacts?.redeem(forC)
+  // Entered in the field at a contact's entry (0.9.42): only their code is taken there - anyone else's would add
+  // someone new where the person meant to connect again - and a code refused there is not spent.
+  const refusedThere = await C.contacts?.redeem(forC, Date.now(), 'f'.repeat(32)).then(
+    () => 'taken',
+    (error: Error) => error.message
+  )
+  check(
+    refusedThere?.includes('from someone else') === true && (await A1.contacts?.openCodes())?.some((open) => open.code === forC) === true,
+    "a code entered at another contact's entry is refused there, and stays open",
+    refusedThere
+  )
+  await C.contacts?.redeem(forC, Date.now(), A1.accountId)
   await eventually(async () => (await C.contacts?.processInbox()) !== undefined && (await A1.contacts?.processInbox()) !== undefined)
   await C.renewing
   check(C.contacts?.isReplaced(A1.accountId) === false, "a new friend code confirms A's new keys")

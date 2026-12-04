@@ -18,7 +18,7 @@ import { NO_LONGER_HAS_VAULT, defaultSchedule, deviceZone, type Backups } from '
 import type { TickChoice } from './history/TimeMachine'
 import type MycelPlugin from './main'
 import type { OpenCode } from './share/Contacts'
-import type { SharedSettings } from './sync/AccountSettings'
+import type { Contact, SharedSettings } from './sync/AccountSettings'
 import { log, logEntries } from './log'
 import type { DeletedVaultState } from './account/deletedVault'
 import { deletedStory } from './account/VaultDeleteModals'
@@ -203,6 +203,8 @@ export class MycelSettingTab extends PluginSettingTab {
   private reveal = new PasswordReveal()
   private invite = ''
   private contactCode = ''
+  /** What was typed into a contact's own field for their code, by account: kept while the tab is drawn again. */
+  private readonly reconnectCodes = new Map<string, string>()
   private removing: string | null = null
   /** A backup server waiting for "Really disconnect?". */
   private disconnecting: string | null = null
@@ -870,28 +872,7 @@ export class MycelSettingTab extends PluginSettingTab {
       const setting = new Setting(containerEl).setName(contact.localName || contact.name || 'Waiting for their device to answer…').setDesc(`${contact.accountId}${own}`)
       // Listed as ever, the contact looked connected while nothing between the two synced (the device run of 2026-12-04).
       const unconfirmed = this.plugin.contactUnconfirmed(contact.accountId)
-      if (unconfirmed) {
-        const who = contact.localName || contact.name || 'They'
-        const why = unconfirmed === 'theirs' ? `${who} replaced all their keys.` : `You replaced all your keys, and ${who} still knows the ones before.`
-        setting.settingEl.addClass('mycel-contact-unconfirmed')
-        setting.descEl.createDiv({
-          cls: 'mycel-contact-warning',
-          text: `Not connected: ${why} Nothing you share with each other syncs - either way - until you exchange a new friend code. Send them a new code, or enter theirs under "Add a contact": this entry is updated, your name for them kept.`
-        })
-        setting.addButton((button) =>
-          button
-            .setButtonText('New friend code')
-            .setCta()
-            .onClick(
-              () =>
-                void this.run(async () => {
-                  const code = await this.plugin.createContactCode(contact.accountId)
-                  await navigator.clipboard.writeText(code).catch(() => undefined)
-                  new Notice(`A code for ${who} is created and copied - send it to them. Once they enter it, you are connected again and everything you share syncs.`)
-                }, button)
-            )
-        )
-      }
+      if (unconfirmed) setting.settingEl.addClass('mycel-contact-unconfirmed')
       setting
         .addText((text) =>
           text
@@ -914,7 +895,57 @@ export class MycelSettingTab extends PluginSettingTab {
               void this.run(() => this.plugin.removeContact(contact.accountId), button)
             })
         )
+      if (unconfirmed) this.reconnectRow(containerEl, contact, unconfirmed)
     }
+  }
+
+  /**
+   * Under a contact nothing syncs with until a new friend code (0.9.41): why, a code made for them, and a field of its
+   * own for theirs (0.9.42, the user: the field for new contacts read as making a second one). It takes only their code.
+   */
+  private reconnectRow(containerEl: HTMLElement, contact: Contact, unconfirmed: 'theirs' | 'ours'): void {
+    const who = contact.localName || contact.name || 'They'
+    const why = unconfirmed === 'theirs' ? `${who} replaced all their keys.` : `You replaced all your keys, and ${who} still knows the ones before.`
+    const row = new Setting(containerEl)
+      .setName('Not connected')
+      .setDesc(
+        `${why} Nothing you share with each other syncs - either way - until a new friend code goes between you: send ${who} one, or enter the one ${who} sends you. This entry stays, your name for them too.`
+      )
+      .addButton((button) =>
+        button
+          .setButtonText('New friend code')
+          .setCta()
+          .onClick(
+            () =>
+              void this.run(async () => {
+                const code = await this.plugin.createContactCode(contact.accountId)
+                await navigator.clipboard.writeText(code).catch(() => undefined)
+                new Notice(`A code for ${who} is created and copied - send it to them. Once they enter it, you are connected again and everything you share syncs.`)
+              }, button)
+          )
+      )
+      .addText((text) =>
+        text
+          .setPlaceholder('Their code')
+          .setValue(this.reconnectCodes.get(contact.accountId) ?? '')
+          .onChange((value) => {
+            this.reconnectCodes.set(contact.accountId, value)
+          })
+      )
+      .addButton((button) =>
+        button.setButtonText('Connect').onClick(
+          () =>
+            void this.run(async () => {
+              const code = (this.reconnectCodes.get(contact.accountId) ?? '').trim()
+              if (!code) throw new Error(`Enter the code ${who} sent you first.`)
+              await this.plugin.redeemContactCode(code, contact.accountId)
+              this.reconnectCodes.delete(contact.accountId)
+              new Notice(`You and ${who} are connected again; everything you share syncs once their device has answered.`)
+            }, button)
+        )
+      )
+    row.settingEl.addClass('mycel-contact-unconfirmed', 'mycel-contact-reconnect')
+    row.descEl.addClass('mycel-contact-warning')
   }
 
   /** Every code handed out and not redeemed yet, on whichever device it was made. */
