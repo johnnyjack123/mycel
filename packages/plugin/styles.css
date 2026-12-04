@@ -1621,20 +1621,24 @@ button.mycel-merge-grip:hover {
   cursor: pointer;
 }
 
-/* A contact nothing syncs with until a new friend code (0.9.41): marked where the contact is listed. */
-.mycel-contact-unconfirmed {
+/* A contact nothing syncs with until a new friend code (0.9.41): the contact, why, a code for them and a field for
+   theirs in one card (0.9.43) - in rows of their own they read as two things. */
+.mycel-contact-card {
+  margin: 0.75em 0;
+  padding: 0.25em 0.9em;
   border-left: 3px solid var(--color-orange);
-  padding-left: 0.75em;
+  background-color: var(--background-secondary);
+  border-radius: 4px;
+}
+
+.mycel-contact-card .setting-item {
+  border-top: 0;
 }
 
 .mycel-contact-warning {
+  margin: 0 0 0.25em;
   color: var(--text-warning);
-}
-
-/* The row under such a contact: why, a code for them, and a field for theirs. */
-.mycel-contact-reconnect {
-  border-top: none;
-  padding-top: 0;
+  font-size: var(--font-ui-small);
 }
 
 /* The log under This device: the newest entry on top, scrolling in a box of its own. */

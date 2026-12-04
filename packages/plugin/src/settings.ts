@@ -869,11 +869,13 @@ export class MycelSettingTab extends PluginSettingTab {
     for (const contact of this.plugin.contactList()) {
       const confirming = this.removing === contact.accountId
       const own = contact.localName && contact.name && contact.localName !== contact.name ? ` · calls themselves ${contact.name}` : ''
-      const setting = new Setting(containerEl).setName(contact.localName || contact.name || 'Waiting for their device to answer…').setDesc(`${contact.accountId}${own}`)
-      // Listed as ever, the contact looked connected while nothing between the two synced (the device run of 2026-12-04).
+      // Listed as ever, the contact looked connected while nothing between the two synced (the device run of 2026-12-04);
+      // and the contact, why and what to do are one card: in rows of their own they read as two things (0.9.43).
       const unconfirmed = this.plugin.contactUnconfirmed(contact.accountId)
-      if (unconfirmed) setting.settingEl.addClass('mycel-contact-unconfirmed')
-      setting
+      const parent = unconfirmed ? containerEl.createDiv({ cls: 'mycel-contact-card' }) : containerEl
+      new Setting(parent)
+        .setName(contact.localName || contact.name || 'Waiting for their device to answer…')
+        .setDesc(`${contact.accountId}${own}`)
         .addText((text) =>
           text
             .setPlaceholder('Your name for them')
@@ -895,22 +897,25 @@ export class MycelSettingTab extends PluginSettingTab {
               void this.run(() => this.plugin.removeContact(contact.accountId), button)
             })
         )
-      if (unconfirmed) this.reconnectRow(containerEl, contact, unconfirmed)
+      if (unconfirmed) this.reconnectRows(parent, contact, unconfirmed)
     }
   }
 
   /**
-   * Under a contact nothing syncs with until a new friend code (0.9.41): why, a code made for them, and a field of its
-   * own for theirs (0.9.42, the user: the field for new contacts read as making a second one). It takes only their code.
+   * In the card of a contact nothing syncs with until a new friend code (0.9.41): why, a code made for them, and a field
+   * of its own for theirs (0.9.42, the user: the field for new contacts read as making a second one). It takes only their code.
    */
-  private reconnectRow(containerEl: HTMLElement, contact: Contact, unconfirmed: 'theirs' | 'ours'): void {
-    const who = contact.localName || contact.name || 'They'
-    const why = unconfirmed === 'theirs' ? `${who} replaced all their keys.` : `You replaced all your keys, and ${who} still knows the ones before.`
-    const row = new Setting(containerEl)
-      .setName('Not connected')
-      .setDesc(
-        `${why} Nothing you share with each other syncs - either way - until a new friend code goes between you: send ${who} one, or enter the one ${who} sends you. This entry stays, your name for them too.`
-      )
+  private reconnectRows(card: HTMLElement, contact: Contact, unconfirmed: 'theirs' | 'ours'): void {
+    const who = contact.localName || contact.name || 'this contact'
+    const Who = who.charAt(0).toUpperCase() + who.slice(1)
+    const why = unconfirmed === 'theirs' ? `${Who} replaced all their keys.` : `You replaced all your keys, and ${who} still knows the ones before.`
+    card.createEl('p', {
+      cls: 'mycel-contact-warning',
+      text: `Not connected. ${why} Nothing you share with each other syncs - either way - until a new friend code goes between you. This entry stays, your name for them too.`,
+    })
+    new Setting(card)
+      .setName(`Send ${who} a code`)
+      .setDesc('Made for them, and copied.')
       .addButton((button) =>
         button
           .setButtonText('New friend code')
@@ -924,6 +929,9 @@ export class MycelSettingTab extends PluginSettingTab {
               }, button)
           )
       )
+    new Setting(card)
+      .setName(`Or enter the one ${who} sends you`)
+      .setDesc('Only their code is taken here.')
       .addText((text) =>
         text
           .setPlaceholder('Their code')
@@ -944,8 +952,6 @@ export class MycelSettingTab extends PluginSettingTab {
             }, button)
         )
       )
-    row.settingEl.addClass('mycel-contact-unconfirmed', 'mycel-contact-reconnect')
-    row.descEl.addClass('mycel-contact-warning')
   }
 
   /** Every code handed out and not redeemed yet, on whichever device it was made. */
