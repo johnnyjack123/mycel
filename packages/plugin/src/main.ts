@@ -3148,11 +3148,14 @@ export default class MycelPlugin extends Plugin {
     await this.contacts.revokeCode(codeId)
   }
 
-  /** The contact the code is from, and whether they were one already - confirmed anew then (0.9.41). */
-  async redeemContactCode(code: string): Promise<{ accountId: string; again: boolean }> {
+  /**
+   * The contact the code is from, and whether they were one already - confirmed anew then (0.9.41). `from`: entered at
+   * that contact's entry, so only their code is taken (0.9.42).
+   */
+  async redeemContactCode(code: string, from?: string): Promise<{ accountId: string; again: boolean }> {
     if (!this.contacts) throw new Error('Sign in first.')
     const before = new Set(this.contactList().map((contact) => contact.accountId))
-    const accountId = await this.contacts.redeem(code)
+    const accountId = await this.contacts.redeem(code.trim(), Date.now(), from)
     this.renderNoteStatus()
     return { accountId, again: before.has(accountId) }
   }

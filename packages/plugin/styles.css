@@ -1628,8 +1628,13 @@ button.mycel-merge-grip:hover {
 }
 
 .mycel-contact-warning {
-  margin-top: 0.4em;
   color: var(--text-warning);
+}
+
+/* The row under such a contact: why, a code for them, and a field for theirs. */
+.mycel-contact-reconnect {
+  border-top: none;
+  padding-top: 0;
 }
 
 /* The log under This device: the newest entry on top, scrolling in a box of its own. */

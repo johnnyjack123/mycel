@@ -283,12 +283,17 @@ export class Contacts {
    * account id. Redeemed from a contact, the code replaces the keys pinned for
    * them: that is how a contact who replaced their keys is confirmed again.
    */
-  async redeem(code: string, now = Date.now()): Promise<string> {
+  async redeem(code: string, now = Date.now(), from?: string): Promise<string> {
     const decoded = decodeContactCode(code)
     if (!decoded) throw new Error('That is not a contact code.')
     const keys = await contactKeys(decoded.secret)
     const info = await this.api.contactCode(keys.codeId)
     if (info.owner === this.me.accountId) throw new Error('That is your own code.')
+    // Entered at a contact's entry, to connect with them again (0.9.42): anyone else's code would make someone new a
+    // contact there, unasked. Nothing is sent yet, so the code stays theirs to use.
+    if (from !== undefined && info.owner !== from) {
+      throw new Error(`That code is from someone else, not ${this.name(from)}. To add them as a new contact, enter it under "Add a contact".`)
+    }
     const ownerKey = fromBase64(info.publicKey)
     // The account the code's creator is, too - not only its keys.
     const matches = await identityFingerprint(info.owner, ownerKey, fromBase64(info.signingPublicKey)).then(
