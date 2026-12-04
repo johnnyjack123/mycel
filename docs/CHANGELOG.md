@@ -8,6 +8,39 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 0.9 - hardening (from 2026-11-03, spec `docs/PHASE8.md`)
 
+- **0.9.41** (2026-12-04, branch `fix/share-states`) - **the user's findings of the device run with 0.9.40: why a shared
+  note stops syncing is said where it shows, and a network gone is noticed within seconds.** Plugin and server.
+  - **The red cloud the user asked about** came from *Replace all keys*, run five minutes before the vault was deleted
+    (both test vaults' logs, read with the user's leave): the contact took nothing Joni sealed until a new friend code,
+    as designed, so their edit waited unsent - and the one notice about it was easily missed. Now:
+    - **The contact is marked on both sides** in Contacts - *not connected*, why (they replaced their keys, or you did
+      and they still know the ones before: the server now keeps when, `keysReplacedAt`; a code exchange records
+      `confirmedAt`), that nothing shared between the two syncs either way - with *New friend code*: the code is for
+      them, the entry is updated when it is entered, the name given to them kept. Confirmed anew, the notice says
+      "connected again", not "1 contact added".
+    - **A note of a contact who replaced their keys shows an orange cloud** saying so, and that what is written waits.
+  - **A note or folder whose owner deleted the vault it is in says so** (the user's decision: the share goes on for the
+    others during the week, then ends with everyone's copy). The server tells the members when an owner's vault is
+    deleted or taken back (`owner-vault`) and lists them (`GET /shares/owner-deleted`); a device asks on every
+    connection. Said once in the notification center, and on the note's share mark (orange) until it is cleared;
+    when the share ends, its notice says why.
+  - **A network gone is noticed within ten seconds** (the user: the plugin did not notice the internet gone). A socket
+    over a network gone quietly stays open for minutes, and the server's pings the browser answers unseen. Now the
+    device asks after five quiet seconds (`MUX.ping`, answered `pong` ahead of the connection's queue) and gives the
+    connection up after five more without an answer; a phone after fifteen and ten, as agreed. The system saying it is
+    offline ends the connection at once, back online connects at once rather than after the backoff, and a connection
+    that does not open within ten seconds is tried again. An answer late behind a long message doubles the wait for the
+    next connection, so a slow line is not given up on for good. A server before 0.9.41 answers the ping as unknown,
+    which serves as well.
+  - **The user's scenario run as a test** (their question): the keys replaced, the contact not confirming them, the
+    vault deleted and its week over - the contact keeps every note as its own, with what it wrote while waiting, and
+    nothing is left unsent (`test:replace`).
+  - **Verified**: `test:socket` swallows everything between device and server without closing anything: the connection
+    counts as lost in under two seconds (at 300 ms each in the test), and connects again once the network is back.
+    Checked by putting the bug back: without the check both checks failed. `test:replace` checks both contacts'
+    states, the code for a contact, the entry kept with its name, the member hearing of the deleted vault (said once)
+    and the scenario above; `test:rooms` the members' notice and list, and nothing left after the vault is taken back.
+
 - **0.9.40** (2026-12-01, branch `fix/deleted-vault-card`) - **the user's findings of the device run with 0.9.39, and
   their design for a vault deleted on the server.** The plugin only.
   - **A vault deleted on the server is offered back until its data is gone** (the user: once its window was closed,

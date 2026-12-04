@@ -390,7 +390,9 @@ someone's notes. Treat them as rules, not preferences.
     session, keys and all (`settings.deletedVault`, `account/deletedVault.ts`, 0.9.40): a card at the top of Account
     offers the vault back through it until its data is gone, whatever is signed in meanwhile; taken back anywhere, a
     device whose session was kept syncs again by itself. A start never unlocks that kept session (`openSync`): with no
-    token in the settings the server refuses, and the refusal forgets the keys. A name made anew takes the next generation
+    token in the settings the server refuses, and the refusal forgets the keys. During its week its own shares go on for
+    everyone else in them, who are told so (`owner-vault`, `GET /shares/owner-deleted`, 0.9.41) - once, and on each
+    note's share mark until it is cleared. A name made anew takes the next generation
     of its id (`accountKeys.vaultId(secret, name, generation)`, `replaces`), so a deleted one can no
     longer be restored next to it. Deleting needs the password (a token alone deletes nothing);
     files on the devices are never touched.
@@ -517,6 +519,12 @@ before (`RoomLog.append`, 0.9.1; `headSeq` counts frames still being written,
 `writtenSeq` does not); every other file it writes through `server/src/durable.ts`.
 One server per data folder (`server.lock`), and `accounts.lock` between it and the CLI; a
 stale lock is taken over by one process alone, under a takeover lock (`tryLock`, 0.9.17).
+A connection that went quiet is asked whether it is still there (`MUX.ping`, answered `pong` ahead of the
+connection's queue): five quiet seconds, five more without an answer, and the device gives it up and connects again;
+a phone fifteen and ten (`VaultSocket` `Liveness`, 0.9.41). A browser's WebSocket over a network gone quietly stays
+open for minutes, and the server's own pings it answers unseen. The system's `offline` and `online` events end and
+open a connection at once. An answer late behind a long message doubles the wait for the next connection - never
+judge a connection on time the device did not see (asleep, in the background, the thread busy): ask again instead.
 A whole log and `GET /times` are read at most 8 at a time per account and 24 in all, 256 waiting
 (`RoomHub.heavy`, 0.9.34): read whole, thousands asked for at once filled the server's memory.
 
@@ -760,7 +768,8 @@ people: whoever runs it can read the vaults on it.
   `AttachmentStore.fileState` for any other file, polled: `unsent` while
   anything this device holds is unconfirmed, `waiting` while the server's state
   is unknown (for a file: another device's version on its way), `held` during a
-  recovery, `local` for a file too large for the server. Clicking it opens the
+  recovery, `local` for a file too large for the server, `unconfirmed` (orange,
+  0.9.41) for a note of a contact who replaced their keys. Clicking it opens the
   plugin's menu for that file. Beside it a mark says whether the note is shared
   and whether only to read; a note shared to read only also gets a lock in the
   header of every view showing it - a phone has no status bar.
@@ -853,7 +862,13 @@ adds the note to its own index under the share folder.
   key to them (`Sharing.memberKeys`, 0.9.0) and is asked about over everything
   (`UnknownMembersModal`): a server listing a member of its own would otherwise
   receive every later key. The server refuses a share with anyone else.
-  Removing a contact ends every share between the two.
+  Removing a contact ends every share between the two. After *Replace all keys* nothing shared
+  between the account and a contact syncs, either way, until a new friend code went between
+  them: Contacts marks such a contact on both sides (`Contacts.unconfirmed` - they replaced
+  theirs, `replacedAt`; or this account did, the server's `keysReplacedAt`, after the last
+  exchange, `confirmedAt`) with *New friend code* from the row, which updates the entry and
+  keeps the name given to them; their notes show an orange cloud saying why (0.9.41). Listed
+  as ever, the contact looked connected while nothing synced.
 Presence (cursors, selections) follows from a note being shared: the `shared`
 flag on the index entry, and `DocHandle` only registers awareness while it is
 set. Syncing your own devices never shows a caret: a note nobody else is in
@@ -1053,7 +1068,7 @@ npm run test:recovery  # a server that lost its data, one restored from a backup
 npm run test:account   # the account with real devices: signing the other devices out, the recovery code, 2FA, a vault deleted on the server — in-process server
 npm run test:rollback  # rolling a vault or folder back from the history, the gate, undoing it, swaps on other devices, the Time Machine's timeline — in-process server
 npm run test:timemachine # the past in one device's files, put back byte for byte (after a crash too, and at once while a read from the server hangs), a plugin folder whose folders refuse to go, the vault lock and the device taking it, a restore under it keeping what was written after it, a lock ended while a device was away, the editor read-only with its bar, a synced file's time, the notices, a mark's moment not shown twice beside a tick alike — in-process server
-npm run test:replace   # every key of an account replaced: the vaults and files written anew, the other device, a contact confirming again, a replacement carried on by another device — in-process server
+npm run test:replace   # every key of an account replaced: the vaults and files written anew, the other device, a contact marked unconfirmed on both sides and confirming again with a code made for them, a replacement carried on by another device, then the vault deleted: the contact told, and after its week (`RunningServer.sweep`) keeping every note with what it wrote while unconfirmed — in-process server
 npm run test:join      # a device meeting a vault on the server for the first time: what the comparison finds and what merging will make of it, the copy of the vault, "Not now", the server's version, merging, overwriting the server with this vault, the explorer's marks, a note open in an editor while joining, notes to compare on every device, carrying on after a restart, disconnecting a vault and meeting it again, the local history giving way to its deletion (fake-indexeddb), one Obsidian vault per vault of the server — in-process server
 npm run test:security  # every attack of the audit (docs/AUDIT.md): the server attacked over HTTP and WebSocket, the plugin's paths, links, folders and gate, the backup task — in-process servers
 npm run test:audit2    # every attack of the second audit (docs/AUDIT2.md), a script each, one after another — servers of their own; MYCEL_RESTIC for the backup server's
@@ -1066,7 +1081,7 @@ npm run test:backup    # the backup server's run with real devices and a real re
                        # restic on the PATH or named by MYCEL_RESTIC (where it lies here: docs/PROGRESS.md)
 npm run bench          # what a first sync, a restart, typing and a catch-up cost (docs/PERFORMANCE.md) — servers of its own
 # needs a server that lets tests create accounts:
-npm run test:socket    # the encrypted transport, two devices of one account
+npm run test:socket    # the encrypted transport, two devices of one account; a network gone without a word (a proxy that swallows everything) noticed and connected again
 npm run test:vault     # three devices + a collaborator: accounts, DocStore, binding, sharing, attachments
 npm run test:folders   # a shared folder: its owner, a writer and a reader, devices of each
 ```
@@ -1117,7 +1132,9 @@ the lines both have show no numbers (in jsdom the hit test is told what lies und
 driven over the DevTools protocol showed it with a real mouse and a finger, but made no click from a tap); since 0.9.33
 *Overwrite the server with this vault* in the joining window and its second question, the windows of a backup on this
 device alone, and *Undo in the Time Machine…* landing at the moment before; since 0.9.40 the card of a vault deleted on
-the server and the log in the settings.
+the server and the log in the settings; since 0.9.41 a contact's mark and *New friend code* in Contacts, the orange
+cloud and share mark, Obsidian's window firing `online` and `offline`, and a connection's liveness over a real network
+gone, a laptop asleep and a phone in the background (in `test:socket` a proxy swallows everything instead).
 
 ## Gotchas
 

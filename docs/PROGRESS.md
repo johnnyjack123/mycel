@@ -1,9 +1,9 @@
 # Progress
 
-_Last updated: 2026-12-01 · **Phase: the device run before 1.0.0.** 0.9 - hardening and the
+_Last updated: 2026-12-04 · **Phase: the device run before 1.0.0.** 0.9 - hardening and the
 security audit - is built. The user started afresh on 2026-11-13 and is trying everything on
-real devices. Each thing they find or ask for becomes the next patch: 0.9.19 to 0.9.40 so far.
-Current version: **0.9.40** (on `main`).
+real devices. Each thing they find or ask for becomes the next patch: 0.9.19 to 0.9.41 so far.
+Current version: **0.9.41** (on `main`).
 1.0.0 follows once everything is verified on devices, then publishing, if the user wants it._
 
 ## Where we are
@@ -69,11 +69,12 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 0.9.38 | 11-29 | The sixth audit, on the fixes of 0.9.37: 1 high, 2 medium, 4 low, all fixed (`docs/AUDIT6.md`) - *Replace all keys* trusting an earlier state of the account's records the server handed over (H1), a revocation lost to a catch-up (M2), a damaged frame stopping all sync (L3). |
 | 0.9.39 | 11-30 | The seventh and last audit, narrowed to ordinary use: 1 high, 1 medium, 3 low, all fixed (`docs/AUDIT7.md`) - a folder's notes written under the key of a revoked member once the server was restored (H1); the audit loop before 1.0.0 ends. |
 | 0.9.40 | 12-01 | The user's findings and design: a vault deleted on the server is offered back on a card at the top of Account until its data is gone, the device looking signed out meanwhile; the log shown in the settings; the move-in window saying where *Move it back* puts a note. |
+| 0.9.41 | 12-04 | Found by the user, the cause read from both test vaults' logs: a shared note's red cloud came from *Replace all keys*, not from deleting the vault. Contacts not connected are marked on both sides with *New friend code*; their notes' cloud is orange; a note whose owner deleted the vault says so until it ends; a network gone is noticed within ten seconds (a ping). |
 
 **Next:**
-1. The user installs 0.9.40 (the plugin only; the servers are as in 0.9.39, which the user runs - the compose
-   files of 0.9.34, `security_opt`, `cap_drop`, `cap_add`, are still worth taking over into their own) and tries
-   what is left ("Still to try on devices"). No more features are planned for 1.0.0 (the user: "von meiner Seite
+1. The user installs 0.9.41 - **the plugin and the sync server's image** (it answers the ping, keeps when an account's
+   keys were replaced, and tells members of a deleted vault; the backup server is unchanged; the compose files of 0.9.34,
+   `security_opt`, `cap_drop`, `cap_add`, are still worth taking over into their own) - and tries what is left ("Still to try on devices"). No more features are planned for 1.0.0 (the user: "von meiner Seite
    für v1.0 ready").
 2. **The audits before 1.0.0 are done** (seven; the last, narrowed, on 2026-11-30, fixed as 0.9.39, no eighth round
    as agreed). The next one comes with the next minor or major version (`CLAUDE.md`, Conventions) and reads
@@ -124,11 +125,28 @@ the user runs the new setup and reports back. Each finding or wish was a version
   - Obsidian closed during a disconnect cannot be provoked by hand; `test:load` carries it on.
   - Found: once closed, nothing led back to the window of a vault deleted on the server, and the device stayed signed
     in while nothing synced - the user's design became 0.9.40, with the log shown in the settings, their wish.
+- 2026-12-04, with 0.9.40: the card of a deleted vault, the log in the settings and the move-in window's text work; *Take
+  it back* from the card synced again. Found: a shared note's cloud turned red with nothing saying why - *Replace all keys*
+  five minutes before the deletion, its contact waiting for a new friend code (both test vaults' logs, read with the
+  user's leave); the contact listed as ever, as if connected; the plugin slow to notice the internet gone. All three
+  became 0.9.41, with the user's decision that a share goes on for the others while its owner's vault can be taken back.
 
 ### Still to try on devices
 
 What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newest first. A phone the user tries after
 1.0.0, and the backup server's rarer paths they leave as they are for now (2026-12-01).
+- **0.9.41:**
+  - Contacts on both sides after *Replace all keys*: the contact marked *not connected* with the reason, *New friend
+    code* from its row, the code listed "for" them, entered on the other side: "connected again", the one entry kept
+    with its name, the shared notes syncing again (the existing exchange of 2026-12-04 was made before 0.9.41, so the
+    side that replaced its keys shows nothing for it - the next replacement does);
+  - the orange cloud of a note whose owner replaced their keys, and its tooltip;
+  - a vault holding notes shared with someone deleted on the server: their notice once, the orange share mark and its
+    tooltip on the note (and on a folder's notes), gone again when the vault is taken back; the notice at the end saying
+    why;
+  - the internet gone (the Wi-Fi off, and the router's line pulled with the Wi-Fi still up): "offline" within ten seconds,
+    and back within seconds of the network coming back; after the laptop slept; a large first sync over a slow line
+    not given up on.
 - **0.9.40:**
   - the log under This device: the newest entry on top, growing while the tab is open, the place kept when scrolled
     down to read;
