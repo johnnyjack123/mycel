@@ -368,6 +368,11 @@ export interface AccountBundle {
   wrappedSigningKey: string
   /** A replacement of every key under way: until it is done, the vaults are written anew under the new keys. */
   replacing: KeyReplacement | null
+  /**
+   * When every key was last replaced (0.9.41): a contact confirmed before knows the keys from before, and nothing
+   * shared between the two syncs until a new friend code. Missing from a server before it, and for a replacement before it.
+   */
+  keysReplacedAt?: number | null
 }
 
 // --- replacing every key ---------------------------------------------------------------
@@ -949,7 +954,9 @@ export interface AcceptRequest {
  * the account. `contact-replaced`: a contact replaced every key - nothing is
  * sealed to them or taken from them until they are confirmed again; its notice
  * names them (`ContactNotice`). The server's word, so only ever a reason to
- * trust less.
+ * trust less. `owner-vault` (0.9.41): a vault owning a note or folder shared
+ * with the account was deleted on the server or taken back - asked again
+ * (`OwnerVaultDeleted`); no payload.
  */
 export type NotifyKind =
   | 'share-added'
@@ -963,6 +970,7 @@ export type NotifyKind =
   | 'folder-changed'
   | 'folder-removed'
   | 'vault-lock'
+  | 'owner-vault'
 
 export interface ShareNotice {
   docId: string
@@ -1005,7 +1013,12 @@ export interface VaultLockNotice {
   lock: VaultLockInfo | null
 }
 
-export type Notice = ShareNotice | ContactNotice | FolderNotice | VaultLockNotice
+/** For `owner-vault`: whose vault was deleted or taken back. */
+export interface OwnerVaultNotice {
+  owner: string
+}
+
+export type Notice = ShareNotice | ContactNotice | FolderNotice | VaultLockNotice | OwnerVaultNotice
 
 // --- the vault lock ------------------------------------------------------------------
 // While the Time Machine shows the past in the files of one device, or applies it,
@@ -1190,6 +1203,23 @@ export interface IncomingFoldersResponse {
  * `vault-deleted`: the owner's vault was deleted on the server (0.9.24).
  */
 export type ForkReason = 'revoked' | 'detached' | 'owner-removed' | 'vault-deleted'
+
+/**
+ * A note or folder shared with this account whose owner deleted the vault it is in (0.9.41): it goes on for everyone
+ * else in it until `purgeAt`, and gets everything back if its owner takes the vault back; then it ends, each keeping a
+ * copy. Only ever a hint - the server could say it of anything - and nothing is decided by it.
+ */
+export interface OwnerVaultDeleted {
+  /** `doc:` or `fld:`. */
+  room: string
+  owner: string
+  deletedAt: number
+  purgeAt: number
+}
+
+export interface OwnerVaultsDeletedResponse {
+  rooms: OwnerVaultDeleted[]
+}
 
 export interface ForkSummary {
   docId: string

@@ -121,7 +121,8 @@
   color: var(--text-muted);
 }
 
-.mycel-share-status.is-read-only {
+.mycel-share-status.is-read-only,
+.mycel-share-status.is-warning {
   color: var(--color-orange);
 }
 
@@ -141,7 +142,8 @@
   color: var(--text-muted);
 }
 
-.mycel-note-status.is-held {
+.mycel-note-status.is-held,
+.mycel-note-status.is-unconfirmed {
   color: var(--color-orange);
 }
 
@@ -1617,6 +1619,17 @@ button.mycel-merge-grip:hover {
   display: block;
   margin: 0.75em 0;
   cursor: pointer;
+}
+
+/* A contact nothing syncs with until a new friend code (0.9.41): marked where the contact is listed. */
+.mycel-contact-unconfirmed {
+  border-left: 3px solid var(--color-orange);
+  padding-left: 0.75em;
+}
+
+.mycel-contact-warning {
+  margin-top: 0.4em;
+  color: var(--text-warning);
 }
 
 /* The log under This device: the newest entry on top, scrolling in a box of its own. */

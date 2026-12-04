@@ -52,6 +52,7 @@ import {
   type ImportRequest,
   type IncomingFoldersResponse,
   type IncomingSharesResponse,
+  type OwnerVaultsDeletedResponse,
   type AccountBundle,
   type LoginRequest,
   type OwnedRoomsResponse,
@@ -580,6 +581,7 @@ export function createHttpApp(
       const body = (request.body ?? {}) as Partial<VaultDeleteRequest>
       await accounts.deleteVault(accountId, request.params.vaultId, { loginKey: body.loginKey }, body.sealedBy, VAULT_DELETE_GRACE_MS, now())
       hub.closeVault(accountId, request.params.vaultId)
+      hub.tellMembersOfVault(accountId, request.params.vaultId)
       const account = await accounts.get(accountId)
       if (!account) throw new AccountError(401, 'unknown account')
       return changed(accountId, accounts.bundle(account))
@@ -591,6 +593,7 @@ export function createHttpApp(
     if (!accountId) return undefined
     const restored = accounts.bundle(await accounts.restoreVault(accountId, request.params.vaultId, 'owner'))
     hub.vaultRestored(request.params.vaultId)
+    hub.tellMembersOfVault(accountId, request.params.vaultId)
     return changed(accountId, restored)
   })
 
@@ -687,6 +690,13 @@ export function createHttpApp(
     const accountId = await user(request, reply)
     if (!accountId) return undefined
     return { shares: await hub.incoming(accountId) }
+  })
+
+  // Before `/:docId`, which would take its name for a note's.
+  app.get(`${API.shares}/owner-deleted`, async (request, reply): Promise<OwnerVaultsDeletedResponse | undefined> => {
+    const accountId = await user(request, reply)
+    if (!accountId) return undefined
+    return { rooms: await hub.ownerVaultsDeleted(accountId) }
   })
 
   app.get<{ Params: DocParams }>(`${API.shares}/:docId`, async (request, reply) => {

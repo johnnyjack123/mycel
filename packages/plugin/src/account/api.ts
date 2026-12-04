@@ -44,6 +44,7 @@ import {
   type ImportRequest,
   type IncomingFoldersResponse,
   type IncomingSharesResponse,
+  type OwnerVaultsDeletedResponse,
   type KeysResponse,
   type LoginRequest,
   type LogResponse,
@@ -282,6 +283,11 @@ export class ConnectApi {
 
   incoming(): Promise<IncomingSharesResponse> {
     return this.call('GET', `${API.shares}/incoming`)
+  }
+
+  /** Notes and folders shared with this account whose owner deleted the vault they are in (0.9.41). */
+  ownerVaultsDeleted(): Promise<OwnerVaultsDeletedResponse> {
+    return this.call('GET', `${API.shares}/owner-deleted`)
   }
 
   members(docId: string): Promise<ShareMembersResponse> {

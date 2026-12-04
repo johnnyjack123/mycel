@@ -26,6 +26,8 @@ import { setupVaultConnection } from './wshub.js'
 export interface RunningServer {
   port: number
   close(): Promise<void>
+  /** A sweep now, as if it were `now`: the self-tests reach past a deleted vault's week this way. */
+  sweep(now?: number): Promise<void>
 }
 
 export interface StartOptions {
@@ -260,6 +262,7 @@ export async function startServer(config: ServerConfig, options: StartOptions = 
 
   return {
     port,
+    sweep: (now?: number) => hub.sweep(now),
     async close() {
       clearInterval(sweeper)
       // Upgraded sockets are no longer the HTTP server's to wait for.

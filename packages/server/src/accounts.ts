@@ -81,6 +81,8 @@ export interface StoredAccount {
   wrappedSigningKey: string
   /** A replacement of every key under way (`replaceKeys`). */
   replacing?: KeyReplacement
+  /** When every key was last replaced: its devices tell which contacts still know the keys before (0.9.41). */
+  keysReplacedAt?: number
 }
 
 export interface StoredBackupKey {
@@ -861,7 +863,8 @@ export class AccountStore {
       backupKeys: Object.entries(account.backupKeys ?? {})
         .map(([id, key]) => ({ id, vaultId: key.vaultId, label: key.label, createdAt: key.createdAt, lastUsedAt: key.lastUsedAt }))
         .sort((a, b) => a.createdAt - b.createdAt),
-      replacing: account.replacing ?? null
+      replacing: account.replacing ?? null,
+      keysReplacedAt: account.keysReplacedAt ?? null
     }
   }
 
@@ -950,6 +953,7 @@ export class AccountStore {
         signingPublicKey: replacing.signingPublicKey,
         vaults: Object.fromEntries(ids.map((id) => [id, replacing.vaults[id] as string]))
       }
+      account.keysReplacedAt = now
       account.sessions = sessionOf(account) + 1
       dropBackupKeys(data, account)
       return account

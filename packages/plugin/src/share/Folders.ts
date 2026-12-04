@@ -13,6 +13,7 @@ import {
   type FolderRotation,
   type FolderStateResponse,
   type FolderTie,
+  type ForkReason,
   type IncomingFolder,
   type IndexEntry,
   type NoteRotation,
@@ -119,7 +120,7 @@ export type FolderNews =
   | { kind: 'stays-yours'; folderPath: string; path: string }
   | { kind: 'not-yours'; path: string; owner: string }
   | { kind: 'accepted'; path: string; owner: string }
-  | { kind: 'ended'; path: string; owner: string; kept: number }
+  | { kind: 'ended'; path: string; owner: string; kept: number; reason?: ForkReason }
   /** For the owner: someone the folder is shared with left it. */
   | { kind: 'left'; path: string; who: string }
   /** The notes a note moved into a folder links to went along. */
@@ -1971,14 +1972,16 @@ export class Folders {
     this.index.setFolder(folderId, { ...folder, endedAt: Date.now(), updatedAt: Date.now() })
     await this.close(folderId)
     let kept = 0
+    let reason: ForkReason | undefined
     for (const { docId, entry } of this.index.live()) {
       if (entry.folder !== folderId) continue
       await this.keepOrFork(docId)
+      reason ??= this.sharing.endReason(docId)
       kept += 1
     }
     log.info(`${folder.path}: the share of the folder with ${folder.owner} ended, ${kept} note(s) kept`)
     // Deleted on another device of this account, nothing is kept: the notice must not say otherwise.
-    if (!parting) this.news({ kind: 'ended', path: folder.path, owner: this.sharing.nameOf(folder.owner), kept })
+    if (!parting) this.news({ kind: 'ended', path: folder.path, owner: this.sharing.nameOf(folder.owner), kept, reason })
   }
 
   private async keepOrFork(docId: string): Promise<void> {

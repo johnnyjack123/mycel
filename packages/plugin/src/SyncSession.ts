@@ -6,6 +6,7 @@ import {
   type FolderNotice,
   type Notice as ServerNotice,
   type NotifyKind,
+  type OwnerVaultDeleted,
   type ShareNotice,
   type VaultLockNotice
 } from '@mycel/shared'
@@ -34,7 +35,7 @@ import { ReviewStore, type Review } from './sync/Reviews.js'
 import { StateStore } from './sync/StateStore.js'
 import { Trash } from './sync/Trash.js'
 import { VaultIndex } from './sync/VaultIndex.js'
-import { VaultSocket, type SocketStatus } from './sync/VaultSocket.js'
+import { VaultSocket, type Liveness, type SocketStatus } from './sync/VaultSocket.js'
 import { log } from './log.js'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -66,6 +67,8 @@ export interface SyncTiming {
   sharedFilesClaimMs: number
   /** Changes of the vault index are applied together, this long after the last one. */
   indexApplyMs: number
+  /** When the connection counts as gone; a desktop's when not given, none at all for null. */
+  liveness?: Liveness | null
 }
 
 /**
@@ -121,6 +124,10 @@ export interface SyncHost {
   contactConfirmed(account: string): void
   /** A contact replaced every key, on their signed word. */
   contactReplaced(account: string): void
+  /** Owners' vaults deleted that this device had not heard of (0.9.41): said once. */
+  ownerVaultNews?(rooms: OwnerVaultDeleted[]): void
+  /** Which shared notes' owners deleted their vault changed: the status bar and the settings are drawn again. */
+  ownerVaultsChanged?(): void
 
   // What the host draws again.
   status(session: SyncSession, status: SocketStatus): void
@@ -227,17 +234,23 @@ export class SyncSession {
     this.backups = backups
     const index = new VaultIndex(vault.vaultId, (path, generation) => keys.docId(path, generation))
     this.index = index
-    const socket = new VaultSocket(host.serverUrl, vault.vaultId, () => host.token(), {
-      notify: (kind, payload) => this.notified(kind, payload),
-      revoked: (room) =>
-        void (roomKind(room) === 'fld' ? this.folders?.onRevoked(room) : this.sharing?.onRevoked(room))?.then(() => host.editors.refresh()),
-      denied: (room, reason) => log.error(`${room} was refused: ${reason}`),
-      diverged: (room) => this.recovery?.diverged(room),
-      signedOut: () => host.signedOut(socket),
-      vaultDeleted: () => host.vaultDeleted(),
-      locked: () => host.locked(),
-      full: (room) => host.full(room)
-    })
+    const socket = new VaultSocket(
+      host.serverUrl,
+      vault.vaultId,
+      () => host.token(),
+      {
+        notify: (kind, payload) => this.notified(kind, payload),
+        revoked: (room) =>
+          void (roomKind(room) === 'fld' ? this.folders?.onRevoked(room) : this.sharing?.onRevoked(room))?.then(() => host.editors.refresh()),
+        denied: (room, reason) => log.error(`${room} was refused: ${reason}`),
+        diverged: (room) => this.recovery?.diverged(room),
+        signedOut: () => host.signedOut(socket),
+        vaultDeleted: () => host.vaultDeleted(),
+        locked: () => host.locked(),
+        full: (room) => host.full(room)
+      },
+      host.timing.liveness
+    )
     // A restore from the Time Machine starts the sync under the lock it holds: named before anything is sent.
     const held = host.heldLock()
     if (held) socket.holdLock(held)
@@ -345,7 +358,9 @@ export class SyncSession {
         },
         approveFiles: (docId) => this.sharedFiles?.approve(docId),
         claimLinks: async (docId) => this.linkClaims?.claimAll(docId),
-        marked: (event) => accountSettings.addEvent(event)
+        marked: (event) => accountSettings.addEvent(event),
+        ownerVaultNews: (rooms) => host.ownerVaultNews?.(rooms),
+        ownerVaultsChanged: () => host.ownerVaultsChanged?.()
       },
       contacts
     )
@@ -437,7 +452,11 @@ export class SyncSession {
         this.attachments?.setOptions(host.attachmentOptions())
         host.settingsChanged(remote)
       }),
-      socket.onStatus((status) => host.status(this, status)),
+      socket.onStatus((status) => {
+        // Told while this device was away, an owner's vault deleted or taken back is asked about on every connection.
+        if (status === 'connected') void this.sharing?.checkOwnerVaults()
+        host.status(this, status)
+      }),
       index.onChange(() => this.scheduleIndexApply()),
       attachmentIndex.onChange(() => this.scheduleIndexApply()),
       attachments.onTransfer(() => host.transfer())
@@ -505,6 +524,9 @@ export class SyncSession {
       case 'share-changed':
       case 'share-removed':
         void this.sharing?.onNotify(kind, payload as ShareNotice).then(() => this.host.editors.refresh())
+        return
+      case 'owner-vault':
+        void this.sharing?.checkOwnerVaults()
         return
       case 'vault-lock':
         // The account's other vaults are locked and unlocked on the same socket's account.

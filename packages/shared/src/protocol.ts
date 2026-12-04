@@ -201,6 +201,12 @@ export const MUX = {
   watch: 6,
   /** room (empty), varUint count, then varString room each: no longer watched - held open, or gone. */
   unwatch: 7,
+  /**
+   * room (empty): is the connection still there? Answered with `pong` at once (0.9.41). A browser's WebSocket says
+   * nothing while a network gone quietly leaves it open for minutes, and the server's own pings it answers unseen.
+   * A server before 0.9.41 answers `error` - which says as much.
+   */
+  ping: 8,
 
   // server -> client
   /** room, varUint seq, varUint ts, varUint epoch, varUint8Array ciphertext */
@@ -237,7 +243,9 @@ export const MUX = {
    * up what the server lets an account store (`MYCEL_QUOTA_MB`): the device
    * keeps it and offers it again later.
    */
-  full: 21
+  full: 21,
+  /** room (empty) - the answer to `ping`. */
+  pong: 22
 } as const
 
 export type MuxMessage = (typeof MUX)[keyof typeof MUX]

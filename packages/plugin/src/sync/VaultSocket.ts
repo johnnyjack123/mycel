@@ -306,6 +306,26 @@ interface Registration {
 
 export type SocketStatus = 'connecting' | 'connected' | 'disconnected'
 
+/**
+ * When a connection counts as gone (0.9.41, the user: within ten seconds): nothing heard for `idleMs` asks the server
+ * (`MUX.ping`), and no answer within `answerMs` ends the connection. A network gone without a word - the Wi-Fi away,
+ * the router's line down - left the socket open for minutes, the device saying "synced" meanwhile.
+ */
+export interface Liveness {
+  idleMs: number
+  answerMs: number
+}
+
+export const DESKTOP_LIVENESS: Liveness = { idleMs: 5_000, answerMs: 5_000 }
+/** A phone asks a third as often: every message keeps its radio awake (the user, 2026-12-04: 15 s). */
+export const PHONE_LIVENESS: Liveness = { idleMs: 15_000, answerMs: 10_000 }
+/** A connection not open after this long is given up and tried again: one begun while offline waits for good. */
+const CONNECT_TIMEOUT_MS = 10_000
+/** A connection lost for want of an answer waits twice as long on the next one, up to this many times as long. */
+const MAX_PATIENCE = 16
+/** Up this long, a connection has shown its answers come: the patience starts afresh. */
+const PATIENCE_RESET_MS = 60_000
+
 const never = new Promise<void>(() => undefined)
 
 export class VaultSocket {
@@ -328,13 +348,47 @@ export class VaultSocket {
   private readonly toUnwatch = new Set<string>()
   private watchTimer: number | null = null
   private readonly changedListeners = new Set<(room: string, headSeq: number) => void>()
+  /** Closed by the server on purpose - signed out, the vault deleted: only `reconnect` opens it again, never the network coming back. */
+  private parked = false
+  /** When the open connection last brought anything, and when it was asked whether it is still there (`MUX.ping`). */
+  private heardAt = 0
+  private askedAt: number | null = null
+  private sentBefore = 0
+  private tickAt = 0
+  private livenessTimer: number | null = null
+  private connectTimer: number | null = null
+  private openedSocket: WebSocket | null = null
+  private pingUnknown = false
+  /**
+   * How many times as long as `answerMs` an answer may take: doubled after each connection lost for want of one. An
+   * answer waits behind whatever the server sends before it, and on a slow line a large snapshot took longer than the
+   * wait - the connection was given up, the snapshot sent again, and given up again, for good.
+   */
+  private patience = 1
+  private readonly network: { online: () => void; offline: () => void } | null
 
   constructor(
     private readonly serverUrl: string,
     private readonly vaultId: string,
     private readonly token: () => string,
-    private readonly handlers: SocketHandlers = {}
-  ) {}
+    private readonly handlers: SocketHandlers = {},
+    private readonly liveness: Liveness | null = DESKTOP_LIVENESS
+  ) {
+    // What the system says of its network is quicker still, when it knows: a cable pulled, the Wi-Fi off.
+    const target = typeof window !== 'undefined' && typeof window.addEventListener === 'function' ? window : null
+    this.network = target
+      ? {
+          online: () => this.networkBack(),
+          offline: () => {
+            if (this.ws) this.lose(this.ws, 'the device went offline')
+          }
+        }
+      : null
+    if (target && this.network) {
+      target.addEventListener('online', this.network.online)
+      target.addEventListener('offline', this.network.offline)
+    }
+  }
 
   get connected(): boolean {
     return this.ws?.readyState === WebSocket.OPEN
@@ -368,10 +422,17 @@ export class VaultSocket {
     }
     socket.binaryType = 'arraybuffer'
     this.ws = socket
+    this.connectTimer = window.setTimeout(() => {
+      this.connectTimer = null
+      if (socket.readyState === WebSocket.CONNECTING) this.lose(socket, `no connection after ${CONNECT_TIMEOUT_MS / 1000} s`)
+    }, CONNECT_TIMEOUT_MS)
 
     socket.onopen = () => {
+      if (this.ws !== socket) return
       this.retries = 0
+      this.openedSocket = socket
       log.info(`connected to ${this.serverUrl}, ${this.registrations.size} room(s)`)
+      this.watchLiveness(socket)
       this.emit('connected')
       // Before anything is pushed: the server handles a connection's messages in order.
       if (this.lockId) this.sendHoldLock(this.lockId)
@@ -382,30 +443,129 @@ export class VaultSocket {
       this.sendWatch(Array.from(this.watched))
     }
     socket.onmessage = (event: MessageEvent) => {
+      if (this.ws !== socket) return
+      this.heardAt = Date.now()
+      this.askedAt = null
       this.receive(new Uint8Array(event.data as ArrayBuffer))
     }
-    socket.onclose = (event: CloseEvent) => {
-      const signedOut = event.code === CLOSE_SIGNED_OUT && this.handlers.signedOut !== undefined
-      const deleted = event.code === CLOSE_VAULT_DELETED
-      if (!this.closed) {
-        log.info(`disconnected (${event.code}${event.reason ? ` ${event.reason}` : ''})${signedOut || deleted ? '' : `, retry ${this.retries + 1}`}`)
-      }
-      this.ws = null
-      for (const registration of this.registrations.values()) this.resetSync(registration)
-      this.emit('disconnected')
-      // Retrying with the same token would only be closed again.
-      if (signedOut && !this.closed) this.handlers.signedOut?.()
-      else if (deleted) {
-        if (!this.closed) {
-          log.warn('the vault was deleted on the server: nothing syncs any more')
-          this.handlers.vaultDeleted?.()
-        }
-      } else this.scheduleReconnect()
-    }
+    socket.onclose = (event: CloseEvent) => this.closedWith(socket, event.code, event.reason)
     socket.onerror = () => {
       // `onclose` always follows, which is where the reconnect lives.
       socket.close()
     }
+  }
+
+  private closedWith(socket: WebSocket, code: number, reason: string): void {
+    // A connection given up on (`lose`) is no longer this one's to report.
+    if (this.ws !== socket) return
+    this.stopLiveness()
+    // Not even opened: the network is down, not slow - the next connection is judged as quickly as ever.
+    if (this.openedSocket !== socket) this.patience = 1
+    const signedOut = code === CLOSE_SIGNED_OUT && this.handlers.signedOut !== undefined
+    const deleted = code === CLOSE_VAULT_DELETED
+    if (!this.closed) {
+      log.info(`disconnected (${code}${reason ? ` ${reason}` : ''})${signedOut || deleted ? '' : `, retry ${this.retries + 1}`}`)
+    }
+    this.ws = null
+    this.parked = signedOut || deleted
+    for (const registration of this.registrations.values()) this.resetSync(registration)
+    this.emit('disconnected')
+    // Retrying with the same token would only be closed again.
+    if (signedOut && !this.closed) this.handlers.signedOut?.()
+    else if (deleted) {
+      if (!this.closed) {
+        log.warn('the vault was deleted on the server: nothing syncs any more')
+        this.handlers.vaultDeleted?.()
+      }
+    } else this.scheduleReconnect()
+  }
+
+  /**
+   * Gives a connection up without waiting for it to close: a network gone quietly closes nothing for minutes. What
+   * was in flight is sent again on the next one, as after any close.
+   */
+  private lose(socket: WebSocket, why: string): void {
+    if (this.ws !== socket) return
+    socket.onopen = null
+    socket.onmessage = null
+    socket.onclose = null
+    socket.onerror = null
+    try {
+      socket.close()
+    } catch {
+      // Closing a socket that never opened may throw; it is let go of either way.
+    }
+    this.closedWith(socket, 1006, why)
+  }
+
+  private watchLiveness(socket: WebSocket): void {
+    if (this.connectTimer !== null) window.clearTimeout(this.connectTimer)
+    this.connectTimer = null
+    const live = this.liveness
+    if (!live) return
+    const openedAt = Date.now()
+    this.heardAt = openedAt
+    this.askedAt = null
+    this.sentBefore = 0
+    this.tickAt = openedAt
+    const step = Math.max(100, Math.min(1_000, Math.floor(Math.min(live.idleMs, live.answerMs) / 4)))
+    this.livenessTimer = window.setInterval(() => {
+      if (this.ws !== socket || socket.readyState !== WebSocket.OPEN) return
+      const now = Date.now()
+      // Timers held back - the machine asleep, the app in the background, the thread busy: nothing is judged on time
+      // that passed unseen, since what arrived meanwhile may still wait to be read. Asked afresh instead.
+      const unseen = now - this.tickAt > step * 4
+      this.tickAt = now
+      if (unseen) {
+        this.askedAt = null
+        this.heardAt = now - live.idleMs
+      }
+      if (now - openedAt >= PATIENCE_RESET_MS) this.patience = 1
+      // Something long on its way out: as long as it moves, the connection is there - an answer queues behind it.
+      const sending = socket.bufferedAmount
+      if (sending > 0 && sending < this.sentBefore) {
+        this.heardAt = now
+        this.askedAt = null
+      }
+      this.sentBefore = sending
+      if (this.askedAt !== null) {
+        if (now - this.askedAt >= live.answerMs * this.patience) {
+          this.patience = Math.min(this.patience * 2, MAX_PATIENCE)
+          this.lose(socket, `no answer from the server within ${Math.round((now - this.askedAt) / 1000)} s`)
+        }
+        return
+      }
+      if (now - this.heardAt >= live.idleMs) {
+        this.askedAt = now
+        this.send((encoder) => {
+          encoding.writeVarUint(encoder, MUX.ping)
+          encoding.writeVarString(encoder, '')
+        })
+      }
+    }, step)
+  }
+
+  private stopLiveness(): void {
+    if (this.livenessTimer !== null) window.clearInterval(this.livenessTimer)
+    this.livenessTimer = null
+    if (this.connectTimer !== null) window.clearTimeout(this.connectTimer)
+    this.connectTimer = null
+  }
+
+  /**
+   * The system says its network is back: connected again at once rather than after the backoff, which reached half a
+   * minute. A connection that still looks open is asked at once - the network it ran over may be another one now.
+   */
+  private networkBack(): void {
+    if (this.closed || this.parked) return
+    if (this.ws) {
+      if (this.ws.readyState === WebSocket.OPEN && this.askedAt === null) this.heardAt = 0
+      return
+    }
+    if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer)
+    this.reconnectTimer = null
+    this.retries = 0
+    this.connect()
   }
 
   /**
@@ -431,6 +591,7 @@ export class VaultSocket {
    * the server could not be asked - after the backoff, as any retry.
    */
   reconnect(tokenHolds = true): void {
+    this.parked = false
     if (!tokenHolds) {
       this.scheduleReconnect()
       return
@@ -573,9 +734,17 @@ export class VaultSocket {
       return
     }
     if (type === MUX.error) {
-      log.error(`server error: ${decoding.readVarString(decoder)}`)
+      const error = decoding.readVarString(decoder)
+      // A server before 0.9.41 answers `ping` so - an answer all the same.
+      if (error === `unknown message type ${MUX.ping}`) {
+        if (!this.pingUnknown) log.info('the server answers pings as unknown: a version before 0.9.41')
+        this.pingUnknown = true
+        return
+      }
+      log.error(`server error: ${error}`)
       return
     }
+    if (type === MUX.pong) return
 
     const room = decoding.readVarString(decoder)
     if (type === MUX.changed) {
@@ -1398,6 +1567,11 @@ export class VaultSocket {
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
+    }
+    this.stopLiveness()
+    if (this.network) {
+      window.removeEventListener('online', this.network.online)
+      window.removeEventListener('offline', this.network.offline)
     }
     for (const room of Array.from(this.registrations.keys())) this.unregister(room)
     this.statusListeners.clear()

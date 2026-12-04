@@ -9,9 +9,11 @@ import {
   roomSubject,
   snapshotAad,
   type FolderTie,
+  type ForkReason,
   type ForkResponse,
   type IncomingShare,
   type NotifyKind,
+  type OwnerVaultDeleted,
   type Rotation,
   type ShareMembersResponse,
   type ShareNotice,
@@ -76,6 +78,10 @@ export interface SharingOptions {
   claimLinks?: (docId: string) => Promise<void>
   /** A share begun or ended, worth a mark in the Time Machine at the moment before it (0.9.29). */
   marked?: (event: { kind: 'shared' | 'share-ended'; at: number; docId: string; path: string }) => void
+  /** Owners' vaults deleted that this device had not heard of: said once (0.9.41). */
+  ownerVaultNews?: (rooms: OwnerVaultDeleted[]) => void
+  /** What `ownerVaultDeleted` says changed: whatever shows it is drawn again. */
+  ownerVaultsChanged?: () => void
 }
 
 /** A note or a folder of this account's, whose members a new key is sealed to. */
@@ -109,6 +115,13 @@ function replacedMessage(names: string[]): string {
   return `${names.join(', ')} replaced their keys. Exchange a new friend code with ${names.length === 1 ? 'them' : 'each of them'} first - until then nothing is sealed to them.`
 }
 
+/** Said after "The share … ended" when the server said why, and the why is not plain from who ended it. */
+export function endedBecause(reason: ForkReason | undefined, owner: string): string {
+  if (reason === 'vault-deleted') return `: ${owner} deleted the vault it was in on the server`
+  if (reason === 'owner-removed') return `: ${owner}'s account was removed from the server`
+  return ''
+}
+
 function titleOf(path: string): string {
   return (path.split('/').pop() ?? path).replace(/\.md$/, '') || 'Shared note'
 }
@@ -119,6 +132,9 @@ export class Sharing {
   private readonly detaching = new Set<string>()
   private incomingRunning: Promise<unknown> = Promise.resolve()
   private incomingQueued: Promise<number> | null = null
+  private readonly endReasons = new Map<string, ForkReason>()
+  /** Notes and folders shared with this account whose owner deleted the vault they are in, by room (`checkOwnerVaults`). */
+  private ownerDeleted = new Map<string, OwnerVaultDeleted>()
 
   constructor(
     private readonly api: ConnectApi,
@@ -732,9 +748,48 @@ export class Sharing {
     const file = await this.endShare(docId)
     if (!first || (entry.folder && this.options.folderOver?.(entry.folder))) return
     new Notice(
-      `The share of "${titleOf(entry.path)}" with ${this.nameOf(entry.owner)} ended.${file ? ' Your copy is kept as a note of your own, with its history.' : ''}`,
+      `The share of "${titleOf(entry.path)}" with ${this.nameOf(entry.owner)} ended${endedBecause(this.endReason(docId), this.nameOf(entry.owner))}.${file ? ' Your copy is kept as a note of your own, with its history.' : ''}`,
       12_000
     )
+  }
+
+  /** Why the share of a note ended, as the server kept it; undefined when it did not say. */
+  endReason(docId: string): ForkReason | undefined {
+    return this.endReasons.get(docId)
+  }
+
+  /**
+   * Asks the server which notes and folders shared with this account belong to a vault its owner deleted (0.9.41).
+   * Each goes on for everyone in it until the vault's week is over: only shown, nothing decided by it.
+   */
+  async checkOwnerVaults(): Promise<void> {
+    let rooms: OwnerVaultDeleted[]
+    try {
+      rooms = (await this.api.ownerVaultsDeleted()).rooms
+    } catch (error) {
+      // A server before 0.9.41 knows no such question; unreachable, it is asked on the next connection.
+      log.debug(`asking about owners' deleted vaults failed: ${error instanceof Error ? error.message : String(error)}`)
+      return
+    }
+    const valid = (rooms ?? []).filter(
+      (each) => typeof each.room === 'string' && typeof each.owner === 'string' && Number.isFinite(each.deletedAt) && Number.isFinite(each.purgeAt)
+    )
+    const before = this.ownerDeleted
+    this.ownerDeleted = new Map(valid.map((each) => [each.room, each]))
+    const news = valid.filter((each) => before.get(each.room)?.deletedAt !== each.deletedAt)
+    if (news.length > 0) {
+      log.info(`${news.length} note(s) or folder(s) shared with this account belong to a vault its owner deleted; they go on until it is cleared`)
+      this.options.ownerVaultNews?.(news)
+    }
+    if (news.length > 0 || before.size !== this.ownerDeleted.size) this.options.ownerVaultsChanged?.()
+  }
+
+  /** Whether the owner of a note shared with this account deleted the vault it is in - its own share's, or its folder's. */
+  ownerVaultDeleted(docId: string): OwnerVaultDeleted | null {
+    const own = this.ownerDeleted.get(docRoom(docId))
+    if (own) return own
+    const folder = this.store.entry(docId)?.folder
+    return folder ? (this.ownerDeleted.get(folderRoom(folder)) ?? null) : null
   }
 
   /** This account leaves a share by deleting its copy. */
@@ -808,6 +863,7 @@ export class Sharing {
       if (!(error instanceof ApiError) || error.status !== 404) throw error
     }
     const target = kept?.forkedTo ?? (await this.store.nextDocId(entry.path))
+    if (kept?.reason) this.endReasons.set(docId, kept.reason)
     log.info(
       `${entry.path}: share with ${entry.owner} ended (${kept?.reason ?? 'nothing kept on the server'})${kept?.forkedTo ? ', another device forked it already' : `, ${kept?.log?.frames.length ?? 0} kept change(s)`}`
     )

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { check, delay, Device, eventually, finish, useServer } from './harness.mjs'
 
-const { docRoom, frameAad } = await import('@mycel/shared')
+const { VAULT_DELETE_GRACE_MS, docRoom, frameAad } = await import('@mycel/shared')
 type InboxItem = import('@mycel/shared').InboxItem
 const { contentHash, decrypt, fromBase64 } = await import('@mycel/shared/crypto')
 const { KeyRing } = await import('../src/account/KeyRing.js')
@@ -120,6 +120,14 @@ try {
   )
   check(!A1.replacing, 'the vaults are written anew, and the keys before let go of')
   check(await A1.boot(), 'A starts again under the new keys')
+  // Listed as ever, the contact looked connected on both sides while nothing synced between them (0.9.41).
+  check(
+    C.contacts?.unconfirmed(A1.accountId, C.keysReplacedAt) === 'theirs' &&
+      A1.keysReplacedAt !== null &&
+      A1.contacts?.unconfirmed(C.accountId, A1.keysReplacedAt) === 'ours',
+    "both sides say they are not connected: C because A replaced its keys, A because C still knows the ones before",
+    { c: C.contacts?.unconfirmed(A1.accountId, C.keysReplacedAt), a: A1.contacts?.unconfirmed(C.accountId, A1.keysReplacedAt), at: A1.keysReplacedAt }
+  )
   check(A1.vault.text('Mine.md') === 'mine\nsecond version\n' && same(A1.vault.bytes('pic.png'), picture), 'its notes and files are as they were')
   const after = A1.keys as Ring
   const withBefore = await opensWith(A1, before, mine)
@@ -156,9 +164,24 @@ try {
   )
   check(refused?.includes('replaced their keys') === true, 'and seals nothing to A meanwhile', refused)
 
-  await befriend(A1, C)
+  // The code made from the contact's entry, for them: the entry is updated, the name given to them kept.
+  C.contacts?.rename(A1.accountId, 'Anna from work')
+  const forC = await (A1.contacts as NonNullable<typeof A1.contacts>).createCode(Date.now(), C.accountId)
+  check(
+    (await A1.contacts?.openCodes())?.some((open) => open.code === forC && open.for === C.accountId) === true,
+    'a code made to connect a contact again says whom it is for'
+  )
+  await C.contacts?.redeem(forC)
+  await eventually(async () => (await C.contacts?.processInbox()) !== undefined && (await A1.contacts?.processInbox()) !== undefined)
   await C.renewing
   check(C.contacts?.isReplaced(A1.accountId) === false, "a new friend code confirms A's new keys")
+  check(
+    C.contacts?.unconfirmed(A1.accountId, C.keysReplacedAt) === null &&
+      A1.contacts?.unconfirmed(C.accountId, A1.keysReplacedAt) === null &&
+      C.contacts?.list().filter((contact) => contact.accountId === A1.accountId).length === 1 &&
+      C.contacts?.name(A1.accountId) === 'Anna from work',
+    'and both sides are connected again - one entry, the name C gave A kept'
+  )
   check(
     await eventually(() => C.vault.text('Shared/Shared.md') === 'shared\nby carl\nafter the replacement\n', 15_000),
     "A's note opens for C again, with what A wrote meanwhile",
@@ -208,6 +231,52 @@ try {
   check(await A1.boot(), 'A1, starting again, finds the replacement done')
   await A1.vault.userWrite('Mine.md', 'mine\nafter the second replacement\n')
   check(await eventually(() => A2.vault.text('Mine.md') === 'mine\nafter the second replacement\n'), 'and both sync as before')
+
+  // --- not confirmed, and then the vault deleted on the server --------------------------------
+  // The device run of 2026-12-04: the keys replaced, the contact not confirming them, then the vault deleted and its
+  // week over. What the contact wrote meanwhile reached nobody - and stays theirs when the shares end.
+  check(await eventually(() => C.contacts?.isReplaced(A1.accountId) === true), "C hears of A's newest keys, and waits for a new friend code")
+  const sharedBefore = C.vault.text('Shared/Shared.md') as string
+  const planBefore = C.vault.text('Shared/Projects/Plan.md') as string
+  await C.vault.userWrite('Shared/Shared.md', `${sharedBefore}written while waiting\n`)
+  await C.vault.userWrite('Shared/Projects/Plan.md', `${planBefore}written while waiting\n`)
+  await delay(1_500)
+  check(!A1.vault.text('Shared.md')?.includes('written while waiting'), "what C writes meanwhile does not reach A")
+  const sharedDoc = C.index?.docIdForPath('Shared/Shared.md') as string
+  const planDoc = C.index?.docIdForPath('Shared/Projects/Plan.md') as string
+  check(C.sharing?.ownerVaultDeleted(sharedDoc) === null, 'nothing says the vault of A is deleted while it is not')
+  await A1.deleteVault()
+  check(await eventually(() => A1.vaultDeletions > 0), 'A deletes the vault on the server, and its device hears so')
+  await A1.shutdown()
+  await A2.shutdown()
+  // A red cloud said nothing of why (the device run of 2026-12-04): told, and shown on each note, until it is cleared.
+  check(
+    await eventually(() => C.sharing?.ownerVaultDeleted(sharedDoc) !== null && C.sharing?.ownerVaultDeleted(planDoc) !== null),
+    "C hears that A deleted the vault its shared note and folder are in - the folder's notes too",
+    C.ownerVaultNews
+  )
+  const told = C.sharing?.ownerVaultDeleted(sharedDoc)
+  check(
+    told?.owner === A1.accountId && told.purgeAt - told.deletedAt === VAULT_DELETE_GRACE_MS && C.ownerVaultNews.length >= 2,
+    'with when it goes for good, said once for the note and the folder',
+    { told, news: C.ownerVaultNews.length }
+  )
+  const newsBefore = C.ownerVaultNews.length
+  await C.sharing?.checkOwnerVaults()
+  check(C.ownerVaultNews.length === newsBefore, 'asked again, it is no news')
+  await server.sweep(Date.now() + VAULT_DELETE_GRACE_MS + 60_000)
+  const ownCopy = (path: string): boolean => {
+    const docId = C.index?.docIdForPath(path)
+    const entry = docId ? C.index?.entry(docId) : undefined
+    return entry !== undefined && !entry.deletedAt && entry.owner === undefined && C.vault.text(path)?.endsWith('written while waiting\n') === true
+  }
+  check(
+    await eventually(() => ownCopy('Shared/Shared.md') && ownCopy('Shared/Projects/Plan.md'), 20_000),
+    "its week over, the shares end and C keeps each note as its own, with what it wrote while waiting",
+    { shared: C.vault.text('Shared/Shared.md'), plan: C.vault.text('Shared/Projects/Plan.md') }
+  )
+  await C.vault.userWrite('Shared/Shared.md', `${C.vault.text('Shared/Shared.md')}and after\n`)
+  check(await eventually(() => C.socket?.allSettled() === true, 15_000), 'and C syncs on: nothing it wrote is left waiting')
 } catch (error) {
   check(false, 'the scenario ran to the end', error instanceof Error ? error.stack : String(error))
 } finally {
