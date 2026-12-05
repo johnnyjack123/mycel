@@ -6,7 +6,18 @@ CI builds the image on every push to `main`, once all tests have passed, starts 
 once as a smoke test and publishes it as `ghcr.io/johnnyjack123/mycel-server`
 (`latest`, plus `sha-<commit>` for every build), for amd64 and arm64.
 
-On the server you only need two files from this repository, `docker-compose.yml` and
+**With the installer**, in the folder the server should live in (it asks for that too):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/main/install/server.sh -o install-server.sh
+bash install-server.sh
+```
+
+It downloads `docker-compose.yml`, asks for every setting below one by one, with an explanation and a default - a random
+signing key already filled in -, writes them to a `.env` readable only by you, and starts the server and makes the first
+invite code if you like. Run again, it keeps the `.env` or writes it anew (the old one kept as a copy).
+
+**By hand**, you only need two files from this repository, `docker-compose.yml` and
 `docs/server.env`:
 
 ```bash
@@ -38,11 +49,6 @@ of your network", applies to this container just as well.
 Behind a reverse proxy with TLS, devices are given `wss://<your domain>`. The proxy
 must pass WebSocket upgrades on `/vault/` and on `/relay` (backup servers) to port
 1234; plain `ws://` on the port itself is what the server speaks.
-
-GitHub makes a package private when the repository is. Either set the package to
-public (*GitHub → Packages → mycel-server → Package settings*), or sign
-the server in once with a token that may read packages:
-`docker login ghcr.io -u johnnyjack123`.
 
 To build the image yourself instead: `docker build -t mycel-server .` in the
 repository root, and point `image:` in `docker-compose.yml` at that name.

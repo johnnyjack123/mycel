@@ -624,6 +624,14 @@ if (exported) {
     `${manifest.version} / root ${root.version} / ${others.join(', ')}`
   )
   check(versions[manifest.version] === manifest.minAppVersion, 'and versions.json knows it', manifest.version)
+  // Obsidian's community directory reads both from the repository's root: copies of the plugin's, the same to the byte.
+  const rootFile = (name) => readFileSync(join(here, '..', '..', '..', name), 'utf8').replace(/\r\n/g, '\n')
+  const pluginFile = (name) => readFileSync(join(here, '..', name), 'utf8').replace(/\r\n/g, '\n')
+  check(
+    ['manifest.json', 'versions.json'].every((name) => existsSync(join(here, '..', '..', '..', name)) && rootFile(name) === pluginFile(name)),
+    "the repository's root has the plugin's manifest.json and versions.json, unchanged",
+    'copy packages/plugin/manifest.json and versions.json to the root'
+  )
 }
 
 console.log(failures.length === 0 ? '\nALL PASS' : `\n${failures.length} FAILED: ${failures.join(', ')}`)

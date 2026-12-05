@@ -30,9 +30,11 @@ running it in **`docs/BACKUP.md`**; sharing a folder and the small fixes of 0.8 
 **`docs/PHASE7.md`**; the Time Machine (0.8.11, the user's decisions T1 to T8; its
 second round, 0.8.13, U1 to U5, V1 to V6, W1 to W3) in **`docs/TIMEMACHINE.md`**.
 A new milestone gets its design document written with the user before it is built: 0.9's
-is **`docs/PHASE8.md`** (decided 2026-11-03, built from 0.9.0 to 0.9.18). **The phase now is
-the device run before 1.0.0.** The user tries everything on real devices, and what they find
-becomes the next patch. `docs/PROGRESS.md` says what is still to try.
+is **`docs/PHASE8.md`** (decided 2026-11-03, built from 0.9.0 to 0.9.18). **1.0.0 is released**
+(2026-12-05, tagged `1.0.0`; the user: bugs found from now on are fixed as they come). What the user finds on their
+devices becomes the next patch; `docs/PROGRESS.md` says what is still to try. The README is for users - what Obsidian's
+community directory shows, with the warnings and the disclosures its policies require (a server and an account needed,
+what goes over the network); everything about developing is in **`docs/DEVELOPMENT.md`**.
 The security audit (0.9.8) and its residual risks closed in 0.9.9 - every finding, its fix,
 its check, and what is known and not fixed - is **`docs/AUDIT.md`**; the second audit before 1.0.0 (0.9.33),
 its findings and what became of each, **`docs/AUDIT2.md`**; the third, of what 0.9.33 and 0.9.34 changed
@@ -1151,7 +1153,8 @@ the lines both have show no numbers (in jsdom the hit test is told what lies und
 driven over the DevTools protocol showed it with a real mouse and a finger, but made no click from a tap); since 0.9.33
 *Overwrite the server with this vault* in the joining window and its second question, the windows of a backup on this
 device alone, and *Undo in the Time Machine…* landing at the moment before; since 0.9.40 the card of a vault deleted on
-the server and the log in the settings; since 0.9.45 the window asking about a contact's new keys, and the notice of a note
+the server and the log in the settings; since 1.0.0 remote carets and selections in their colours and the Time Machine's
+tooltip beside its bar, now drawn from the stylesheet; since 0.9.45 the window asking about a contact's new keys, and the notice of a note
 moved into a folder that waits; since 0.9.41 a contact's mark and *New friend code* in Contacts, the orange
 cloud and share mark, Obsidian's window firing `online` and `offline`, and a connection's liveness over a real network
 gone, a laptop asleep and a phone in the background (in `test:socket` a proxy swallows everything instead).
@@ -1215,7 +1218,7 @@ gone, a laptop asleep and a phone in the background (in `test:socket` a proxy sw
   `grep -P` in Git Bash has no UTF-8 locale and fails, which with `2>/dev/null`
   looks exactly like "nothing found".
 - **Never rely on removing a folder.** A cloud client in the vault - Google Drive for desktop
-  on the user's PC - set the read-only attribute on every folder about seven seconds after it
+  on a Windows PC - set the read-only attribute on every folder about seven seconds after it
   appeared; Windows then refuses to remove the folder (EPERM) while its files go, and Obsidian's
   recursive `rmdir` took about eleven seconds per try to say so. Empty a folder of the plugin's
   with `emptyFolder` (`pluginFolder.ts`), never retry a folder, and never wait for clearing on
@@ -1324,7 +1327,8 @@ between two snapshots, never a merge.
   click that waited looked like one that went nowhere (asked for by the user).
 - **Every change the user installs gets a new version**, so the version
   Obsidian shows tells whether a device is current. One version for
-  everything: `manifest.json`, `versions.json` (plus its entry), and every
+  everything: `manifest.json`, `versions.json` (plus its entry) - copied to the repository's root too, which
+  Obsidian's community directory reads (`cp packages/plugin/manifest.json packages/plugin/versions.json .`) -, and every
   `package.json` via `npm version <v> --workspaces --include-workspace-root
   --no-git-tag-version`; `test:load` fails when they differ. A fix is a patch
   (`0.4.1`), a milestone below the minor:

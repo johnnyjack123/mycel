@@ -400,7 +400,7 @@ export class MycelSettingTab extends PluginSettingTab {
     const probe = this.probe
     const changed = probe?.state === 'ok' && probe.changed
     for (const control of this.gated) control.setDisabled(this.busy || probe?.state !== 'ok' || changed)
-    if (this.useServerButton) this.useServerButton.buttonEl.style.display = changed ? '' : 'none'
+    this.useServerButton?.buttonEl.classList.toggle('mycel-hidden', !changed)
     this.serverStatus?.setDesc(describeProbe(probe))
   }
 
@@ -430,7 +430,7 @@ export class MycelSettingTab extends PluginSettingTab {
       .addButton((button) => {
         // Shown only for a server whose id changed; the person decides, nothing is assumed.
         this.useServerButton = button
-        button.buttonEl.style.display = 'none'
+        button.buttonEl.classList.add('mycel-hidden')
         button
           .setButtonText('Use this server')
           .setWarning()

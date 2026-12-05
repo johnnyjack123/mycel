@@ -1,0 +1,94 @@
+# Developing Mycel
+
+What the README leaves out: building, testing, releasing, and how it works inside. The architecture, the invariants
+every change must keep and the full list of test suites are in `CLAUDE.md` - the brief of the AI that writes the code,
+and the reference for anyone working on it.
+
+In these documents *the user* means the project's maintainer: the design records keep who decided what, and when.
+
+## Requirements
+
+- Node.js 22+ (npm workspaces). Node 20 is end-of-life, and jsdom, used by the self-tests, does not support it. CI
+  builds on Node 24.
+- No Docker is needed to develop: the images are built in CI only.
+
+## Build the plugin
+
+```bash
+npm install
+npm run build:plugin        # packages/plugin/main.js
+npm run dev:plugin          # rebuilds on save
+```
+
+Copy `manifest.json`, `main.js` and `styles.css` from `packages/plugin` into `<vault>/.obsidian/plugins/mycel/` and turn
+*Mycel* on in Obsidian.
+
+## Run the server without Docker
+
+```bash
+npm install
+npm run start:server        # reads the .env in the repository root, if there is one
+npm run cli -- invite       # in a second terminal: a code for one new account
+```
+
+The running server takes the code at once. Server and CLI keep their data in `packages/server/data` - set
+`MYCEL_DATA_DIR` for both, or neither. Other account commands: `npm run cli -- user list`, `npm run cli -- user remove
+<accountId>`.
+
+## Tests
+
+```bash
+npm run test:merge          # merge, reconcile, identity and crypto - no server, no DOM
+npm run test:load           # the built bundle loads, starts and unloads
+npm run test:sync           # the editor binding in real CodeMirror (jsdom)
+npm run test:security       # every attack of the first audit
+```
+
+`CLAUDE.md`, "Testing", lists every suite. The end-to-end ones need a server that lets them create accounts - always on
+its own port and data folder, never the one you use:
+
+```bash
+PORT=1235 MYCEL_REGISTRATION=open MYCEL_DATA_DIR=/tmp/mycel-test-data npm run start:server
+npm run test:vault -- ws://localhost:1235
+```
+
+## Releases and CI
+
+`.github/workflows/build.yml` builds and tests everything on every push.
+
+- Every push to `main` refreshes the **`latest-build`** pre-release: `mycel-<version>.zip` (the plugin folder, for a
+  first install into `<vault>/.obsidian/plugins/`), `mycel-<version>-update.zip` (the three files, to unzip over an
+  install) and the loose `main.js`, `manifest.json` and `styles.css`. It also builds the server and backup images,
+  starts each once and publishes them to `ghcr.io/johnnyjack123/mycel-server` and `mycel-backup`.
+- Pushing a tag named like the version (`1.0.0`, no `v`) publishes a release with the same files - what Obsidian's
+  community directory installs from.
+- Every change that is installed gets a new version, the same in every `package.json`, `manifest.json` and
+  `versions.json` - the plugin's, and their copies at the repository's root, which Obsidian's directory reads
+  (`CLAUDE.md`, Conventions; `test:load` checks them).
+
+## How it works
+
+- Every note is a Yjs document, identified by an id derived from the vault key and its path. The **vault index**
+  document maps ids to paths, so a rename keeps a note's history.
+- Every change is encrypted on the device before it is sent. The server keeps an ordered log of those ciphertext frames
+  per note and relays them; it cannot merge or read them. The password unlocks the keys, and a shared note's key is
+  sealed to each member's.
+- One WebSocket carries the whole vault, and every note stays live: notes not open are watched and opened for a moment
+  when they change.
+- Documents are stored locally (IndexedDB) before anything touches the network, so offline edits survive closing
+  Obsidian.
+- The file on disk is a projection of the document. When they disagree, a three-way merge against the last agreed text
+  reconciles them, with a backup first; regions both sides changed keep both versions.
+- Version history is decrypted and replayed on the device. After the history retention (30 days by default) the owner's
+  device folds older versions into an encrypted snapshot.
+- Attachments do not travel through Yjs: each version of a file is an encrypted blob, named by a keyed hash of its
+  content and uploaded in 4 MiB chunks. A file is replaced or trashed only once the server holds its current content.
+
+## Documents
+
+- `docs/PHASE2.md` to `docs/PHASE8.md`, `docs/TIMEMACHINE.md`: the design of each milestone.
+- `docs/SERVER.md`, `docs/BACKUP.md`: running the sync and the backup server.
+- `docs/AUDIT.md` to `docs/AUDIT10.md`, `docs/AUDIT-BRIEF.md`: the security audits and how they are briefed.
+- `docs/PERFORMANCE.md`: what a first sync, a restart, typing and a catch-up cost.
+- `docs/PROGRESS.md`, `docs/CHANGELOG.md`: where the work stands, and what each version changed.
+- `docs/PLAN.md`: the first plan, from before Phase 1 - kept for its history, not maintained.

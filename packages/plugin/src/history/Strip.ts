@@ -155,7 +155,7 @@ export class TimeMachineStrip {
       if (bar) {
         const box = bar.getBoundingClientRect()
         const host = this.el.getBoundingClientRect()
-        this.tip.style.top = `${box.top - host.top + box.height / 2}px`
+        this.tip.style.setProperty('--mycel-tm-tip-top', `${box.top - host.top + box.height / 2}px`)
       }
     }
   }

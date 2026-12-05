@@ -30,10 +30,10 @@ use loses data or stops the sync. Each finding also names its class:
 
 ## What became of it (0.9.45, branch `fix/audit9`, 2026-12-05)
 
-Every finding fixed (the user, 2026-12-05: "Ja, mach das genau so" - M1 as proposed, in three parts). The audited commit is
+Every finding fixed (the user, 2026-12-05: "yes, do it exactly like that" - M1 as proposed, in three parts). The audited commit is
 tagged `audit-9` (b8b8de0). The four scripts end without a `FAIL` and are `npm run test:audit9`, in CI after the eighth
 audit's; each was seen failing on `fix/audit9` before any change. M1 stopped the sync between two people with no attacker,
-so by the rule (`CLAUDE.md`, Conventions) the fixes are audited once more, `audit-9..HEAD` (the user: "genau so").
+so by the rule (`CLAUDE.md`, Conventions) the fixes are audited once more, `audit-9..HEAD` (the user: "exactly like that").
 
 | # | Fixed how | Checked by |
 |---|---|---|
