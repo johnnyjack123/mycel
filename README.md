@@ -12,9 +12,9 @@ end-to-end encrypted, through a server you run yourself.
 
 > [!NOTE]
 > **Written entirely with AI.** All of Mycel's code - the plugin and the server - was written by an AI (Claude, by
-> Anthropic) under its author's direction. Every feature was tried out by a human on real devices. Its security was
-> checked by repeated audits, also done by AI, not by a human security expert. The audit reports are in
-> [`docs/`](docs/).
+> Anthropic) under its author's direction. Every feature was tried out by a human on real devices, so far mostly on
+> desktop. Its security was checked by repeated audits, also done by AI, not by a human security expert. The audit
+> reports are in [`docs/`](docs/).
 
 ## What you need
 
