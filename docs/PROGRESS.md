@@ -284,8 +284,9 @@ the merged branches is the user's call.
     new ones.
   - The old history is in a bundle beside the project folder
     (`mycel-history-before-rewrite-2026-11-18.bundle`).
-  - The old Actions runs and the old `latest-build` release still name commits of the old
-    history, which GitHub keeps reachable by their hash. The user chose to leave them.
+  - The Actions runs on commits of the old history were deleted on 2026-12-05 (the user), with
+    the branches already merged into `main`. GitHub still keeps the old commits reachable by their
+    hash; only its support could remove them.
   - Nothing personal goes into the docs: the repository is public.
 
 ## Open questions for the user
