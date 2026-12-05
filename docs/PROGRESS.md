@@ -2,8 +2,8 @@
 
 _Last updated: 2026-12-04 · **Phase: the device run before 1.0.0.** 0.9 - hardening and the
 security audit - is built. The user started afresh on 2026-11-13 and is trying everything on
-real devices. Each thing they find or ask for becomes the next patch: 0.9.19 to 0.9.45 so far.
-Current version: **0.9.45** (on `main`).
+real devices. Each thing they find or ask for becomes the next patch: 0.9.19 to 0.9.46 so far.
+Current version: **0.9.46** (on `main`).
 1.0.0 follows once everything is verified on devices, then publishing, if the user wants it._
 
 ## Where we are
@@ -74,17 +74,19 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 0.9.43 | 12-04 | The user: such a contact, why and both ways to connect again in one card - in rows of their own they read as two. |
 | 0.9.44 | 12-05 | The eighth audit, the one before 1.0.0, on everything since the seventh: nothing one attacker can use alone; 3 medium findings in ordinary use and 3 low, fixed (`docs/AUDIT8.md`) - a note moved into a folder after a restore written under a revoked member's key (M1), a refused removal stopping a folder (M2), a network change while catching up asking whether the server lost data (M3). |
 | 0.9.45 | 12-05 | The ninth audit, of 0.9.44's fixes: every fix holds; 1 medium, caused by 0.9.44 - a contact whose key replacement never arrived could not be connected again (M1) - and 4 low, fixed (`docs/AUDIT9.md`); the server keeps every word of a replacement, and a code with new keys asks. |
+| 0.9.46 | 12-05 | The tenth audit, of 0.9.45's fixes: nothing above low - five low findings fixed without another round (`docs/AUDIT10.md`); the rounds before 1.0.0 end. |
 
 **Next:**
-1. The user installs 0.9.45 (the plugin, **and the sync server's image**, which keeps every word of a key replacement now; the sync server's image of 0.9.41 runs since 2026-12-04 12:10 - it
+1. The user installs 0.9.46 (the plugin, **and the sync server's image**, which keeps the words of key replacements now; the sync server's image of 0.9.41 runs since 2026-12-04 12:10 - it
    answers the ping, keeps when an account's keys were replaced and tells members of a deleted vault; the backup
    server is unchanged; the compose files of 0.9.34, `security_opt`, `cap_drop`, `cap_add`, are still worth taking over
    into their own) and tries what is left ("Still to try on devices"). No more features are planned for 1.0.0 (the user: "von meiner Seite
    für v1.0 ready").
 2. **The eighth audit, the one before 1.0.0** (the user, 2026-12-04), ran on 0.9.43 (tagged `audit-8`, a6b659a),
    narrowed as the seventh, and is fixed as 0.9.44 (`docs/AUDIT8.md`, `test:audit8`). The ninth read those fixes
-   (`audit-9`, b8b8de0) and is fixed as 0.9.45 (`docs/AUDIT9.md`, `test:audit9`); its M1 stopped the sync between two
-   people with no attacker, so a tenth round reads 0.9.45's fixes, `audit-9..HEAD` (the user, 2026-12-05). Left for after 1.0.0: what `docs/AUDIT7.md` left, and L3's half (the "not connected" mark for one's own
+   (`audit-9`, b8b8de0) and is fixed as 0.9.45 (`docs/AUDIT9.md`, `test:audit9`); the tenth read 0.9.45's (`audit-10`,
+   c588c4b) and found **nothing above low**, fixed as 0.9.46 without another round (`docs/AUDIT10.md`). **The audits before
+   1.0.0 are done**; the next minor's audit reads `audit-10..HEAD`. Left for after 1.0.0: what `docs/AUDIT7.md` left, and L3's half (the "not connected" mark for one's own
    replacement trusts the server's time; display only). Left for after 1.0.0 (`docs/AUDIT7.md`, known and left): a member who leaves on their own keeps
    their role in the owner's record; `renewFor` never rotates a note in a folder the person is not a member of.
 3. Then 1.0.0. What it needs besides is the user's call: publishing, item 12 (a release tagged

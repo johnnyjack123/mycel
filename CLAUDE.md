@@ -39,7 +39,8 @@ its findings and what became of each, **`docs/AUDIT2.md`**; the third, of what 0
 (0.9.35), **`docs/AUDIT3.md`**; the fourth, of 0.9.35's fixes (0.9.36), **`docs/AUDIT4.md`**; the fifth, of 0.9.36's
 fixes (0.9.37), **`docs/AUDIT5.md`**; the sixth, of 0.9.37's (0.9.38), **`docs/AUDIT6.md`**; the seventh, narrowed to
 ordinary use (0.9.39), **`docs/AUDIT7.md`**; the eighth, the one before 1.0.0 (0.9.43, fixed in 0.9.44), **`docs/AUDIT8.md`**; the ninth, of
-0.9.44's fixes (fixed in 0.9.45), **`docs/AUDIT9.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
+0.9.44's fixes (fixed in 0.9.45), **`docs/AUDIT9.md`**; the tenth, of 0.9.45's, which found nothing above low and ended the
+rounds before 1.0.0 (fixed in 0.9.46), **`docs/AUDIT10.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
 Licence: AGPL-3.0-or-later (`LICENSE.md`, the user, 2026-11-03).
 
 ## Non-negotiable invariants
@@ -482,7 +483,9 @@ someone's notes. Treat them as rules, not preferences.
   `rewrittenBy`. A vault keeps its id - devices find it by its sealed name. Contacts hear
   `contact-replaced` - from their inbox, signed with the signing key replaced, and taken only on
   that signature (`signContactReplacement`, 0.9.34); the server keeps every such word of an account, each signed with the
-  keys it replaced, so a contact away for two replacements can check the first (0.9.45, audit 9, M1) -, trust nothing in its name and seal nothing to it until a new friend
+  keys it replaced, so a contact away for two replacements can check the first (0.9.45, audit 9, M1) - one per account in an
+  inbox, the oldest, so nobody's replacements push others' words out, and kept in the replacing account's own inbox too
+  (0.9.46, audit 10, L1, L2) -, trust nothing in its name and seal nothing to it until a new friend
   code confirmed the new keys (`Contacts.markReplaced`, `pin`); their device then reseals - the epochs since the
   newest they hold too, which a replacement left them out of, none before their access began or past the floor
   (`KeyRing.renewalEpochs`, audit 4, M2; audit 5, M1) -
@@ -1092,6 +1095,7 @@ npm run test:audit6    # every attack of the sixth audit (docs/AUDIT6.md)
 npm run test:audit7    # every attack of the seventh audit (docs/AUDIT7.md)
 npm run test:audit8    # every attack of the eighth audit (docs/AUDIT8.md)
 npm run test:audit9    # every attack of the ninth audit (docs/AUDIT9.md)
+npm run test:audit10   # every attack of the tenth audit (docs/AUDIT10.md)
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
                        # restic on the PATH or named by MYCEL_RESTIC (where it lies here: docs/PROGRESS.md)
 npm run bench          # what a first sync, a restart, typing and a catch-up cost (docs/PERFORMANCE.md) — servers of its own
