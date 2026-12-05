@@ -1,7 +1,10 @@
 # Developing Mycel
 
 What the README leaves out: building, testing, releasing, and how it works inside. The architecture, the invariants
-every change must keep and the full list of test suites are in `CLAUDE.md`.
+every change must keep and the full list of test suites are in `CLAUDE.md` - the brief of the AI that writes the code,
+and the reference for anyone working on it.
+
+In these documents *the user* means the project's maintainer: the design records keep who decided what, and when.
 
 ## Requirements
 
@@ -59,8 +62,9 @@ npm run test:vault -- ws://localhost:1235
   starts each once and publishes them to `ghcr.io/johnnyjack123/mycel-server` and `mycel-backup`.
 - Pushing a tag named like the version (`1.0.0`, no `v`) publishes a release with the same files - what Obsidian's
   community directory installs from.
-- Every change the user installs gets a new version, the same in every `package.json`, `manifest.json` and
-  `versions.json` (`CLAUDE.md`, Conventions).
+- Every change that is installed gets a new version, the same in every `package.json`, `manifest.json` and
+  `versions.json` - the plugin's, and their copies at the repository's root, which Obsidian's directory reads
+  (`CLAUDE.md`, Conventions; `test:load` checks them).
 
 ## How it works
 
@@ -87,3 +91,4 @@ npm run test:vault -- ws://localhost:1235
 - `docs/AUDIT.md` to `docs/AUDIT10.md`, `docs/AUDIT-BRIEF.md`: the security audits and how they are briefed.
 - `docs/PERFORMANCE.md`: what a first sync, a restart, typing and a catch-up cost.
 - `docs/PROGRESS.md`, `docs/CHANGELOG.md`: where the work stands, and what each version changed.
+- `docs/PLAN.md`: the first plan, from before Phase 1 - kept for its history, not maintained.

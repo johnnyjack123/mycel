@@ -18,10 +18,10 @@ Designs: `docs/PHASE2.md` (keys, sharing), `docs/PHASE3.md` (accounts without na
 forks, trash, surviving the server), `docs/PHASE4.md` (attachments), `docs/PHASE5.md` (recovery
 codes, 2FA), `docs/PHASE6.md` (the backup server), `docs/PHASE7.md` (shared folders),
 `docs/TIMEMACHINE.md` (the Time Machine), `docs/PHASE8.md` (0.9). The audits are in
-`docs/AUDIT.md` to `docs/AUDIT7.md` (`audit-7` at 5dc287e, the last before 1.0.0); how the next one is briefed, `docs/AUDIT-BRIEF.md`. Running them: `docs/SERVER.md`, `docs/BACKUP.md`. Every version and how its
+`docs/AUDIT.md` to `docs/AUDIT10.md` (`audit-10` at c588c4b, the last before 1.0.0); how the next one is briefed, `docs/AUDIT-BRIEF.md`. Running them: `docs/SERVER.md`, `docs/BACKUP.md`. Every version and how its
 fixes were verified: `docs/CHANGELOG.md`.
 
-### The phase: the device run before 1.0.0
+### How 1.0.0 came about: the device run
 
 The roadmap's last step before 1.0.0 is "all of the above done and verified on devices"
 (CLAUDE.md, Conventions). Everything planned for 1.0.0 is built:
@@ -54,7 +54,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 0.9.25 | 11-21 | The CLI takes the vault's id alone. |
 | 0.9.26 | 11-21 | The user's design: both versions line beside line, and the setup guide's live comparison. |
 | 0.9.27 | 11-24 | Found by the user: a rollback from the Time Machine failed on Windows (EPERM while removing the copies). |
-| 0.9.28 | 11-25 | Found by the user, the cause found with them over ssh: Google Drive made every folder of the PC's vault read-only, Windows refused to remove them, and the start, opening and leaving the Time Machine waited a minute each; the Time Machine took its own lock for another device's. |
+| 0.9.28 | 11-25 | Found by the user, the cause found with them: Google Drive made every folder of a vault read-only, Windows refused to remove them, and the start, opening and leaving the Time Machine waited a minute each; the Time Machine took its own lock for another device's. |
 | 0.9.29 | 11-26 | The user's findings and decisions: notes to compare on every device, no conflict markers, the Time Machine's marks, resetting a device's sync, one Obsidian vault per vault of the server, a device's name, the status bar's count, the vault's rows under All devices. |
 | 0.9.30 | 11-26 | Found by the user: the reset waited and failed half done (the local history held its database open). Their decision: *Disconnect this vault* - signed out, nothing of the sync left on the device - instead of the reset. |
 | 0.9.31 | 11-27 | Found by the user: a note one side only added to was not always listed to compare (one open in an editor while its device joined). Their decision: a range of lines in "Compare versions", across what both have. |
@@ -113,7 +113,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
   meeting again was put together in "Compare versions" - which found what became 0.9.31.
 - The range of lines of 0.9.31 worked with Shift-click (2026-11-27), but was unintuitive and
   hard to follow - which became 0.9.32.
-- Lines dragged in "Compare versions" of 0.9.32 "sieht jetzt wirklich schon sehr gut aus"
+- Lines dragged in "Compare versions" of 0.9.32 "really looks very good now"
   (2026-11-27); two cosmetic findings became part of 0.9.33.
 - A rollback and a restore from the Time Machine on the PC (0.9.32, 2026-11-27) - the three
   findings around them (the window without a backup server, a mark beside the same state, undo
@@ -139,11 +139,10 @@ the user runs the new setup and reports back. Each finding or wish was a version
   user's leave); the contact listed as ever, as if connected; the plugin slow to notice the internet gone. All three
   became 0.9.41, with the user's decision that a share goes on for the others while its owner's vault can be taken back.
 - 2026-12-04, with 0.9.41 and the server updated: the ping answered, no connection given up wrongly; the guest's
-  *New friend code*, entered on Joni's side, connected the two again (the guest's unsent line went out). Two lines
+  *New friend code*, entered on the owner's side, connected the two again (the guest's unsent line went out). Two lines
   written on both sides meanwhile came out one under the other, as each side had written its own line - as meant.
   The field for new contacts read as making a second one: a field at the contact became 0.9.42.
-- 2026-12-04, with 0.9.42: *Connect* with the contact's code in its own field works as meant ("alles funktioniert, wie es
-  soll"); the contact and its row read as two separate cards - one card became 0.9.43.
+- 2026-12-04, with 0.9.42: *Connect* with the contact's code in its own field works as meant ("everything works as it should"); the contact and its row read as two separate cards - one card became 0.9.43.
 
 ### Still to try on devices
 
@@ -215,45 +214,6 @@ What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newes
   - restoring with restic by hand;
   - opening the decrypted copy as a vault.
 
-### The user's setup
-
-This matters when something fails between the hosts.
-- **Sync server:** Docker on a machine in a subnet of its own, behind Nginx Proxy Manager with
-  TLS (`wss://sync.example.org` - the user's host name, not renamed with the project).
-  - Its access list admits the home network and the Pi's subnet address.
-  - It needs 0.7.18 or newer: without the relay's ping, NPM closed the backup server's
-    connection every minute.
-- **Backup server:** Docker on a Raspberry Pi 5 that routes the subnet and runs Pi-hole.
-  - The Pi's iptables script puts `PI5-FWD` in `DOCKER-USER` and DNATs 443 on `eth0` only.
-  - Its compose file pins the sync server's name to the sync server's address with
-    `extra_hosts`.
-  - The user added an `ESTABLISHED,RELATED` accept for answers from the subnet.
-- **The plugin** is installed by copying `main.js`, `manifest.json` and `styles.css` from the
-  `latest-build` release.
-- `packages/server/data` and port 1234 on the development machine are the user's old local
-  server: never touch either (CLAUDE.md, Gotchas).
-
-### Starting afresh
-
-Done on 2026-11-13. Kept for a device or host set up later.
-- **Sync server:**
-  - the image is `ghcr.io/johnnyjack123/mycel-server`, with a new, empty data folder;
-  - the `.env` has every variable renamed (`OBSIDIAN_CONNECT_JWT_SECRET` → `MYCEL_JWT_SECRET`
-    and so on; `docs/server.env` lists them);
-  - the CLI is `mycel` (`docker exec <container> mycel invite`).
-- **Backup server:** the image is `mycel-backup`, with its variables `MYCEL_*`
-  (`docs/backup.env`) and its data folder emptied. It is invited again from a device.
-  - The old data folder is best kept aside rather than emptied: its `decrypted/` holds the vault
-    as plain files.
-- **Every device:**
-  - delete the old plugin folder `.obsidian/plugins/obsidian-connect/`, which holds the old
-    token and keys;
-  - install the plugin into `.obsidian/plugins/mycel/`;
-  - the old plugin's `localStorage` and IndexedDB entries (named `obsidian-connect…`) are not
-    read any more. They can be cleared with the browser tools or left;
-  - register new accounts, make contacts anew with friend codes, share notes and folders anew;
-  - every device asks before its first sync (invariant 34).
-
 ## Roadmap
 
 Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
@@ -261,18 +221,16 @@ Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
 - ~~**0.8** - sharing a folder, the small fixes, the Time Machine~~ - done (0.8.0 to 0.8.17).
 - ~~**0.9** - hardening and a security audit~~ - built (0.9.0 to 0.9.18, `docs/PHASE8.md`).
   Since 0.9.19: what the device run finds.
-- **Now: the device run.** See "Still to try on devices" above.
-- **1.0.0** - all of the above done and verified on devices.
-- **Publishing** (P in `docs/PHASE8.md`) comes last, and whether to publish at all is the user's
-  decision.
-  - Done: the repository is public, `LICENSE.md`, and a name without "Obsidian".
-  - Missing for the community directory: a release tagged `x.y.z`, and the README saying a
-    server and an account are needed.
+- ~~**The device run**~~ - 0.9.19 to 0.9.46; what is left is in "Still to try on devices" above.
+- ~~**1.0.0**~~ - released on 2026-12-05.
+- **Publishing** (P in `docs/PHASE8.md`): the repository is public, with `LICENSE.md`, a name without "Obsidian", a
+  README for users, the release `1.0.0` and public Docker images. Left: the submission to Obsidian's community
+  directory, by the user.
 - **Later:**
   - syncing plugins and their settings (direction in CLAUDE.md);
   - the operator's backup of the data directory, ciphertext only (moved out of 0.7 by the user
     on 2026-10-15);
-  - **merging a canvas three ways** (the user, 2026-11-17: "das ist was für nach 1.0.0").
+  - **merging a canvas three ways** (the user, 2026-11-17: "that is something for after 1.0.0").
 
 **The canvas merge.** Today a canvas changed on two devices at once is kept twice
 (`name (conflict date time).canvas`). Instead:
@@ -289,8 +247,7 @@ Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
 
 ## In flight / half-finished
 
-- **Nothing in flight** (2026-11-30). `fix/audit7` (0.9.39), `fix/audit6` (0.9.38), `fix/audit5` (0.9.37), `fix/audit4` (0.9.36), `fix/audit3` (0.9.35), `fix/audit2-rest` (0.9.34), `fix/audit2` and `fix/cosmetics` (0.9.33) are
-  merged.
+- **Nothing in flight** (2026-12-05).
 
 Besides it, every branch on the remote is merged into `main`, except `debug/start-race`. It holds
 only temporary logging from chasing a CI failure of 0.9.6 (CHANGELOG), and it can go. Deleting
@@ -333,17 +290,7 @@ the merged branches is the user's call.
 
 ## Open questions for the user
 
-- **The plugin's folder on the test vault.** The 0.9.27 notice named
-  `.obsidian/plugins/obsidian-connect/`, the folder from before the fresh start. The plugin takes
-  its folder from Obsidian (`manifest.dir`), so it works there. Was it installed into the old
-  folder on purpose? The fresh start's steps delete that folder, because it held the old plugin's
-  token and keys.
-- **Which read hung the Time Machine's *Abort*** (2026-11-17; fixed in 0.9.21 whatever it was).
-  The log the user sent (2026-11-18) covers that day and the next, on a device still on 0.9.20,
-  and shows only a normal start, no journal left behind. So the hang happened earlier or on
-  another device. The day's file in the plugin folder's `logs/` would say; low priority.
-- "Compare versions" on a note (2026-10-12): on which device it appeared, and the date the dialog
-  names - then that device's log of the day. Not answered; low priority.
+None (2026-12-05).
 
 ## Known issues / debt
 
@@ -433,16 +380,13 @@ the merged branches is the user's call.
     measured.
 
 **About the environment:**
-- **The development machine is short of memory** (often 1.6 GB free of 15.6 GB).
+- **The development machine is short of memory** (often under 2 GB free).
   - A `test:backup` run takes four to ten minutes, and twice died at its start (restic, then Node
     out of memory).
   - On 2026-11-24 a `test:timemachine` run died the same way and ran through when started
     again.
   - Rerun before suspecting the code.
-- **The Docker images are still private**, although the repository is public: a package keeps
-  its own visibility. An anonymous pull is refused (checked on 2026-11-25). Pulling needs
-  `docker login ghcr.io` with a token that may read packages, unless the user makes them public
-  in the package settings.
+- **The Docker images are public** since 2026-12-05 (made so in the package settings; `gh` cannot).
 - **What can only be verified on a device** is listed in CLAUDE.md, Testing.
 
 ## Verification state
@@ -552,8 +496,7 @@ How to run the end-to-end suites without touching the user's server is in CLAUDE
 - 0.9.32 tried on the PC: dragging looks very good; two cosmetic findings, and three around a
   rollback and a restore there (the window without a backup server, a restore's mark beside the
   same version, undo not saying it goes through the Time Machine). The user asked for these and
-  for *Overwrite the server with this vault* before the second audit - "von meiner Seite für v1.0
-  ready". Built on `fix/cosmetics` as 0.9.33, not yet versioned. The window of a device meeting the
+  for *Overwrite the server with this vault* before the second audit - "ready for v1.0 from my side". Built on `fix/cosmetics` as 0.9.33, not yet versioned. The window of a device meeting the
   vault was explained to them again: tried with merging after a disconnect, the rest left to
   `test:join` unless it comes up. Then the second audit was started: a fresh agent, a worktree of
   its own, finding and reproducing, fixing nothing.
@@ -591,15 +534,14 @@ How to run the end-to-end suites without touching the user's server is in CLAUDE
   separable without a trace. Built as 0.9.30: *Disconnect this vault*, signing out and clearing
   everything of the sync on the device, the safety copies kept only when asked, the settings as
   new but for the server's address. The server knows no devices, so there is nothing to remove
-  there. 0.9.29 is on `main` and `latest-build`; the read-only attribute is off the PC's test vault.
+  there. 0.9.29 is on `main` and `latest-build`; the read-only attribute is off that test vault.
 
 ### 2026-11-25
 - The docs were brought to the phase: this file's head, "Where we are", "Still to try on
   devices", the roadmap, known issues and the log; CLAUDE.md's pointer to 0.9.
-- The user's PC (not the laptop, same versions): the plugin took a minute to start, half of the
+- On one of the user's computers: the plugin took a minute to start, half of the
   settings missing meanwhile; opening, aborting and restoring in the Time Machine took a minute
-  each, with a second window beside its own. Found together, over ssh on the PC (allowed only
-  inside the test vault): Google Drive for desktop synced that vault and made every folder in it
+  each, with a second window beside its own. Found together: Google Drive for desktop synced that vault and made every folder in it
   read-only after ~7 s, Windows refuses to remove such a folder, and 0.9.27 waited for removing
   the copies' folder at all three places. 0.9.27's diagnosis (Windows holding the copies a
   moment) was wrong. The user took the vault out of Google Drive. Fixed as 0.9.28, with the lock
@@ -727,8 +669,8 @@ How to run the end-to-end suites without touching the user's server is in CLAUDE
   while someone writes, the guard on runs by hand; built 0.7.18.
 
 ### 2026-10-18
-- The backup server's 403 was the user's network - Docker's DNS, the DNAT on `eth0` only, the
-  `PI5-FWD` drop of answers from the subnet. Fixed without a new image.
+- The backup server's 403 came from the host's network setup (name resolution inside Docker, a firewall dropping
+  answers). Fixed there, without a new image.
 - First real test. Decided together: one backup task per vault, paths picked by the backup
   server, one backup server per vault - 0.7.17.
 - 0.7.12 to 0.7.16: diagnostics of the backup server, its data folder, the images handing their

@@ -8,8 +8,7 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.0 - released (2026-12-05)
 
-- **1.0.0** (2026-12-05, branch `feat/release-1.0.0`, tagged `1.0.0`; the user: "dann sind wir jetzt echt ready für
-  v1.0.0") - **the first release.** Everything of 0.9, verified on the user's devices, the audits before it done
+- **1.0.0** (2026-12-05, branch `feat/release-1.0.0`, tagged `1.0.0`; the user: "now we are really ready for v1.0.0") - **the first release.** Everything of 0.9, verified on the user's devices, the audits before it done
   (`docs/AUDIT8.md` to `docs/AUDIT10.md`). The plugin only.
   - **A README for users**, as Obsidian's community directory shows it (the user's wishes): at the top, that Mycel is
     still being tested and a complete backup before installing it is mandatory, and that it was written entirely with
@@ -36,7 +35,7 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
   - **Verified**: each script of the tenth audit failed on `fix/audit10` before its fix and ends without a `FAIL` after (L4's
     reaches its state another way now that L2 keeps the word); the suites listed in the report's table passed.
 
-- **0.9.45** (2026-12-05, branch `fix/audit9`; the user: "Ja, mach das genau so") - **the ninth audit's findings fixed.**
+- **0.9.45** (2026-12-05, branch `fix/audit9`; the user: "yes, do it exactly like that") - **the ninth audit's findings fixed.**
   Plugin and server.
   - **The ninth audit** (`docs/AUDIT9.md`) read 0.9.44's fixes (`audit-8`..`audit-9`): every one holds, and nothing one
     attacker can use alone. One medium finding, caused by 0.9.44, and four low ones. The scripts are `npm run
@@ -55,7 +54,7 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
     large folder's script now calls what ending a folder calls); `test:replace` takes a contact's code with new keys only
     once asked; the suites listed in the report's table passed, one after another.
 
-- **0.9.44** (2026-12-05, branch `fix/audit8`; the user: "dann kannst du jetzt die Fixes machen") - **the eighth audit's
+- **0.9.44** (2026-12-05, branch `fix/audit8`; the user: "then go ahead with the fixes") - **the eighth audit's
   findings fixed.** The plugin only.
   - **The eighth audit** (`docs/AUDIT8.md`), the one before 1.0.0, narrowed as the seventh, read everything since
     `audit-7` (0.9.39 to 0.9.43) and found nothing one attacker can use alone: 3 medium findings in ordinary use, all
@@ -101,7 +100,7 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 - **0.9.41** (2026-12-04, branch `fix/share-states`) - **the user's findings of the device run with 0.9.40: why a shared
   note stops syncing is said where it shows, and a network gone is noticed within seconds.** Plugin and server.
   - **The red cloud the user asked about** came from *Replace all keys*, run five minutes before the vault was deleted
-    (both test vaults' logs, read with the user's leave): the contact took nothing Joni sealed until a new friend code,
+    (both test vaults' logs, read with the user's leave): the contact took nothing the owner sealed until a new friend code,
     as designed, so their edit waited unsent - and the one notice about it was easily missed. Now:
     - **The contact is marked on both sides** in Contacts - *not connected*, why (they replaced their keys, or you did
       and they still know the ones before: the server now keeps when, `keysReplacedAt`; a code exchange records
@@ -156,7 +155,7 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
     checks the card's verdicts and how the log splits into entries; `test:folders` and the found-note scripts of the
     fourth and fifth audits pass, the log naming where a note was moved back to.
 
-- **0.9.39** (2026-11-30, branch `fix/audit7`; the user: "starte den letzten Audit") - **the seventh and last audit's
+- **0.9.39** (2026-11-30, branch `fix/audit7`; the user: "start the last audit") - **the seventh and last audit's
   findings fixed; the audit loop before 1.0.0 ends.**
   - **The seventh audit** (`docs/AUDIT7.md`), narrowed to ordinary use first, read 0.9.38 (`audit-6`..`audit-7`) and
     found 1 high, 1 medium and 3 low findings. Every one is fixed; the scripts are `npm run test:audit7`, in CI. As
@@ -243,7 +242,7 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
     the second's and third's still do, and every suite passed, one after another (`test:backup` with restic,
     `socket`, `vault` and `folders` against a scratch server; `test:recovery` passed in its one run).
 
-- **0.9.35** (2026-11-29, branch `fix/audit3`; the user: "behebe alle Funde, auch die kleinen") - **the
+- **0.9.35** (2026-11-29, branch `fix/audit3`; the user: "fix every finding, the small ones too") - **the
   third audit's findings fixed.**
   - **The third audit** (`docs/AUDIT3.md`): a fresh agent attacked what changed since the second
     (`audit-2`..`audit-3`, the fixes of 0.9.33 and 0.9.34) and found 4 high, 3 medium and 9 low findings -
@@ -533,19 +532,19 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
   the marks on the strip.
 
 - **0.9.28** (2026-11-25, branch `fix/readonly-folders`, found by the user, the cause found with
-  them over ssh on their PC) - **nothing waits any more for a folder Windows will not remove, and
-  the Time Machine no longer takes its own lock for another device's.** On the user's PC - not the
-  laptop, same versions - the plugin took a minute to start, half of the settings missing
+  them) - **nothing waits any more for a folder Windows will not remove, and
+  the Time Machine no longer takes its own lock for another device's.** On one of the user's computers - the
+  same versions as on the others - the plugin took a minute to start, half of the settings missing
   meanwhile; opening, aborting and restoring in the Time Machine took a minute each; and a second
   window came up beside the Time Machine's own. The plugin's log said, about 56 seconds after each
   start, opening and leaving, `removing the copies of the Time Machine failed … EPERM: operation
   not permitted, rmdir '…\timemachine\copies'` (once Obsidian's own "File system operation timed
-  out", after 60). The cause, found on the PC: **Google Drive for desktop synced the vault and set
+  out", after 60). The cause, found on that computer: **Google Drive for desktop synced the vault and set
   the read-only attribute on every folder in it**, about seven seconds after the folder appeared.
   Shown there: a new folder in the vault was read-only after 7 s, with Obsidian closed too; one in
   `Documents` outside the vault, or in `C:\Temp`, was not; with Google Drive stopped, or the vault
   no longer in it, none was after 60 s. Windows refuses to remove a read-only folder (`rd`:
-  "Zugriff verweigert"), while its files go. Obsidian's recursive `rmdir` removed the copies,
+  "Access is denied"), while its files go. Obsidian's recursive `rmdir` removed the copies,
   refused the folder and took about eleven seconds per try to say so (by the log's times); 0.9.27
   tried five times, and waited for it before the sync started, before the past was shown and
   before leaving it. Each opening made `copies` anew, and it turned read-only again. **0.9.27's
@@ -1919,7 +1918,7 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
   folder before the first start, and say what a reverse proxy must pass on (`/vault/`
   and `/relay` as WebSockets). CI's smoke test of the server image checks the refusal.
 
-- **0.7.13** (2026-10-18) - with `ws://192.168.168.67:1234` the user's backup server
+- **0.7.13** (2026-10-18) - with `ws://192.168.1.10:1234` the user's backup server
   still said only "closed (1006)": the container does not reach the host's LAN
   address, as on many hosts where the sync server runs too. And the status could
   not tell an old image from a new one, and lost 0.7.12's explanation with every new
@@ -1932,7 +1931,7 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
   a port nothing listens on and against the sync server, the plain explanation kept.
 
 - **0.7.12** (2026-10-18) - 0.7.11's `status` on the user's Pi said "NOT connected:
-  the connection closed (1006)" for `wss://192.168.168.67:1234`: TLS to the sync
+  the connection closed (1006)" for `wss://192.168.1.10:1234`: TLS to the sync
   server's own port, which speaks plain `ws://` - and 1006 says nothing more. A
   connection that fails without a reason now makes the backup server ask the sync
   server's `/health` over HTTP and over TLS, and say what it found: no TLS on that

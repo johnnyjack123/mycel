@@ -39,11 +39,6 @@ Behind a reverse proxy with TLS, devices are given `wss://<your domain>`. The pr
 must pass WebSocket upgrades on `/vault/` and on `/relay` (backup servers) to port
 1234; plain `ws://` on the port itself is what the server speaks.
 
-GitHub makes a package private when the repository is. Either set the package to
-public (*GitHub → Packages → mycel-server → Package settings*), or sign
-the server in once with a token that may read packages:
-`docker login ghcr.io -u johnnyjack123`.
-
 To build the image yourself instead: `docker build -t mycel-server .` in the
 repository root, and point `image:` in `docker-compose.yml` at that name.
 

@@ -52,8 +52,7 @@ docker compose -f docker-compose.backup.yml exec mycel-backup mycel-backup invit
 
 The last line prints an invitation for Anna; pass it on as you would a password. It
 waits until the running backup server answers the invitation at the sync server and
-says so - or says why not. The image is private while the repository is; sign in once
-with `docker login ghcr.io -u johnnyjack123` and a token that may read packages.
+says so - or says why not.
 
 **Its three folders**, each set in `.env`:
 

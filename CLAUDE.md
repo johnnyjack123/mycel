@@ -1218,7 +1218,7 @@ gone, a laptop asleep and a phone in the background (in `test:socket` a proxy sw
   `grep -P` in Git Bash has no UTF-8 locale and fails, which with `2>/dev/null`
   looks exactly like "nothing found".
 - **Never rely on removing a folder.** A cloud client in the vault - Google Drive for desktop
-  on the user's PC - set the read-only attribute on every folder about seven seconds after it
+  on a Windows PC - set the read-only attribute on every folder about seven seconds after it
   appeared; Windows then refuses to remove the folder (EPERM) while its files go, and Obsidian's
   recursive `rmdir` took about eleven seconds per try to say so. Empty a folder of the plugin's
   with `emptyFolder` (`pluginFolder.ts`), never retry a folder, and never wait for clearing on
@@ -1327,7 +1327,8 @@ between two snapshots, never a merge.
   click that waited looked like one that went nowhere (asked for by the user).
 - **Every change the user installs gets a new version**, so the version
   Obsidian shows tells whether a device is current. One version for
-  everything: `manifest.json`, `versions.json` (plus its entry), and every
+  everything: `manifest.json`, `versions.json` (plus its entry) - copied to the repository's root too, which
+  Obsidian's community directory reads (`cp packages/plugin/manifest.json packages/plugin/versions.json .`) -, and every
   `package.json` via `npm version <v> --workspaces --include-workspace-root
   --no-git-tag-version`; `test:load` fails when they differ. A fix is a patch
   (`0.4.1`), a milestone below the minor:

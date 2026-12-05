@@ -29,8 +29,8 @@ use loses data or stops the sync. Each finding also names its class:
 
 ## What became of it (0.9.44, branch `fix/audit8`, 2026-12-05)
 
-The audit before 1.0.0 (the user, 2026-12-04: "dann kannst du den Audit-Agenten starten"); every finding fixed or, for one
-half of L3, accepted with its reason (the user, 2026-12-05: "dann kannst du jetzt die Fixes machen"). The audited commit is
+The audit before 1.0.0 (the user, 2026-12-04: "then go ahead and start the audit agent"); every finding fixed or, for one
+half of L3, accepted with its reason (the user, 2026-12-05: "then go ahead with the fixes"). The audited commit is
 tagged `audit-8` (a6b659a). The three scripts end without a `FAIL` and are `npm run test:audit8`, in CI after the seventh
 audit's; each was seen failing on `fix/audit8` before any change. M2 and M3 stop the sync with no attacker, so by the rule
 (`CLAUDE.md`, Conventions) the fixes are audited once more, `audit-8..HEAD`.

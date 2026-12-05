@@ -388,11 +388,10 @@ touches a device.
   names one account, so with two strangers neither can go - which no removed contact
   explains, and the window says to distrust the server). The route that gave anyone's public
   key by account id is gone.
-- **No backward compatibility** ("noch läuft das nicht in Production"): what changes the
+- **No backward compatibility** ("this does not run in production yet"): what changes the
   protocol changes it cleanly - the protocol version moves, an older device or server is
   refused - instead of carrying both ways for a while. S-b's compatibility plan is dropped.
-- **S1, S2, D1, L1 and the order: as recommended** ("Entscheide du bei S, welche Variante die
-  bessere ist") - (c) with (a) first; *Replace all keys* in 0.9; the vault lock over a
+- **S1, S2, D1, L1 and the order: as recommended** ("you decide for S which variant is better") - (c) with (a) first; *Replace all keys* in 0.9; the vault lock over a
   restart; no faster start in 0.9; the order of work above.
 - **A, the review, goes to a separate agent with fresh context**, after the rest is built.
 - **N:** "Connect" is too common. The user's two favourites from an AI's list, *Seemless* and
@@ -409,14 +408,12 @@ touches a device.
 
 ## Decided (the user, 2026-11-05)
 
-- **Nothing kept for data from before** ("da das aktuell noch nicht in Production ist, kann
-  eigentlich aller Backward-Compatible-Kram raus"): the user will start once afresh - a new
+- **Nothing kept for data from before** ("since this is not in production yet, all the backward-compatibility stuff can go"): the user will start once afresh - a new
   data folder, new accounts, contacts made anew. 0.9.5 removes every such path.
 - **S2a: the identity too** - contacts confirm the new one with a new friend code.
 - **S2b: the files uploaded again** under the new key - no key generations, no exceptions.
 - **S2c: built now**, before the review: the review goes over everything once it is all built
-  ("weil wenn du das nach dem Audit einbaust, ist das wieder eine Stelle, wo potentiell ein
-  Fehler stecken kann").
+  ("because if you build it in after the audit, that is another place where a bug may hide").
 - **N1: *Mycel*.** N2 follows from the fresh start: everything renamed, the internal labels
   too (the salt's label, `localStorage` keys, IndexedDB names, the tokens' issuer, restic's
   host and tag, the environment variables) - nothing has to stay readable. The repository's
