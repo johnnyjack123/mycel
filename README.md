@@ -6,12 +6,15 @@ end-to-end encrypted, through a server you run yourself.
 > [!WARNING]
 > **Still being tested - a backup first is mandatory.** Mycel is young and is still being tried on real devices.
 > Bugs, including critical ones that damage or lose notes, cannot be ruled out. Before you install it, make a
-> complete copy of your vault - every vault you connect - and keep backing it up while you use Mycel.
+> complete copy of your vault - every vault you connect - and keep backing it up while you use Mycel. Mycel comes with a
+> [backup server](docs/BACKUP.md) of its own that makes this easier, but it does not replace backups made by hand: it
+> can be affected by bugs as well.
 
 > [!NOTE]
 > **Written entirely with AI.** All of Mycel's code - the plugin and the server - was written by an AI (Claude, by
-> Anthropic) under its author's direction. Its security was checked by repeated audits, also done by AI, not by a
-> human security expert. The audit reports are in [`docs/`](docs/).
+> Anthropic) under its author's direction. Every feature was tried out by a human on real devices. Its security was
+> checked by repeated audits, also done by AI, not by a human security expert. The audit reports are in
+> [`docs/`](docs/).
 
 ## What you need
 
