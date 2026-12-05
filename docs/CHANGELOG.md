@@ -8,6 +8,20 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 0.9 - hardening (from 2026-11-03, spec `docs/PHASE8.md`)
 
+- **0.9.46** (2026-12-05, branch `fix/audit10`) - **the tenth audit's findings fixed; the audit rounds before 1.0.0 end.**
+  Plugin and server.
+  - **The tenth audit** (`docs/AUDIT10.md`) read 0.9.45's fixes and found **nothing above low**: five low findings, one of
+    them one contact alone. By the rule they are fixed without another round. The scripts are `npm run test:audit10`, in CI.
+  - **A contact can no longer flood another's inbox** by replacing their keys again and again (L1): one word of a
+    replacement per account waits, the oldest.
+  - **Replacing one's own keys keeps the contacts' word of theirs** (L2), so nothing is sealed to keys they replaced.
+  - **A note waiting for its folder is told about once** also in a vault with two shared folders (L3).
+  - **The maker of a code is told** when a contact entered it with keys never heard replaced, and how to connect instead
+    (L4).
+  - **A lost answer to a redemption is sent again** (L5), so neither card stays at "not connected" while everything syncs.
+  - **Verified**: each script of the tenth audit failed on `fix/audit10` before its fix and ends without a `FAIL` after (L4's
+    reaches its state another way now that L2 keeps the word); the suites listed in the report's table passed.
+
 - **0.9.45** (2026-12-05, branch `fix/audit9`; the user: "Ja, mach das genau so") - **the ninth audit's findings fixed.**
   Plugin and server.
   - **The ninth audit** (`docs/AUDIT9.md`) read 0.9.44's fixes (`audit-8`..`audit-9`): every one holds, and nothing one

@@ -747,11 +747,14 @@ export class Folders {
     const before = (updatedAt: number): boolean => folder.sharedAt !== undefined && updatedAt <= folder.sharedAt
     for (const { docId, entry } of this.index.live()) {
       if (this.pending.has(docId) || this.asking.has(docId) || this.dismissed.has(docId) || forks.has(docId) || before(entry.updatedAt)) continue
-      if (this.waiting.get(docId) === folderId) {
+      const waitsFor = this.waiting.get(docId)
+      if (waitsFor === folderId) {
         this.recheckWaiting(folderId)
         continue
       }
-      this.waiting.delete(docId)
+      // Let go only once it no longer lies in the folder it waits for: cleared by every other folder's pass, it was told
+      // about again at nearly every change of a vault with two shared folders (audit 10, L3).
+      if (waitsFor !== undefined && this.placeOf(entry.path)?.folderId !== waitsFor) this.waiting.delete(docId)
       const there = inside(entry.path, mount) && this.placeOf(entry.path)?.folderId === folderId
       if (there && !entry.folder && !entry.owner && !fi.has(docId) && !this.store.isExcluded(entry.path)) {
         // Moved in a moment ago on another device of the account: that device asks, as a

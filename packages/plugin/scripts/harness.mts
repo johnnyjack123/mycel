@@ -238,6 +238,8 @@ export class Device {
   outsideAnswer: 'end' | 'back' | null = null
   /** What this device said about shared folders, oldest first. */
   readonly folderNews: Array<{ kind: string; batch?: unknown; [key: string]: unknown }> = []
+  /** Contacts who redeemed a code of this account's with keys it never heard them replace, as the notice names them. */
+  readonly otherKeys: string[] = []
   /** Members the server listed who are not contacts, as the window over everything would name them. */
   readonly unknownMembers: Array<{ accounts: string[]; place: { kind: string } }> = []
   retentionDays = 30
@@ -456,6 +458,9 @@ export class Device {
         this.renewing = this.renewing.then(() => renew(account))
       },
       contactReplaced: () => undefined,
+      contactOtherKeys: (account) => {
+        this.otherKeys.push(account)
+      },
       ownerVaultNews: (rooms) => {
         this.ownerVaultNews.push(...rooms)
       },
