@@ -37,8 +37,8 @@ The security audit (0.9.8) and its residual risks closed in 0.9.9 - every findin
 its check, and what is known and not fixed - is **`docs/AUDIT.md`**; the second audit before 1.0.0 (0.9.33),
 its findings and what became of each, **`docs/AUDIT2.md`**; the third, of what 0.9.33 and 0.9.34 changed
 (0.9.35), **`docs/AUDIT3.md`**; the fourth, of 0.9.35's fixes (0.9.36), **`docs/AUDIT4.md`**; the fifth, of 0.9.36's
-fixes (0.9.37), **`docs/AUDIT5.md`**; the sixth, of 0.9.37's (0.9.38), **`docs/AUDIT6.md`**; the seventh and last before
-1.0.0, narrowed to ordinary use (0.9.39), **`docs/AUDIT7.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
+fixes (0.9.37), **`docs/AUDIT5.md`**; the sixth, of 0.9.37's (0.9.38), **`docs/AUDIT6.md`**; the seventh, narrowed to
+ordinary use (0.9.39), **`docs/AUDIT7.md`**; the eighth, the one before 1.0.0 (0.9.43, fixed in 0.9.44), **`docs/AUDIT8.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
 Licence: AGPL-3.0-or-later (`LICENSE.md`, the user, 2026-11-03).
 
 ## Non-negotiable invariants
@@ -345,10 +345,13 @@ someone's notes. Treat them as rules, not preferences.
     within that jump (`writable`, one past the floor at least). A rotation it chose proves its epoch only as a step from
     one proven, and raises the floor once the server took it (`KeyRing.moved`) - every one kept until answered, and no
     catch-up while one waits: a catch-up in its place left the floor below a revocation (audit 6, M2); a revocation
-    raises it before it is sent (`revoking`, audit 7, L3). A catch-up the server starts by going back moves the room one
+    raises it before it is sent (`revoking`, audit 7, L3) - refused or unanswered, its proposal goes and the room is caught
+    up past it at once (`refused`; kept, nothing in a folder was written until a reconnect, audit 8, M2). A catch-up the server starts by going back moves the room one
     past the floor, once a run, and raises no floor - raising it, each catch-up crept the floor a jump (audit 5, L1; a
     folder's notes one, audit 6, L1); moved to the floor itself, it wrote under a key sealed up to the floor (audit 7, M1).
-    A note's tie is part of its epoch: never written under a folder epoch below the folder's floor (`tieAgrees`), and
+    A note's tie is part of its epoch: never written under a folder epoch below the folder's floor (`tieAgrees`) - nor
+    does a note join a folder behind its floor (`FolderBehindError`: moved in, it was written whole under the revoked
+    member's key, audit 8, M1) -, and
     every folder rotation names every note in it - left to the server, a note let go kept the floor before a folder's
     revocation, and after a restore was written under the key the revoked member kept (audit 7, H1).
     An own note is read under a folder's key, for the epoch it is in and later, only when the index has
@@ -389,7 +392,8 @@ someone's notes. Treat them as rules, not preferences.
     the old one, whose notes it holds under another key. From then on it looks signed out and keeps that account's
     session, keys and all (`settings.deletedVault`, `account/deletedVault.ts`, 0.9.40): a card at the top of Account
     offers the vault back through it until its data is gone, whatever is signed in meanwhile; taken back anywhere, a
-    device whose session was kept syncs again by itself. A start never unlocks that kept session (`openSync`): with no
+    device whose session was kept syncs again by itself, and its vault opening here clears the card - nothing clears the
+    databases of the vault that syncs (`clearLocalVault`, audit 8, L1). A start never unlocks that kept session (`openSync`): with no
     token in the settings the server refuses, and the refusal forgets the keys. During its week its own shares go on for
     everyone else in them, who are told so (`owner-vault`, `GET /shares/owner-deleted`, 0.9.41) - once, and on each
     note's share mark until it is cleared. A name made anew takes the next generation
@@ -525,6 +529,8 @@ a phone fifteen and ten (`VaultSocket` `Liveness`, 0.9.41). A browser's WebSocke
 open for minutes, and the server's own pings it answers unseen. The system's `offline` and `online` events end and
 open a connection at once. An answer late behind a long message doubles the wait for the next connection - never
 judge a connection on time the device did not see (asleep, in the background, the thread busy): ask again instead.
+What a connection delivered still waits in a room's chain when it ends is dropped (`VaultSocket.connection`): applied, the
+last connection's `caughtUp` was taken for the next one's answer, and the note held as another log (audit 8, M3).
 A whole log and `GET /times` are read at most 8 at a time per account and 24 in all, 256 waiting
 (`RoomHub.heavy`, 0.9.34): read whole, thousands asked for at once filled the server's memory.
 
@@ -1077,6 +1083,7 @@ npm run test:audit4    # every attack of the fourth audit (docs/AUDIT4.md)
 npm run test:audit5    # every attack of the fifth audit (docs/AUDIT5.md)
 npm run test:audit6    # every attack of the sixth audit (docs/AUDIT6.md)
 npm run test:audit7    # every attack of the seventh audit (docs/AUDIT7.md)
+npm run test:audit8    # every attack of the eighth audit (docs/AUDIT8.md)
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
                        # restic on the PATH or named by MYCEL_RESTIC (where it lies here: docs/PROGRESS.md)
 npm run bench          # what a first sync, a restart, typing and a catch-up cost (docs/PERFORMANCE.md) — servers of its own

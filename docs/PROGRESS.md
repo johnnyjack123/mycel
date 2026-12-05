@@ -2,8 +2,8 @@
 
 _Last updated: 2026-12-04 · **Phase: the device run before 1.0.0.** 0.9 - hardening and the
 security audit - is built. The user started afresh on 2026-11-13 and is trying everything on
-real devices. Each thing they find or ask for becomes the next patch: 0.9.19 to 0.9.43 so far.
-Current version: **0.9.43** (on `main`).
+real devices. Each thing they find or ask for becomes the next patch: 0.9.19 to 0.9.44 so far.
+Current version: **0.9.44** (on `main`).
 1.0.0 follows once everything is verified on devices, then publishing, if the user wants it._
 
 ## Where we are
@@ -72,18 +72,19 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 0.9.41 | 12-04 | Found by the user, the cause read from both test vaults' logs: a shared note's red cloud came from *Replace all keys*, not from deleting the vault. Contacts not connected are marked on both sides with *New friend code*; their notes' cloud is orange; a note whose owner deleted the vault says so until it ends; a network gone is noticed within ten seconds (a ping). |
 | 0.9.42 | 12-04 | The user: a field of its own at a contact not connected, for their code - only theirs taken there. |
 | 0.9.43 | 12-04 | The user: such a contact, why and both ways to connect again in one card - in rows of their own they read as two. |
+| 0.9.44 | 12-05 | The eighth audit, the one before 1.0.0, on everything since the seventh: nothing one attacker can use alone; 3 medium findings in ordinary use and 3 low, fixed (`docs/AUDIT8.md`) - a note moved into a folder after a restore written under a revoked member's key (M1), a refused removal stopping a folder (M2), a network change while catching up asking whether the server lost data (M3). |
 
 **Next:**
-1. The user installs 0.9.43 (the plugin only; the sync server's image of 0.9.41 runs since 2026-12-04 12:10 - it
+1. The user installs 0.9.44 (the plugin only; the sync server's image of 0.9.41 runs since 2026-12-04 12:10 - it
    answers the ping, keeps when an account's keys were replaced and tells members of a deleted vault; the backup
    server is unchanged; the compose files of 0.9.34, `security_opt`, `cap_drop`, `cap_add`, are still worth taking over
    into their own) and tries what is left ("Still to try on devices"). No more features are planned for 1.0.0 (the user: "von meiner Seite
    für v1.0 ready").
 2. **The eighth audit, the one before 1.0.0** (the user, 2026-12-04), ran on 0.9.43 (tagged `audit-8`, a6b659a),
-   narrowed as the seventh: what changed since `audit-7`. Its findings are to be fixed next (0.9.44, `fix/audit8`); some
-   stop the sync with no attacker, so the rule asks for one more round on the fixes (`audit-8..HEAD`). The report and
-   its scripts wait unpushed in the local branch `worktree-agent-a624c7722914697f4` (commit 97049f6) - the repository is
-   public, so they reach `main` with the fixes, never before. Left for after 1.0.0 (`docs/AUDIT7.md`, known and left): a member who leaves on their own keeps
+   narrowed as the seventh, and is fixed as 0.9.44 (`docs/AUDIT8.md`, `test:audit8`). M2 and M3 stopped the sync with no
+   attacker, so by the rule (`CLAUDE.md`, Conventions) one more round reads the fixes, `audit-8..HEAD` - on the user's
+   word. Left for after 1.0.0: what `docs/AUDIT7.md` left, and L3's half (the "not connected" mark for one's own
+   replacement trusts the server's time; display only). Left for after 1.0.0 (`docs/AUDIT7.md`, known and left): a member who leaves on their own keeps
    their role in the owner's record; `renewFor` never rotates a note in a folder the person is not a member of.
 3. Then 1.0.0. What it needs besides is the user's call: publishing, item 12 (a release tagged
    `x.y.z`, the README, the Docker images still private).
