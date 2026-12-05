@@ -271,8 +271,13 @@ export class KeyRing {
    * past it at once. Kept, the proposal held every catch-up back for a minute, and nothing asked again: every note of a
    * folder stayed unwritable until a reconnect (audit 8, M2).
    */
-  refused(room: string, epoch: number): void {
-    this.answered(room, epoch)
+  refused(room: string): void {
+    // Every rotation of the room this device waits on, not one epoch: a retry, or a rotation whose making failed after its
+    // epoch was proposed, left one behind that held the catch-up back all the same (audit 9, L2).
+    const open = this.proposed.get(room)
+    if (!open) return
+    for (const [epoch, proposal] of open) if (proposal.raises) open.delete(epoch)
+    if (open.size === 0) this.proposed.delete(room)
   }
 
   /**

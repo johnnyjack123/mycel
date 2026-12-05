@@ -78,6 +78,20 @@ interface Introduction {
 
 const CODE_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000
 
+/**
+ * A code with other keys for a contact who, as far as this account knows, did not replace theirs: taken only once the
+ * person says it came from that contact themselves (`redeem` with `takeNewKeys`). Nothing was sent.
+ */
+export class NewKeysError extends Error {
+  constructor(
+    readonly accountId: string,
+    readonly contactName: string
+  ) {
+    super(`That code carries other keys than the ones you know for ${contactName}.`)
+    this.name = 'NewKeysError'
+  }
+}
+
 function introductionText(kind: 'request' | 'reply', codeId: string, intro: Omit<Introduction, 'mac'>): string {
   return `${kind}|${codeId}|${intro.account}|${intro.publicKey}|${intro.signingKey}|${intro.name}`
 }
@@ -127,13 +141,15 @@ export class Contacts {
    * Pins a contact's keys as the code's exchange vouched for them. Other keys
    * than pinned before - or a contact who replaced theirs - is told on.
    */
-  private pin(contact: Contact): void {
+  private pin(contact: Contact, answered: boolean): void {
     const before = this.settings.contact(contact.accountId)
     const changed = before !== null && (before.publicKey !== contact.publicKey || before.signingKey !== contact.signingKey || before.replacedAt !== undefined)
     // Kept until the shares with them are sealed anew - by whichever device of the account gets there.
     const renew = changed ? Date.now() : before?.renewNeeded
-    // A code went between the two: they know this account's keys as they are now, replaced or not.
-    const confirmed: Contact = { ...contact, confirmedAt: Date.now() }
+    // A code went between the two, and they answered: they know this account's keys as they are now, replaced or not.
+    // Set at the redemption already, both sides showed each other connected while the other side had dropped it (audit 9, M1).
+    const confirmedAt = answered ? Date.now() : before?.confirmedAt
+    const confirmed: Contact = confirmedAt === undefined ? { ...contact } : { ...contact, confirmedAt }
     this.settings.setContact(contact.accountId, renew === undefined ? confirmed : { ...confirmed, renewNeeded: renew })
     if (!changed) return
     log.info(`${contact.accountId.slice(0, 8)}: keys confirmed anew`)
@@ -283,7 +299,7 @@ export class Contacts {
    * account id. Redeemed from a contact, the code replaces the keys pinned for
    * them: that is how a contact who replaced their keys is confirmed again.
    */
-  async redeem(code: string, now = Date.now(), from?: string): Promise<string> {
+  async redeem(code: string, now = Date.now(), from?: string, takeNewKeys = false): Promise<string> {
     const decoded = decodeContactCode(code)
     if (!decoded) throw new Error('That is not a contact code.')
     const keys = await contactKeys(decoded.secret)
@@ -305,10 +321,16 @@ export class Contacts {
     // (`handleRequest`): the fingerprint binds whatever account and keys the code's maker chose, and a code with a
     // contact's account id and someone else's keys, the server answering for it as theirs, took that contact's place
     // (audit 8, L3) - the card of a contact not connected asks for exactly such a code.
+    // Their word of a replacement may never have arrived here (a server before 0.9.45 kept only the newest, and two
+    // replacements while this device was away left one it cannot check): then the person decides, told what it means -
+    // refused outright, the two could never connect again but by removing the contact (audit 9, M1).
     const pinned = this.settings.contact(info.owner)
     if (pinned && pinned.replacedAt === undefined && (pinned.publicKey !== info.publicKey || pinned.signingKey !== info.signingPublicKey)) {
-      log.error(`code ${keys.codeId.slice(0, 8)} names ${info.owner.slice(0, 8)}, a contact already, with other keys; refused`)
-      throw new Error(`That code carries other keys than the ones you know for ${this.name(info.owner)}, who did not replace theirs. Nothing was sent.`)
+      if (!takeNewKeys) {
+        log.warn(`code ${keys.codeId.slice(0, 8)} names ${info.owner.slice(0, 8)}, a contact already, with other keys; asking`)
+        throw new NewKeysError(info.owner, this.name(info.owner))
+      }
+      log.warn(`code ${keys.codeId.slice(0, 8)}: other keys for ${info.owner.slice(0, 8)} taken, as the person chose`)
     }
     const intro = this.introduction()
     const signed: Introduction = { ...intro, mac: await contactMac(keys.macKey, introductionText('request', keys.codeId, intro)) }
@@ -322,14 +344,17 @@ export class Contacts {
     })
     await this.api.redeemContact({ codeId: keys.codeId, redeemKey: toBase64(keys.redeemKey), sealed })
     const existing = this.settings.contact(info.owner)
-    this.pin({
-      accountId: info.owner,
-      name: existing?.name ?? '',
-      localName: existing?.localName,
-      publicKey: info.publicKey,
-      signingKey: info.signingPublicKey,
-      addedAt: existing?.addedAt ?? now
-    })
+    this.pin(
+      {
+        accountId: info.owner,
+        name: existing?.name ?? '',
+        localName: existing?.localName,
+        publicKey: info.publicKey,
+        signingKey: info.signingPublicKey,
+        addedAt: existing?.addedAt ?? now
+      },
+      false
+    )
     return info.owner
   }
 
@@ -366,9 +391,11 @@ export class Contacts {
   }
 
   /** A contact says they replaced every key - if the signing key pinned for them says so. */
-  private async replaced(item: InboxItem): Promise<'replaced' | 'dropped'> {
+  private async replaced(item: InboxItem): Promise<'replaced' | 'dropped' | 'wait'> {
     const contact = this.settings.contact(item.from)
-    if (!contact || contact.replacedAt !== undefined) return 'dropped'
+    // The contact list may not have reached this device yet: dropped then, the word was lost for every device (audit 9, M1).
+    if (!contact) return 'wait'
+    if (contact.replacedAt !== undefined) return 'dropped'
     const signed =
       typeof item.signedAt === 'number' &&
       typeof item.signature === 'string' &&
@@ -410,14 +437,17 @@ export class Contacts {
       return 'dropped'
     }
     this.settings.setCode(item.codeId, { ...code, usedBy: item.from })
-    this.pin({
-      accountId: item.from,
-      name: intro.name,
-      localName: existing?.localName,
-      publicKey: intro.publicKey,
-      signingKey: intro.signingKey,
-      addedAt: existing?.addedAt ?? Date.now()
-    })
+    this.pin(
+      {
+        accountId: item.from,
+        name: intro.name,
+        localName: existing?.localName,
+        publicKey: intro.publicKey,
+        signingKey: intro.signingKey,
+        addedAt: existing?.addedAt ?? Date.now()
+      },
+      true
+    )
     const answer = this.introduction()
     const signed: Introduction = { ...answer, mac: await contactMac(keys.macKey, introductionText('reply', item.codeId, answer)) }
     const sealed = await seal(fromBase64(intro.publicKey), utf8(JSON.stringify(signed)), contactContext(item.codeId, 'reply'))
@@ -437,14 +467,17 @@ export class Contacts {
     const expected = await contactMac(keys.macKey, introductionText('reply', item.codeId, intro))
     if (!sameMac(expected, intro.mac)) return 'dropped'
     const existing = this.settings.contact(item.from)
-    this.pin({
-      accountId: item.from,
-      name: intro.name,
-      localName: existing?.localName,
-      publicKey: pending.publicKey,
-      signingKey: pending.signingKey,
-      addedAt: existing?.addedAt ?? Date.now()
-    })
+    this.pin(
+      {
+        accountId: item.from,
+        name: intro.name,
+        localName: existing?.localName,
+        publicKey: pending.publicKey,
+        signingKey: pending.signingKey,
+        addedAt: existing?.addedAt ?? Date.now()
+      },
+      true
+    )
     this.settings.setPending(item.codeId, null)
     return 'added'
   }

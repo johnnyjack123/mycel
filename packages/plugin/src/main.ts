@@ -2796,6 +2796,12 @@ export default class MycelPlugin extends Plugin {
       case 'left':
         new Notice(`${news.who} left the shared folder "${name(news.path)}". They no longer get what is written in it; what they had stays with them.`, 12_000)
         return
+      case 'waits':
+        new Notice(
+          `"${name(news.path)}" was not shared: its folder "${name(news.folderPath)}" waits to move past an earlier state of the server. It stays where it is, and you are asked again once the folder has moved on.`,
+          15_000
+        )
+        return
       case 'linked':
         new Notice(
           `The ${news.shared === 1 ? 'note' : `${news.shared} notes`} "${name(news.path)}" links to ${news.shared === 1 ? 'is' : 'are'} shared with ${people(news.people)} as well.${news.failed > 0 ? ` ${news.failed} could not be shared; see the log.` : ''}`,
@@ -3164,12 +3170,13 @@ export default class MycelPlugin extends Plugin {
 
   /**
    * The contact the code is from, and whether they were one already - confirmed anew then (0.9.41). `from`: entered at
-   * that contact's entry, so only their code is taken (0.9.42).
+   * that contact's entry, so only their code is taken (0.9.42). `takeNewKeys`: the person said a code with other keys for
+   * a contact came from them (`NewKeysError`, 0.9.45).
    */
-  async redeemContactCode(code: string, from?: string): Promise<{ accountId: string; again: boolean }> {
+  async redeemContactCode(code: string, from?: string, takeNewKeys = false): Promise<{ accountId: string; again: boolean }> {
     if (!this.contacts) throw new Error('Sign in first.')
     const before = new Set(this.contactList().map((contact) => contact.accountId))
-    const accountId = await this.contacts.redeem(code.trim(), Date.now(), from)
+    const accountId = await this.contacts.redeem(code.trim(), Date.now(), from, takeNewKeys)
     this.renderNoteStatus()
     return { accountId, again: before.has(accountId) }
   }

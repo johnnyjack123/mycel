@@ -355,7 +355,7 @@ export class SyncSession {
           written: (room) => accountSettings.othersMayHaveWritten(room),
           since: (room, account) => accountSettings.shareSince(room, account),
           setSince: (room, account, epoch) => accountSettings.setShareSince(room, account, epoch),
-          sinceHolders: (room) => accountSettings.sinceHolders(room)
+          forgetStarts: (rooms, accounts) => accountSettings.forgetStarts(rooms, accounts)
         },
         approveFiles: (docId) => this.sharedFiles?.approve(docId),
         claimLinks: async (docId) => this.linkClaims?.claimAll(docId),
@@ -685,6 +685,7 @@ export class SyncSession {
     for (const unwatch of this.unwatchers.splice(0)) unwatch()
     this.recovery?.stop()
     this.recovery = null
+    this.sharing?.stop()
     await this.folders?.stop()
     this.folders = null
     this.sharedFiles?.stop()
