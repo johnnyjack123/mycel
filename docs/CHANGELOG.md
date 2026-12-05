@@ -8,6 +8,28 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 0.9 - hardening (from 2026-11-03, spec `docs/PHASE8.md`)
 
+- **0.9.44** (2026-12-05, branch `fix/audit8`; the user: "dann kannst du jetzt die Fixes machen") - **the eighth audit's
+  findings fixed.** The plugin only.
+  - **The eighth audit** (`docs/AUDIT8.md`), the one before 1.0.0, narrowed as the seventh, read everything since
+    `audit-7` (0.9.39 to 0.9.43) and found nothing one attacker can use alone: 3 medium findings in ordinary use, all
+    reproduced, and 3 low ones. The scripts are `npm run test:audit8`, in CI.
+  - **A note moved into a shared folder waits while the folder does** (M1): after a server was restored from a backup
+    taken before someone was removed from the folder, a note moved in was written whole under the folder key they kept.
+    Nothing joins a folder behind the epoch this account knows it in; the note is asked about again once the folder
+    moved on.
+  - **A removal the server refuses no longer stops the folder** (M2): refused - the person had left meanwhile, say -,
+    every note of the folder stayed unwritable on all the owner's devices until a reconnect more than a minute later. The
+    folder, or the note, is moved on at once.
+  - **A network change while a note catches up no longer asks whether the server lost data** (M3): what a connection
+    given up still had waiting to be applied was taken for the next connection's answer - since 0.9.41, which gives a
+    connection up within seconds. It is dropped now; the next connection asks for it again.
+  - **Smaller** (L1 to L3): the card of a deleted vault goes once that vault opens here, and nothing clears the databases
+    of the vault that syncs; where someone's access to a note began goes also when the note leaves the folder or the
+    folder's share ends; a friend code with other keys for a contact who did not replace theirs is refused. Left: the
+    "not connected" mark for one's own replacement still trusts the server's time - it decides nothing.
+  - **Verified**: each script of the eighth audit failed on `fix/audit8` before its fix and ends without a `FAIL` after;
+    the suites listed in the report's table passed, one after another.
+
 - **0.9.43** (2026-12-04, branch `fix/contact-card`) - **a contact not connected is one card** (the user: the contact
   and the row under it read as two separate cards, not as belonging together). The contact's row - name, id, the name
   given to them, *Remove* - why nothing syncs, *Send … a code* with *New friend code*, and *Or enter the one … sends

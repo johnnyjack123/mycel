@@ -267,6 +267,15 @@ export class KeyRing {
   }
 
   /**
+   * A revocation refused, or not answered: its proposal goes, the floor `revoking` raised stays, and the room is caught up
+   * past it at once. Kept, the proposal held every catch-up back for a minute, and nothing asked again: every note of a
+   * folder stayed unwritable until a reconnect (audit 8, M2).
+   */
+  refused(room: string, epoch: number): void {
+    this.answered(room, epoch)
+  }
+
+  /**
    * Whether a rotation of the room this device chose - not a catch-up - waits for the server's answer: no catch-up
    * meanwhile (audit 6, M2). A catch-up whose request failed holds nothing back: tried again, it takes its place.
    */

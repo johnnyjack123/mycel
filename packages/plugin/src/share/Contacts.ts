@@ -301,6 +301,15 @@ export class Contacts {
       () => false
     )
     if (!matches) throw new Error('The server handed out an account or keys that do not belong to this code. Nothing was sent.')
+    // Other keys for a contact pinned already only once they replaced theirs, as the code's creator takes a redemption
+    // (`handleRequest`): the fingerprint binds whatever account and keys the code's maker chose, and a code with a
+    // contact's account id and someone else's keys, the server answering for it as theirs, took that contact's place
+    // (audit 8, L3) - the card of a contact not connected asks for exactly such a code.
+    const pinned = this.settings.contact(info.owner)
+    if (pinned && pinned.replacedAt === undefined && (pinned.publicKey !== info.publicKey || pinned.signingKey !== info.signingPublicKey)) {
+      log.error(`code ${keys.codeId.slice(0, 8)} names ${info.owner.slice(0, 8)}, a contact already, with other keys; refused`)
+      throw new Error(`That code carries other keys than the ones you know for ${this.name(info.owner)}, who did not replace theirs. Nothing was sent.`)
+    }
     const intro = this.introduction()
     const signed: Introduction = { ...intro, mac: await contactMac(keys.macKey, introductionText('request', keys.codeId, intro)) }
     const sealed = await seal(ownerKey, utf8(JSON.stringify(signed)), contactContext(keys.codeId, 'request'))

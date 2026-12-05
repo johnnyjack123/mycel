@@ -1278,6 +1278,11 @@ export default class MycelPlugin extends Plugin {
   private async clearLocalVault(vaultId: string): Promise<void> {
     // Another Obsidian vault on this computer holds it: they are its databases, not this one's (0.9.29).
     if (!this.claims.mine(vaultId)) return
+    // Never the vault this device syncs right now, whatever led here (audit 8, L1).
+    if (this.vault?.vaultId === vaultId) {
+      log.warn(`not clearing the local stores of ${vaultId}: this device syncs it`)
+      return
+    }
     try {
       const cleared = await deleteLocalStores(vaultId)
       if (cleared > 0) log.info(`cleared ${cleared} local store(s) of the deleted vault ${vaultId}`)
@@ -1880,6 +1885,15 @@ export default class MycelPlugin extends Plugin {
       return
     }
     if (stopped()) return
+    // The card's vault opened: taken back elsewhere, and signed in to here. Left standing, a check offline after its old
+    // time took the vault for gone and cleared the databases it syncs from (audit 8, L1).
+    if (this.settings.deletedVault?.vaultId === vault.vaultId) {
+      this.settings.deletedVault = null
+      await this.saveData(this.settings)
+      log.info(`the deleted vault ${vault.vaultId} opened again: its card goes`)
+      this.settingTab?.refresh()
+      if (stopped()) return
+    }
     // One Obsidian vault per vault of the server on this computer: their databases would be the same (0.9.29).
     const holder = this.claims.claim(vault.vaultId)
     if (holder) {

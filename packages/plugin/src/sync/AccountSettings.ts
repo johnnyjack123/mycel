@@ -273,6 +273,16 @@ export class AccountSettings {
     return wholeNumber(this.map.get(`${SINCE_KEY}${room}|${account}`)) ?? null
   }
 
+  /** Everyone whose start in a room is recorded - also those it came to only through a folder. */
+  sinceHolders(room: string): string[] {
+    const prefix = `${SINCE_KEY}${room}|`
+    const accounts: string[] = []
+    this.map.forEach((value, key) => {
+      if (key.startsWith(prefix) && value !== null && value !== undefined) accounts.push(key.slice(prefix.length))
+    })
+    return accounts
+  }
+
   /** Where someone's access to a room began; given again, the earlier of the two counts (history is never taken back). */
   setShareSince(room: string, account: string, epoch: number): void {
     const before = this.shareSince(room, account)

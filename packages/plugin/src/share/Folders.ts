@@ -48,6 +48,14 @@ import { log } from '../log.js'
 const STALE_RETRIES = 5
 const STALE_WAIT_MS = 300
 
+/** A folder the server names in an epoch below the one this account knows it in: nothing is written under its key yet. */
+export class FolderBehindError extends Error {
+  constructor() {
+    super('The shared folder waits to move on past an epoch the server went back from; nothing goes into it until then.')
+    this.name = 'FolderBehindError'
+  }
+}
+
 export interface FoldersOptions {
   /** Where folders others share land. */
   shareFolder: () => string
@@ -735,7 +743,7 @@ export class Folders {
         // delete is left to its device. Asked here too, it was copied into the folder twice
         // (0.9.11); after a crash this device asks once the moment has passed.
         if (this.undecided(folderId, entry.updatedAt)) continue
-        void this.askMoveIn(this.placeOf(entry.path) as FolderPlace, docId, null)
+        void this.askMoveIn(this.placeOf(entry.path) as FolderPlace, docId, null).catch((error: unknown) => log.error(`${entry.path}: asking about it failed`, error))
       } else if (first && !folder.owner && entry.folder === folderId && !there) {
         const note = fi.note(docId)
         if (note && !note.leftAt && !note.deletedAt) void this.askOutside(folderId, docId, entry.path)
@@ -1418,6 +1426,9 @@ export class Folders {
     // What this device sent last is counted by the server before its seq comes
     // back: the starting point reaches it only once it is acknowledged.
     await this.store.whenSent(docId, this.options.syncTimeoutMs)
+    // Never under a folder epoch below the one this account knows the folder in, as `tieAgrees` for every frame: a server
+    // restored from before a revocation had a note moved in written whole under the key the revoked member kept (audit 8, M1).
+    if (tie && tie.epoch < this.keys.epochFloor(folderRoom(tie.folder))) throw new FolderBehindError()
     const raw = await this.keys.noteKeyUnder(docId, epoch, tie)
     if (!raw) throw new Error('The key of the shared folder is not here yet.')
     const state = await this.keys.packAsOwner(docRoom(docId), epoch, Date.now(), Y.encodeStateAsUpdate(handle.doc))
@@ -1456,6 +1467,9 @@ export class Folders {
     await this.retrying(async () => {
       const members = await this.api.members(docId)
       const state = await this.api.folderState(folderId)
+      // Nothing joins a folder behind its floor - not its key sealed to the note's members either (audit 8, M1). The folder
+      // moves on once its owner's device has caught it up; the note is asked about again then.
+      if (state.epoch < this.keys.epochFloor(folderRoom(folderId))) throw new FolderBehindError()
       const epoch = this.keys.nextEpoch(docRoom(docId), members.epoch)
       const tie: FolderTie = { folder: folderId, epoch: state.epoch }
       const keys = await this.sealForMembers(docId, members.members.map((member) => member.account), epoch, tie)
@@ -1500,6 +1514,7 @@ export class Folders {
     const opened = await this.opened(folderId)
     opened?.index.markLeft(docId, this.keys.accountId)
     this.index.setFolderOf(docId, null)
+    this.sharing.forgetFolderStarts(docId)
     const path = this.index.entry(docId)?.path ?? docId
     log.info(`${path}: left its shared folder`)
     this.news({ kind: 'moved-out', path, people })
@@ -1734,9 +1749,15 @@ export class Folders {
       if (leaving) {
         this.keys.revoking(folderRoom(folderId), rotation.epoch)
         for (const [docId, note] of Object.entries(rotation.notes)) this.keys.revoking(docRoom(docId), note.epoch)
-      }
-      if (leaving) await this.api.revokeFolder(folderId, { account: leaving, rotation })
-      else await this.api.rotateFolder(folderId, rotation)
+        try {
+          await this.api.revokeFolder(folderId, { account: leaving, rotation })
+        } catch (error) {
+          // Its proposals go, so the catch-up `revoke` starts is not held back by them (audit 8, M2).
+          this.keys.refused(folderRoom(folderId), rotation.epoch)
+          for (const [docId, note] of Object.entries(rotation.notes)) this.keys.refused(docRoom(docId), note.epoch)
+          throw error
+        }
+      } else await this.api.rotateFolder(folderId, rotation)
       this.keys.moved(folderRoom(folderId), rotation.epoch)
       for (const [docId, note] of Object.entries(rotation.notes)) this.keys.moved(docRoom(docId), note.epoch)
       used = rotation
@@ -1754,14 +1775,15 @@ export class Folders {
    * account knew it in: nothing is written under it (`KeyRing`), and it moves
    * on, every note along, as at any rotation.
    */
-  async catchUpEpoch(folderId: string): Promise<void> {
+  async catchUpEpoch(folderId: string, refused = false): Promise<void> {
     const folder = this.index.folder(folderId)
     if (this.catchingUp.has(folderId) || !folder || folder.owner) return
     if (this.keys.rotating(folderRoom(folderId))) {
       log.info(`${folder.path}: a rotation of it waits for the server's answer; not caught up meanwhile`)
       return
     }
-    if (this.caughtUp.has(folderId)) {
+    // A revocation refused is this device's own, as a note's (`Sharing.catchUpEpoch`): not once a run (audit 8, M2).
+    if (!refused && this.caughtUp.has(folderId)) {
       log.warn(`${folder.path}: the server went back below its epoch again; not moved on again before the next start`)
       return
     }
@@ -1860,13 +1882,20 @@ export class Folders {
   }
 
   async revoke(folderId: string, account: string): Promise<void> {
-    await this.rotate(folderId, account)
+    try {
+      await this.rotate(folderId, account)
+    } catch (error) {
+      // The floors stand past the server's epochs, the folder's and every note's: moved past them now, or nothing in the
+      // folder is written until a reconnect more than a minute later names them (audit 8, M2). Taken after all - the
+      // answer lost -, the catch-up finds the folder there and does nothing.
+      void this.catchUpEpoch(folderId, true)
+      throw error
+    }
     this.sharing.recordRole(folderRoom(folderId), account, null)
     // Where their access to a note's history began went with the folder too, unless the note is theirs on its own: kept,
     // a later share of the note without history renewed every epoch the server listed (audit 7, L2).
     for (const { docId, entry } of this.index.live()) {
-      const room = docRoom(docId)
-      if (entry.folder === folderId && !entry.owner && !this.sharing.hasRecordedRole(room, account)) this.sharing.recordRole(room, account, null)
+      if (entry.folder === folderId && !entry.owner) this.sharing.forgetFolderStarts(docId, [account])
     }
     log.info(`${this.index.folder(folderId)?.path ?? folderId}: access of ${account} revoked`)
   }
@@ -1899,6 +1928,9 @@ export class Folders {
       }
       await this.api.endFolder(folderId, { notes })
     })
+    for (const { docId, entry } of this.index.live()) {
+      if (entry.folder === folderId && !entry.owner) this.sharing.forgetFolderStarts(docId)
+    }
     this.finish(folderId, 'endedAt')
     const path = this.index.folder(folderId)?.path ?? folderId
     log.info(`${path}: no longer shared`)
