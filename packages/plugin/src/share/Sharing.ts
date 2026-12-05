@@ -71,6 +71,8 @@ export interface SharingOptions {
     /** The epoch from which this account gave someone the room (`AccountSettings.shareSince`). */
     since?(room: string, account: string): number | null
     setSince?(room: string, account: string, epoch: number): void
+    /** Everyone whose start in the room is recorded (`AccountSettings.sinceHolders`). */
+    sinceHolders?(room: string): string[]
   }
   /** A note is shared from here with its files: the files its links show now may go along (`SharedFiles.approve`). */
   approveFiles?: (docId: string) => void
@@ -225,6 +227,18 @@ export class Sharing {
   /** Whether this account recorded giving someone the room itself - not only through a folder. */
   hasRecordedRole(room: string, account: string): boolean {
     return this.options.roles.get(room, account) !== null
+  }
+
+  /**
+   * A note no longer reached through its folder - moved out, the folder's share ended -: the start of everyone who had it
+   * only through the folder goes, as at a revocation (audit 7, L2). Kept, a later share of the note without history had
+   * renewals seal every epoch the server listed them as holding (audit 8, L2).
+   */
+  forgetFolderStarts(docId: string, accounts?: string[]): void {
+    const room = docRoom(docId)
+    for (const account of accounts ?? this.options.roles.sinceHolders?.(room) ?? []) {
+      if (!this.hasRecordedRole(room, account)) this.recordRole(room, account, null)
+    }
   }
 
   /**
@@ -539,7 +553,15 @@ export class Sharing {
     const staying = members.members.filter((member) => member.account !== account)
     const rotation = await this.rotationFor(docId, this.keys.nextEpoch(docRoom(docId), members.epoch), staying)
     this.keys.revoking(docRoom(docId), rotation.epoch)
-    await this.api.revoke({ docId, account, rotation })
+    try {
+      await this.api.revoke({ docId, account, rotation })
+    } catch (error) {
+      // The floor stands past the server's epoch: moved past it now, or nothing is written until a reconnect names it
+      // (audit 8, M2). Taken by the server after all - the answer lost -, the catch-up finds the note there and does nothing.
+      this.keys.refused(docRoom(docId), rotation.epoch)
+      void this.catchUpEpoch(docId, true)
+      throw error
+    }
     this.keys.moved(docRoom(docId), rotation.epoch)
     this.recordRole(docRoom(docId), account, null)
     log.info(`${this.store.entry(docId)?.path ?? docId}: access of ${account} revoked, now epoch ${rotation.epoch}`)
@@ -574,7 +596,7 @@ export class Sharing {
    * note moves on to an epoch past both, sealed to the members this account
    * recorded, and everyone writes again.
    */
-  async catchUpEpoch(docId: string): Promise<void> {
+  async catchUpEpoch(docId: string, refused = false): Promise<void> {
     if (this.catchingUp.has(docId)) return
     // Not while a rotation of it waits for the server's answer: started then, a catch-up took the revocation's place,
     // and the floor never reached it (audit 6, M2). Asked again whenever the server names an epoch below the floor.
@@ -582,8 +604,9 @@ export class Sharing {
       log.info(`${this.store.entry(docId)?.path ?? docId}: a rotation of it waits for the server's answer; not caught up meanwhile`)
       return
     }
-    // Once a run: the server starts every catch-up, and each could move a note of a folder on by one (audit 5, L1).
-    if (this.caughtUp.has(docId)) {
+    // Once a run: the server starts every catch-up, and each could move a note of a folder on by one (audit 5, L1). A
+    // revocation refused is this device's own: each is someone's click, and a second one waited for a restart (audit 8, M2).
+    if (!refused && this.caughtUp.has(docId)) {
       log.warn(`${this.store.entry(docId)?.path ?? docId}: the server went back below its epoch again; not moved on again before the next start`)
       return
     }

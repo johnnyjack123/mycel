@@ -365,6 +365,13 @@ export class VaultSocket {
    * wait - the connection was given up, the snapshot sent again, and given up again, for good.
    */
   private patience = 1
+  /**
+   * Counts the connections that ended. What a connection delivered is applied in each room's chain, one by one; whatever
+   * of it still waits there when the connection ends is dropped - the next one asks for it again from where the room
+   * stands. Applied, the last connection's `caughtUp` was taken for the next one's answer, and the room held as another
+   * log, its person asked whether the server lost data (audit 8, M3).
+   */
+  private connection = 0
   private readonly network: { online: () => void; offline: () => void } | null
 
   constructor(
@@ -458,6 +465,7 @@ export class VaultSocket {
   private closedWith(socket: WebSocket, code: number, reason: string): void {
     // A connection given up on (`lose`) is no longer this one's to report.
     if (this.ws !== socket) return
+    this.connection += 1
     this.stopLiveness()
     // Not even opened: the network is down, not slow - the next connection is judged as quickly as ever.
     if (this.openedSocket !== socket) this.patience = 1
@@ -713,8 +721,10 @@ export class VaultSocket {
 
   // --- incoming ------------------------------------------------------------------
 
+  /** A message of the current connection, applied in its room's order - and dropped if that connection ended meanwhile. */
   private enqueue(registration: Registration, task: () => Promise<void>): void {
-    registration.chain = registration.chain.then(task).catch((error) => {
+    const connection = this.connection
+    registration.chain = registration.chain.then(() => (connection === this.connection ? task() : undefined)).catch((error) => {
       log.error(`handling a message for ${registration.room} failed`, error)
     })
   }
