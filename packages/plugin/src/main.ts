@@ -1993,6 +1993,13 @@ export default class MycelPlugin extends Plugin {
         this.settingTab?.refresh()
         this.renderNoteStatus()
       },
+      contactOtherKeys: (account) => {
+        const name = this.contactName(account)
+        new Notice(
+          `Mycel: ${name} entered your friend code with keys you never heard ${name} replace, so it was not taken. To connect again, ask ${name} for a code and enter it at their entry in Contacts - you will be asked about the new keys there.`,
+          0
+        )
+      },
       ownerVaultNews: (rooms) => void this.ownerVaultNews(rooms),
       ownerVaultsChanged: () => this.renderNoteStatus(),
       status: (sync, status) => {

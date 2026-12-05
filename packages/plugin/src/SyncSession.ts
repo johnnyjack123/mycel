@@ -124,6 +124,8 @@ export interface SyncHost {
   contactConfirmed(account: string): void
   /** A contact replaced every key, on their signed word. */
   contactReplaced(account: string): void
+  /** A contact redeemed a code of this account's with keys it never heard them replace; dropped (0.9.46). */
+  contactOtherKeys?(account: string): void
   /** Owners' vaults deleted that this device had not heard of (0.9.41): said once. */
   ownerVaultNews?(rooms: OwnerVaultDeleted[]): void
   /** Which shared notes' owners deleted their vault changed: the status bar and the settings are drawn again. */
@@ -331,6 +333,7 @@ export class SyncSession {
     this.contacts = contacts
     contacts.onConfirmed((account) => host.contactConfirmed(account))
     contacts.onReplaced((account) => host.contactReplaced(account))
+    contacts.onOtherKeys((account) => host.contactOtherKeys?.(account))
     // A contact another device of the account made, arrived: what they shared meanwhile comes in now.
     contacts.onKnown(() => {
       socket.retryStalled()

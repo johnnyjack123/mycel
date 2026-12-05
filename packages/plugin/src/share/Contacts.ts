@@ -77,6 +77,8 @@ interface Introduction {
 }
 
 const CODE_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000
+/** The waits before answering a redemption again when the answer failed (`handleRequest`). */
+const REPLY_RETRY_MS = [1_000, 3_000]
 
 /**
  * A code with other keys for a contact who, as far as this account knows, did not replace theirs: taken only once the
@@ -103,6 +105,7 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 export class Contacts {
   private readonly confirmedListeners = new Set<(accountId: string) => void>()
   private readonly replacedListeners = new Set<(accountId: string) => void>()
+  private readonly otherKeysListeners = new Set<(accountId: string) => void>()
 
   constructor(
     private readonly api: ContactApi,
@@ -116,6 +119,14 @@ export class Contacts {
   }
 
   /** A contact's keys were confirmed anew with a friend code - they replaced theirs: what is shared with them is sealed anew. */
+  /**
+   * A contact redeemed a code of this account's with keys this account never heard them replace: dropped, as ever (audit
+   * 1, P5) - and told, so the person knows to enter a code of theirs instead, where they are asked (audit 10, L4).
+   */
+  onOtherKeys(listener: (accountId: string) => void): void {
+    this.otherKeysListeners.add(listener)
+  }
+
   onConfirmed(listener: (accountId: string) => void): void {
     this.confirmedListeners.add(listener)
   }
@@ -434,6 +445,7 @@ export class Contacts {
     // a code, with a server going along, could take an existing contact's place.
     if (existing && existing.replacedAt === undefined && (existing.publicKey !== intro.publicKey || existing.signingKey !== intro.signingKey)) {
       log.error(`a redemption of code ${item.codeId.slice(0, 8)} names ${item.from.slice(0, 8)}, a contact already, with other keys; dropped`)
+      for (const listener of this.otherKeysListeners) listener(item.from)
       return 'dropped'
     }
     this.settings.setCode(item.codeId, { ...code, usedBy: item.from })
@@ -451,8 +463,19 @@ export class Contacts {
     const answer = this.introduction()
     const signed: Introduction = { ...answer, mac: await contactMac(keys.macKey, introductionText('reply', item.codeId, answer)) }
     const sealed = await seal(fromBase64(intro.publicKey), utf8(JSON.stringify(signed)), contactContext(item.codeId, 'reply'))
-    await this.api.replyContact({ to: item.from, codeId: item.codeId, sealed })
-    return 'added'
+    // Tried again a moment later, and else kept to be answered at the next look: taken for an unreadable item and dropped,
+    // the other side never heard back, and its card said "not connected" for good although both had taken the code
+    // (audit 10, L5). Answering again replaces the answer still waiting there.
+    for (const wait of [0, ...REPLY_RETRY_MS]) {
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+      try {
+        await this.api.replyContact({ to: item.from, codeId: item.codeId, sealed })
+        return 'added'
+      } catch (error) {
+        log.warn(`answering the redemption of code ${item.codeId.slice(0, 8)} failed`, error)
+      }
+    }
+    return 'wait'
   }
 
   /** The answer to a code this account redeemed: the other side's name. */

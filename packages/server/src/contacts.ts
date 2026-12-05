@@ -234,8 +234,13 @@ export class ContactStore {
   replaced(account: string, announcement: { at: number; signature: string }, now = Date.now()): Promise<string[]> {
     return this.update((data) => {
       for (const [id, code] of Object.entries(data.codes)) if (code.owner === account && !code.usedBy) delete data.codes[id]
-      delete data.inbox[account]
+      // Its own inbox keeps its contacts' word of their replacements: signed and still to be checked - dropped with the
+      // rest, it never heard of them and sealed every share to their keys before (audit 10, L2).
+      const own = (data.inbox[account] ?? []).filter((item) => item.kind === 'replaced')
+      if (own.length > 0) data.inbox[account] = own
+      else delete data.inbox[account]
       for (const [to, items] of Object.entries(data.inbox)) {
+        if (to === account) continue
         // Its earlier word that it replaced its keys stays: each is signed with the keys it replaced, and a contact away
         // for two replacements can check only the first - dropped, they never heard of either, and its new code was
         // refused for good (audit 9, M1).
@@ -250,6 +255,10 @@ export class ContactStore {
         else if (b === account) contacts.push(a)
       }
       for (const contact of contacts) {
+        // One word per account waiting in an inbox, the oldest: it is the one signed with the key the contact pinned, and
+        // the later ones say nothing it does not. Each added, one contact replacing their keys two hundred times pushed
+        // everyone else's out of an inbox - another contact's word of a replacement too (audit 10, L1).
+        if ((data.inbox[contact] ?? []).some((item) => item.kind === 'replaced' && item.from === account)) continue
         this.deliver(data, contact, { kind: 'replaced', from: account, codeId: '', sealed: '', signedAt: announcement.at, signature: announcement.signature }, now)
       }
       return contacts
