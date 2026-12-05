@@ -8,6 +8,25 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 0.9 - hardening (from 2026-11-03, spec `docs/PHASE8.md`)
 
+- **0.9.45** (2026-12-05, branch `fix/audit9`; the user: "Ja, mach das genau so") - **the ninth audit's findings fixed.**
+  Plugin and server.
+  - **The ninth audit** (`docs/AUDIT9.md`) read 0.9.44's fixes (`audit-8`..`audit-9`): every one holds, and nothing one
+    attacker can use alone. One medium finding, caused by 0.9.44, and four low ones. The scripts are `npm run
+    test:audit9`, in CI.
+  - **A contact whose key replacement never reached this device can be connected again** (M1): replaced twice while
+    the other was away, only the newest word was kept on the server, signed with a key the other never knew - and since
+    0.9.44 the new code was refused, for good. Now the server keeps every such word; "connected" is shown only once the
+    other side answered; and a code with new keys for such a contact asks: "New keys for Anna?", taken only if the
+    person says it came from them.
+  - **A note moved into a folder that waits** is no longer asked about again and again: said once, and asked again once
+    the folder moved on (L1).
+  - **The catch-up after a refused removal is tried again** until it goes through (L2).
+  - **Ending the share of a large folder** no longer blocks the window - 5,000 notes in 37 ms instead of 10 s (L3) - and
+    the notes in its trash are included (L4).
+  - **Verified**: each script of the ninth audit failed on `fix/audit9` before its fix and ends without a `FAIL` after (the
+    large folder's script now calls what ending a folder calls); `test:replace` takes a contact's code with new keys only
+    once asked; the suites listed in the report's table passed, one after another.
+
 - **0.9.44** (2026-12-05, branch `fix/audit8`; the user: "dann kannst du jetzt die Fixes machen") - **the eighth audit's
   findings fixed.** The plugin only.
   - **The eighth audit** (`docs/AUDIT8.md`), the one before 1.0.0, narrowed as the seventh, read everything since

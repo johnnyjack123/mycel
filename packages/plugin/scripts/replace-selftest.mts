@@ -182,7 +182,23 @@ try {
     "a code entered at another contact's entry is refused there, and stays open",
     refusedThere
   )
-  await C.contacts?.redeem(forC, Date.now(), A1.accountId)
+  // A's word of the replacement may never have reached C (0.9.45, audit 9, M1): then A's code, with keys C does not know,
+  // is not taken unasked - nothing sent, the code still open - and taken once the person says it is from A.
+  const contactNow = C.settings?.contact(A1.accountId)
+  if (contactNow) {
+    const { replacedAt: _lost, ...unheard } = contactNow
+    C.settings?.setContact(A1.accountId, unheard)
+  }
+  const askedFirst = await C.contacts?.redeem(forC, Date.now(), A1.accountId).then(
+    () => 'taken',
+    (error: Error) => error.name
+  )
+  check(
+    askedFirst === 'NewKeysError' && (await A1.contacts?.openCodes())?.some((open) => open.code === forC) === true,
+    "a code with other keys for a contact never heard to replace theirs is not taken unasked, and stays open",
+    askedFirst
+  )
+  await C.contacts?.redeem(forC, Date.now(), A1.accountId, true)
   await eventually(async () => (await C.contacts?.processInbox()) !== undefined && (await A1.contacts?.processInbox()) !== undefined)
   await C.renewing
   check(C.contacts?.isReplaced(A1.accountId) === false, "a new friend code confirms A's new keys")

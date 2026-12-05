@@ -140,6 +140,9 @@ jobs:
       - name: Eighth audit self-test
         run: npm run test:audit8
 
+      - name: Ninth audit self-test
+        run: npm run test:audit9
+
       # The end-to-end self-tests need a live server that lets them create
       # accounts, so start one and wait for it.
       - name: Start the sync server

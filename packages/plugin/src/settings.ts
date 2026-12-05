@@ -17,7 +17,8 @@ import { describeGuard, describeKeep, describeRepository } from './backup/Backup
 import { NO_LONGER_HAS_VAULT, defaultSchedule, deviceZone, type Backups } from './backup/Backups'
 import type { TickChoice } from './history/TimeMachine'
 import type MycelPlugin from './main'
-import type { OpenCode } from './share/Contacts'
+import { NewKeysError, type OpenCode } from './share/Contacts'
+import { NewKeysModal } from './share/NewKeysModal'
 import type { Contact, SharedSettings } from './sync/AccountSettings'
 import { log, logEntries } from './log'
 import type { DeletedVaultState } from './account/deletedVault'
@@ -855,7 +856,8 @@ export class MycelSettingTab extends PluginSettingTab {
         button.setButtonText('Add').onClick(
           () =>
             void this.run(async () => {
-              const redeemed = await this.plugin.redeemContactCode(this.contactCode)
+              const redeemed = await this.redeemAsking(this.contactCode)
+              if (!redeemed) return
               this.contactCode = ''
               new Notice(
                 redeemed.again
@@ -946,12 +948,26 @@ export class MycelSettingTab extends PluginSettingTab {
             void this.run(async () => {
               const code = (this.reconnectCodes.get(contact.accountId) ?? '').trim()
               if (!code) throw new Error(`Enter the code ${who} sent you first.`)
-              await this.plugin.redeemContactCode(code, contact.accountId)
+              if (!(await this.redeemAsking(code, contact.accountId))) return
               this.reconnectCodes.delete(contact.accountId)
               new Notice(`You and ${who} are connected again; everything you share syncs once their device has answered.`)
             }, button)
         )
       )
+  }
+
+  /**
+   * Redeems a code; one with other keys for a contact who, as far as this device knows, did not replace theirs is taken
+   * only once the person says it came from them (0.9.45). Null when they did not.
+   */
+  private async redeemAsking(code: string, from?: string): Promise<{ accountId: string; again: boolean } | null> {
+    try {
+      return await this.plugin.redeemContactCode(code, from)
+    } catch (error) {
+      if (!(error instanceof NewKeysError)) throw error
+      const take = await new Promise<boolean>((resolve) => new NewKeysModal(this.app, error.contactName, resolve).open())
+      return take ? this.plugin.redeemContactCode(code, from, true) : null
+    }
   }
 
   /** Every code handed out and not redeemed yet, on whichever device it was made. */

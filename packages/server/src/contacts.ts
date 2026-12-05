@@ -228,7 +228,7 @@ export class ContactStore {
    * An account replaced every key. Its open codes carry the old identity's
    * fingerprint, and what waits in an inbox to or from it was sealed with the
    * old keys - an introduction from before taken now would pin them again. All
-   * of it goes. Its contacts find its signed word in their inbox - a device away
+   * of it goes, but its earlier word of a replacement. Its contacts find its signed word in their inbox - a device away
    * now hears it too (audit 2, M11) -; returns them, to be told at once.
    */
   replaced(account: string, announcement: { at: number; signature: string }, now = Date.now()): Promise<string[]> {
@@ -236,7 +236,10 @@ export class ContactStore {
       for (const [id, code] of Object.entries(data.codes)) if (code.owner === account && !code.usedBy) delete data.codes[id]
       delete data.inbox[account]
       for (const [to, items] of Object.entries(data.inbox)) {
-        const kept = items.filter((item) => item.from !== account)
+        // Its earlier word that it replaced its keys stays: each is signed with the keys it replaced, and a contact away
+        // for two replacements can check only the first - dropped, they never heard of either, and its new code was
+        // refused for good (audit 9, M1).
+        const kept = items.filter((item) => item.from !== account || item.kind === 'replaced')
         if (kept.length === 0) delete data.inbox[to]
         else data.inbox[to] = kept
       }

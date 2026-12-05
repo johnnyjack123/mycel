@@ -33,7 +33,7 @@ import { FolderFiles } from './FolderFiles.js'
 import { linkedFiles, linkedOutside, type ForeignLink, type LinkedNote } from './LinkedNotes.js'
 import type { IdScheme, VaultIndex } from '../sync/VaultIndex.js'
 import type { VaultSocket } from '../sync/VaultSocket.js'
-import type { Sharing } from './Sharing.js'
+import { REFUSED_CATCH_UP_MS, type Sharing } from './Sharing.js'
 import { log } from '../log.js'
 
 // Shared folders on this device (docs/PHASE7.md). Each folder is a room of
@@ -47,6 +47,8 @@ import { log } from '../log.js'
 
 const STALE_RETRIES = 5
 const STALE_WAIT_MS = 300
+/** How often a folder notes wait for is asked about again (`recheckWaiting`). */
+const WAITING_RECHECK_MS = 30_000
 
 /** A folder the server names in an epoch below the one this account knows it in: nothing is written under its key yet. */
 export class FolderBehindError extends Error {
@@ -133,6 +135,8 @@ export type FolderNews =
   | { kind: 'left'; path: string; who: string }
   /** The notes a note moved into a folder links to went along. */
   | { kind: 'linked'; path: string; shared: number; failed: number; people: string[] }
+  /** A note moved in was not shared: its folder waits to move past an epoch the server went back from. */
+  | { kind: 'waits'; path: string; folderPath: string }
 
 interface OpenFolder {
   index: FolderIndex
@@ -197,6 +201,12 @@ export class Folders {
   private readonly asking = new Set<string>()
   /** Notes whose window was closed without an answer: not asked again until the next start. */
   private readonly dismissed = new Set<string>()
+  /**
+   * Notes moved into a folder of this vault while it waits to move past an epoch the server went back from, by folder:
+   * told once and not asked again until the folder moved on. Asked at every pass, each "share" refused, and nobody told
+   * (audit 9, L1).
+   */
+  private readonly waiting = new Map<string, string>()
   /** Folders whose pass waits until this device's own changes are weighed. */
   private readonly later = new Set<string>()
   /** Folders whose first pass since opening is still to come: the one that looks for what a crash left. */
@@ -737,6 +747,11 @@ export class Folders {
     const before = (updatedAt: number): boolean => folder.sharedAt !== undefined && updatedAt <= folder.sharedAt
     for (const { docId, entry } of this.index.live()) {
       if (this.pending.has(docId) || this.asking.has(docId) || this.dismissed.has(docId) || forks.has(docId) || before(entry.updatedAt)) continue
+      if (this.waiting.get(docId) === folderId) {
+        this.recheckWaiting(folderId)
+        continue
+      }
+      this.waiting.delete(docId)
       const there = inside(entry.path, mount) && this.placeOf(entry.path)?.folderId === folderId
       if (there && !entry.folder && !entry.owner && !fi.has(docId) && !this.store.isExcluded(entry.path)) {
         // Moved in a moment ago on another device of the account: that device asks, as a
@@ -1310,6 +1325,43 @@ export class Folders {
     for (const check of Array.from(this.mootWaiters)) (check as (stopping?: boolean) => void)(stopping)
   }
 
+  /** Whether the server names a folder of this vault in an epoch below the one this account knows it in; unknown counts as no. */
+  private async folderBehind(folderId: string): Promise<boolean> {
+    const state = await this.api.folderState(folderId).catch(() => null)
+    return state !== null && state.epoch < this.keys.epochFloor(folderRoom(folderId))
+  }
+
+  /** A note moved into a folder that waits: told once, and left until the folder moved on (`recheckWaiting`). */
+  private waits(docId: string, folderId: string, path: string, folderPath: string): void {
+    if (this.waiting.get(docId) === folderId) return
+    this.waiting.set(docId, folderId)
+    log.warn(`${path}: not shared - its folder ${folderPath} waits to move past an epoch the server went back from`)
+    this.news({ kind: 'waits', path, folderPath })
+  }
+
+  private readonly rechecked = new Map<string, number>()
+
+  /** Asks the server, at most twice a minute per folder, whether a folder notes wait for moved on; asks about them then. */
+  private recheckWaiting(folderId: string): void {
+    const now = Date.now()
+    if (now - (this.rechecked.get(folderId) ?? 0) < WAITING_RECHECK_MS) return
+    this.rechecked.set(folderId, now)
+    void this.folderBehind(folderId).then((behind) => {
+      if (!behind) this.movedOn(folderId)
+    })
+  }
+
+  /** A folder moved past the epoch it waited at: the notes moved in meanwhile are asked about again. */
+  private movedOn(folderId: string): void {
+    let any = false
+    for (const [docId, waitsFor] of this.waiting) {
+      if (waitsFor !== folderId) continue
+      this.waiting.delete(docId)
+      any = true
+    }
+    if (any) void this.schedule(folderId)
+  }
+
   /** An existing note in a shared folder that is not in it: shared only once asked (E2.1, E7.2). */
   private async askMoveIn(place: FolderPlace, docId: string, from: string | null): Promise<void> {
     const entry = this.index.entry(docId)
@@ -1331,6 +1383,11 @@ export class Folders {
     try {
       const opened = await this.ready(folderId)
       if (!opened || opened.index.has(docId)) return
+      // Its own folder waiting to move on takes nothing in: said once, before a "share" that could only be refused.
+      if (!folder.owner && (await this.folderBehind(folderId))) {
+        this.waits(docId, folderId, entry.path, folder.path)
+        return
+      }
       const path = entry.path
       const audience = await this.audienceOf(folderId)
       const linked = this.linkedAlong(folder, path)
@@ -1355,7 +1412,16 @@ export class Folders {
       if (answer === null) this.dismissed.add(docId)
       if (answer?.choice === 'share') {
         if (folder.owner) await this.copyIn(this.placeOf(path) as FolderPlace, docId)
-        else await this.join(this.placeOf(path) as FolderPlace, docId)
+        else {
+          try {
+            await this.join(this.placeOf(path) as FolderPlace, docId)
+          } catch (error) {
+            // The server named the folder behind its floor only now.
+            if (!(error instanceof FolderBehindError)) throw error
+            this.waits(docId, folderId, path, folder.path)
+            return
+          }
+        }
         if (answer.withLinked) {
           // The note is in the folder by now: what goes along is a matter of its own.
           await this.shareAlong(folderId, path, linked).catch((error: unknown) => log.error(`${path}: sharing the notes it links to failed`, error))
@@ -1514,7 +1580,7 @@ export class Folders {
     const opened = await this.opened(folderId)
     opened?.index.markLeft(docId, this.keys.accountId)
     this.index.setFolderOf(docId, null)
-    this.sharing.forgetFolderStarts(docId)
+    this.sharing.forgetFolderStarts([docId])
     const path = this.index.entry(docId)?.path ?? docId
     log.info(`${path}: left its shared folder`)
     this.news({ kind: 'moved-out', path, people })
@@ -1745,19 +1811,23 @@ export class Folders {
     let used: FolderRotation | null = null
     await this.retrying(async () => {
       const state = await this.api.folderState(folderId)
-      const rotation = await this.rotationFor(folderId, state, leaving, catchUp)
-      if (leaving) {
-        this.keys.revoking(folderRoom(folderId), rotation.epoch)
-        for (const [docId, note] of Object.entries(rotation.notes)) this.keys.revoking(docRoom(docId), note.epoch)
-        try {
+      let rotation: FolderRotation
+      try {
+        rotation = await this.rotationFor(folderId, state, leaving, catchUp)
+        if (leaving) {
+          this.keys.revoking(folderRoom(folderId), rotation.epoch)
+          for (const [docId, note] of Object.entries(rotation.notes)) this.keys.revoking(docRoom(docId), note.epoch)
           await this.api.revokeFolder(folderId, { account: leaving, rotation })
-        } catch (error) {
-          // Its proposals go, so the catch-up `revoke` starts is not held back by them (audit 8, M2).
-          this.keys.refused(folderRoom(folderId), rotation.epoch)
-          for (const [docId, note] of Object.entries(rotation.notes)) this.keys.refused(docRoom(docId), note.epoch)
-          throw error
+        } else await this.api.rotateFolder(folderId, rotation)
+      } catch (error) {
+        // A revocation's proposals go, so the catch-up `revoke` starts is not held back by them (audit 8, M2) - also when
+        // making the rotation failed after its epochs were proposed (audit 9, L2).
+        if (leaving) {
+          this.keys.refused(folderRoom(folderId))
+          for (const note of state.notes ?? []) this.keys.refused(docRoom(note.docId))
         }
-      } else await this.api.rotateFolder(folderId, rotation)
+        throw error
+      }
       this.keys.moved(folderRoom(folderId), rotation.epoch)
       for (const [docId, note] of Object.entries(rotation.notes)) this.keys.moved(docRoom(docId), note.epoch)
       used = rotation
@@ -1775,30 +1845,51 @@ export class Folders {
    * account knew it in: nothing is written under it (`KeyRing`), and it moves
    * on, every note along, as at any rotation.
    */
-  async catchUpEpoch(folderId: string, refused = false): Promise<void> {
+  /** Whether it is past the floor now - caught up, or never behind; false when it could not be moved on, or waits. */
+  async catchUpEpoch(folderId: string, refused = false): Promise<boolean> {
     const folder = this.index.folder(folderId)
-    if (this.catchingUp.has(folderId) || !folder || folder.owner) return
+    if (!folder || folder.owner) return true
+    if (this.catchingUp.has(folderId)) return false
     if (this.keys.rotating(folderRoom(folderId))) {
       log.info(`${folder.path}: a rotation of it waits for the server's answer; not caught up meanwhile`)
-      return
+      return false
     }
     // A revocation refused is this device's own, as a note's (`Sharing.catchUpEpoch`): not once a run (audit 8, M2).
     if (!refused && this.caughtUp.has(folderId)) {
       log.warn(`${folder.path}: the server went back below its epoch again; not moved on again before the next start`)
-      return
+      return false
     }
     this.catchingUp.add(folderId)
     try {
       const state = await this.api.folderState(folderId)
-      if (state.epoch >= this.keys.epochFloor(folderRoom(folderId))) return
+      if (state.epoch >= this.keys.epochFloor(folderRoom(folderId))) {
+        this.movedOn(folderId)
+        return true
+      }
       await this.rotate(folderId, undefined, true)
       this.caughtUp.add(folderId)
       log.info(`${this.index.folder(folderId)?.path ?? folderId}: moved on past the epoch the server went back from`)
+      this.movedOn(folderId)
+      return true
     } catch (error) {
       log.error(`${this.index.folder(folderId)?.path ?? folderId}: moving it past the epoch the server went back from failed`, error)
+      return false
     } finally {
       this.catchingUp.delete(folderId)
     }
+  }
+
+  /**
+   * A revocation refused: the folder moved past the floor it raised, tried again until it went through. Tried once, a
+   * catch-up that failed - a proxy's 502 - left every note of the folder unwritable until a new connection (audit 9, L2).
+   */
+  private async catchUpRefused(folderId: string): Promise<void> {
+    for (const wait of [0, ...REFUSED_CATCH_UP_MS]) {
+      if (wait > 0) await delay(wait)
+      if (this.stopped) return
+      if (await this.catchUpEpoch(folderId, true)) return
+    }
+    log.error(`${this.index.folder(folderId)?.path ?? folderId}: not moved on after the refused revocation; tried again at the next connection`)
   }
 
   private async rotationFor(folderId: string, state: FolderStateResponse, leaving?: string, catchUp = false): Promise<FolderRotation> {
@@ -1881,6 +1972,14 @@ export class Folders {
     }
   }
 
+  /**
+   * This vault's notes in a folder of its own, those in the trash too: restored and later shared on their own, a deleted
+   * note kept the start a folder gave someone revoked from it (audit 9, L4).
+   */
+  private ownNotesOf(folderId: string): string[] {
+    return [...this.index.live(), ...this.index.deleted()].filter(({ entry }) => entry.folder === folderId && !entry.owner).map(({ docId }) => docId)
+  }
+
   async revoke(folderId: string, account: string): Promise<void> {
     try {
       await this.rotate(folderId, account)
@@ -1888,15 +1987,13 @@ export class Folders {
       // The floors stand past the server's epochs, the folder's and every note's: moved past them now, or nothing in the
       // folder is written until a reconnect more than a minute later names them (audit 8, M2). Taken after all - the
       // answer lost -, the catch-up finds the folder there and does nothing.
-      void this.catchUpEpoch(folderId, true)
+      void this.catchUpRefused(folderId)
       throw error
     }
     this.sharing.recordRole(folderRoom(folderId), account, null)
     // Where their access to a note's history began went with the folder too, unless the note is theirs on its own: kept,
     // a later share of the note without history renewed every epoch the server listed (audit 7, L2).
-    for (const { docId, entry } of this.index.live()) {
-      if (entry.folder === folderId && !entry.owner) this.sharing.forgetFolderStarts(docId, [account])
-    }
+    this.sharing.forgetFolderStarts(this.ownNotesOf(folderId), [account])
     log.info(`${this.index.folder(folderId)?.path ?? folderId}: access of ${account} revoked`)
   }
 
@@ -1928,9 +2025,7 @@ export class Folders {
       }
       await this.api.endFolder(folderId, { notes })
     })
-    for (const { docId, entry } of this.index.live()) {
-      if (entry.folder === folderId && !entry.owner) this.sharing.forgetFolderStarts(docId)
-    }
+    this.sharing.forgetFolderStarts(this.ownNotesOf(folderId))
     this.finish(folderId, 'endedAt')
     const path = this.index.folder(folderId)?.path ?? folderId
     log.info(`${path}: no longer shared`)

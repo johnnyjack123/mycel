@@ -273,14 +273,28 @@ export class AccountSettings {
     return wholeNumber(this.map.get(`${SINCE_KEY}${room}|${account}`)) ?? null
   }
 
-  /** Everyone whose start in a room is recorded - also those it came to only through a folder. */
-  sinceHolders(room: string): string[] {
-    const prefix = `${SINCE_KEY}${room}|`
-    const accounts: string[] = []
+  /**
+   * The starts in these rooms of everyone this account gave none of them on its own - only through a folder - go, of
+   * `accounts` alone when named: one pass over the settings and one change. Per note, ending a folder of thousands of
+   * notes read the whole map for each and wrote three changes apiece, seconds of a blocked window (audit 9, L3).
+   */
+  forgetStarts(rooms: Iterable<string>, accounts?: readonly string[]): void {
+    const wanted = new Set(rooms)
+    const only = accounts ? new Set(accounts) : null
+    const gone: string[] = []
     this.map.forEach((value, key) => {
-      if (key.startsWith(prefix) && value !== null && value !== undefined) accounts.push(key.slice(prefix.length))
+      if (!key.startsWith(SINCE_KEY) || value === null || value === undefined) return
+      const rest = key.slice(SINCE_KEY.length)
+      const bar = rest.lastIndexOf('|')
+      if (bar < 0) return
+      const room = rest.slice(0, bar)
+      const account = rest.slice(bar + 1)
+      if (wanted.has(room) && (!only || only.has(account)) && this.shareRole(room, account) === null) gone.push(key)
     })
-    return accounts
+    if (gone.length === 0) return
+    this.doc.transact(() => {
+      for (const key of gone) this.map.delete(key)
+    }, 'local')
   }
 
   /** Where someone's access to a room began; given again, the earlier of the two counts (history is never taken back). */

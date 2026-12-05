@@ -2,8 +2,8 @@
 
 _Last updated: 2026-12-04 · **Phase: the device run before 1.0.0.** 0.9 - hardening and the
 security audit - is built. The user started afresh on 2026-11-13 and is trying everything on
-real devices. Each thing they find or ask for becomes the next patch: 0.9.19 to 0.9.44 so far.
-Current version: **0.9.44** (on `main`).
+real devices. Each thing they find or ask for becomes the next patch: 0.9.19 to 0.9.45 so far.
+Current version: **0.9.45** (on `main`).
 1.0.0 follows once everything is verified on devices, then publishing, if the user wants it._
 
 ## Where we are
@@ -73,17 +73,18 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 0.9.42 | 12-04 | The user: a field of its own at a contact not connected, for their code - only theirs taken there. |
 | 0.9.43 | 12-04 | The user: such a contact, why and both ways to connect again in one card - in rows of their own they read as two. |
 | 0.9.44 | 12-05 | The eighth audit, the one before 1.0.0, on everything since the seventh: nothing one attacker can use alone; 3 medium findings in ordinary use and 3 low, fixed (`docs/AUDIT8.md`) - a note moved into a folder after a restore written under a revoked member's key (M1), a refused removal stopping a folder (M2), a network change while catching up asking whether the server lost data (M3). |
+| 0.9.45 | 12-05 | The ninth audit, of 0.9.44's fixes: every fix holds; 1 medium, caused by 0.9.44 - a contact whose key replacement never arrived could not be connected again (M1) - and 4 low, fixed (`docs/AUDIT9.md`); the server keeps every word of a replacement, and a code with new keys asks. |
 
 **Next:**
-1. The user installs 0.9.44 (the plugin only; the sync server's image of 0.9.41 runs since 2026-12-04 12:10 - it
+1. The user installs 0.9.45 (the plugin, **and the sync server's image**, which keeps every word of a key replacement now; the sync server's image of 0.9.41 runs since 2026-12-04 12:10 - it
    answers the ping, keeps when an account's keys were replaced and tells members of a deleted vault; the backup
    server is unchanged; the compose files of 0.9.34, `security_opt`, `cap_drop`, `cap_add`, are still worth taking over
    into their own) and tries what is left ("Still to try on devices"). No more features are planned for 1.0.0 (the user: "von meiner Seite
    für v1.0 ready").
 2. **The eighth audit, the one before 1.0.0** (the user, 2026-12-04), ran on 0.9.43 (tagged `audit-8`, a6b659a),
-   narrowed as the seventh, and is fixed as 0.9.44 (`docs/AUDIT8.md`, `test:audit8`). M2 and M3 stopped the sync with no
-   attacker, so by the rule (`CLAUDE.md`, Conventions) one more round reads the fixes, `audit-8..HEAD` - on the user's
-   word. Left for after 1.0.0: what `docs/AUDIT7.md` left, and L3's half (the "not connected" mark for one's own
+   narrowed as the seventh, and is fixed as 0.9.44 (`docs/AUDIT8.md`, `test:audit8`). The ninth read those fixes
+   (`audit-9`, b8b8de0) and is fixed as 0.9.45 (`docs/AUDIT9.md`, `test:audit9`); its M1 stopped the sync between two
+   people with no attacker, so a tenth round reads 0.9.45's fixes, `audit-9..HEAD` (the user, 2026-12-05). Left for after 1.0.0: what `docs/AUDIT7.md` left, and L3's half (the "not connected" mark for one's own
    replacement trusts the server's time; display only). Left for after 1.0.0 (`docs/AUDIT7.md`, known and left): a member who leaves on their own keeps
    their role in the owner's record; `renewFor` never rotates a note in a folder the person is not a member of.
 3. Then 1.0.0. What it needs besides is the user's call: publishing, item 12 (a release tagged
@@ -147,6 +148,8 @@ the user runs the new setup and reports back. Each finding or wish was a version
 
 What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newest first. A phone the user tries after
 1.0.0, and the backup server's rarer paths they leave as they are for now (2026-12-01).
+- **0.9.45:** the window "New keys for …?" when a contact's code carries keys this device never heard them replace (hard
+  to provoke by hand: it needs the word of a replacement lost); the notice of a note moved into a folder that waits.
 - **0.9.43:** a contact not connected as one card - the contact's row, why, both ways to connect again.
 - **0.9.42:** someone else's code refused in a contact's own field.
 - **0.9.41:**

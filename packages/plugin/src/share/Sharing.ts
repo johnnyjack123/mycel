@@ -37,6 +37,9 @@ import type { LinkedNote } from './LinkedNotes.js'
 import { setAttachmentsShared } from './SharedFiles.js'
 import { log } from '../log.js'
 
+/** The waits between tries to move a folder or note past a revocation the server refused (`catchUpRefused`). */
+export const REFUSED_CATCH_UP_MS = [2_000, 5_000, 15_000, 30_000, 60_000, 120_000, 300_000]
+
 // Sharing a note with a person, and everything that follows from it: the
 // keys they get, the epoch that moves when someone loses access, and what
 // happens to a copy when a share ends.
@@ -71,8 +74,8 @@ export interface SharingOptions {
     /** The epoch from which this account gave someone the room (`AccountSettings.shareSince`). */
     since?(room: string, account: string): number | null
     setSince?(room: string, account: string, epoch: number): void
-    /** Everyone whose start in the room is recorded (`AccountSettings.sinceHolders`). */
-    sinceHolders?(room: string): string[]
+    /** The folder-derived starts in these rooms go (`AccountSettings.forgetStarts`). */
+    forgetStarts?(rooms: Iterable<string>, accounts?: readonly string[]): void
   }
   /** A note is shared from here with its files: the files its links show now may go along (`SharedFiles.approve`). */
   approveFiles?: (docId: string) => void
@@ -234,11 +237,8 @@ export class Sharing {
    * only through the folder goes, as at a revocation (audit 7, L2). Kept, a later share of the note without history had
    * renewals seal every epoch the server listed them as holding (audit 8, L2).
    */
-  forgetFolderStarts(docId: string, accounts?: string[]): void {
-    const room = docRoom(docId)
-    for (const account of accounts ?? this.options.roles.sinceHolders?.(room) ?? []) {
-      if (!this.hasRecordedRole(room, account)) this.recordRole(room, account, null)
-    }
+  forgetFolderStarts(docIds: Iterable<string>, accounts?: readonly string[]): void {
+    this.options.roles.forgetStarts?.(Array.from(docIds, docRoom), accounts)
   }
 
   /**
@@ -551,15 +551,17 @@ export class Sharing {
     const at = Date.now()
     const members = await this.api.members(docId)
     const staying = members.members.filter((member) => member.account !== account)
-    const rotation = await this.rotationFor(docId, this.keys.nextEpoch(docRoom(docId), members.epoch), staying)
-    this.keys.revoking(docRoom(docId), rotation.epoch)
+    let rotation: Rotation
     try {
+      rotation = await this.rotationFor(docId, this.keys.nextEpoch(docRoom(docId), members.epoch), staying)
+      this.keys.revoking(docRoom(docId), rotation.epoch)
       await this.api.revoke({ docId, account, rotation })
     } catch (error) {
       // The floor stands past the server's epoch: moved past it now, or nothing is written until a reconnect names it
-      // (audit 8, M2). Taken by the server after all - the answer lost -, the catch-up finds the note there and does nothing.
-      this.keys.refused(docRoom(docId), rotation.epoch)
-      void this.catchUpEpoch(docId, true)
+      // (audit 8, M2) - and again until it went through (audit 9, L2). Taken by the server after all - the answer lost -,
+      // the catch-up finds the note there and does nothing; failed before the floor rose, there is nothing to catch up.
+      this.keys.refused(docRoom(docId))
+      void this.catchUpRefused(docId)
       throw error
     }
     this.keys.moved(docRoom(docId), rotation.epoch)
@@ -596,33 +598,53 @@ export class Sharing {
    * note moves on to an epoch past both, sealed to the members this account
    * recorded, and everyone writes again.
    */
-  async catchUpEpoch(docId: string, refused = false): Promise<void> {
-    if (this.catchingUp.has(docId)) return
+  /** Whether it is past the floor now - caught up, or never behind; false when it could not be moved on, or waits. */
+  async catchUpEpoch(docId: string, refused = false): Promise<boolean> {
+    if (this.catchingUp.has(docId)) return false
     // Not while a rotation of it waits for the server's answer: started then, a catch-up took the revocation's place,
     // and the floor never reached it (audit 6, M2). Asked again whenever the server names an epoch below the floor.
     if (this.keys.rotating(docRoom(docId))) {
       log.info(`${this.store.entry(docId)?.path ?? docId}: a rotation of it waits for the server's answer; not caught up meanwhile`)
-      return
+      return false
     }
     // Once a run: the server starts every catch-up, and each could move a note of a folder on by one (audit 5, L1). A
     // revocation refused is this device's own: each is someone's click, and a second one waited for a restart (audit 8, M2).
     if (!refused && this.caughtUp.has(docId)) {
       log.warn(`${this.store.entry(docId)?.path ?? docId}: the server went back below its epoch again; not moved on again before the next start`)
-      return
+      return false
     }
     this.catchingUp.add(docId)
     try {
       const members = await this.api.members(docId)
-      if (members.epoch >= this.keys.epochFloor(docRoom(docId))) return
+      if (members.epoch >= this.keys.epochFloor(docRoom(docId))) return true
       await this.rotate(docId, true)
       // Once it went through: marked before, one request lost left the note unwritable until a restart (audit 6, L2).
       this.caughtUp.add(docId)
       log.info(`${this.store.entry(docId)?.path ?? docId}: moved on past the epoch the server went back from`)
+      return true
     } catch (error) {
       log.error(`${this.store.entry(docId)?.path ?? docId}: moving it past the epoch the server went back from failed`, error)
+      return false
     } finally {
       this.catchingUp.delete(docId)
     }
+  }
+
+  private stopped = false
+
+  /** Nothing of it outlives the sync (invariant 26): a catch-up waiting for its next try ends here. */
+  stop(): void {
+    this.stopped = true
+  }
+
+  /** A revocation refused: the note moved past the floor it raised, tried again until it went through (audit 9, L2). */
+  private async catchUpRefused(docId: string): Promise<void> {
+    for (const wait of [0, ...REFUSED_CATCH_UP_MS]) {
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+      if (this.stopped) return
+      if (await this.catchUpEpoch(docId, true)) return
+    }
+    log.error(`${this.store.entry(docId)?.path ?? docId}: not moved on after the refused revocation; tried again at the next connection`)
   }
 
   /** The note to its next epoch, everyone keeping access - each with a certificate as recorded now. */
