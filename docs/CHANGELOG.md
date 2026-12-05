@@ -6,6 +6,20 @@ verified. `docs/PROGRESS.md` holds only the current state.
 "Checked by putting the bug back" means: the old behaviour was restored in the source,
 the suite run, the new checks seen failing (and nothing else), the fix restored.
 
+## 1.0 - released (2026-12-05)
+
+- **1.0.0** (2026-12-05, branch `feat/release-1.0.0`, tagged `1.0.0`; the user: "dann sind wir jetzt echt ready für
+  v1.0.0") - **the first release.** Everything of 0.9, verified on the user's devices, the audits before it done
+  (`docs/AUDIT8.md` to `docs/AUDIT10.md`). The plugin only.
+  - **A README for users**, as Obsidian's community directory shows it (the user's wishes): at the top, that Mycel is
+    still being tested and a complete backup before installing it is mandatory, and that it was written entirely with
+    AI; then what Obsidian's developer policies require to be said - a server of one's own and an account on it are
+    needed, and what goes over the network (only that server, and a backup server of one's own through it; no
+    telemetry). Then what it does, getting started, and its limits. Everything about developing - building, testing,
+    releases, how it works inside - moved to `docs/DEVELOPMENT.md`.
+  - **Styles from the stylesheet** (Obsidian's plugin guidelines): remote carets and selections take their colour as a
+    CSS variable, the Time Machine's tooltip its place, and *Use this server* is hidden by a class.
+
 ## 0.9 - hardening (from 2026-11-03, spec `docs/PHASE8.md`)
 
 - **0.9.46** (2026-12-05, branch `fix/audit10`) - **the tenth audit's findings fixed; the audit rounds before 1.0.0 end.**
