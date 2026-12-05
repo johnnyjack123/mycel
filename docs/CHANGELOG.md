@@ -16,6 +16,15 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
     needed, and what goes over the network (only that server, and a backup server of one's own through it; no
     telemetry). Then what it does, getting started, and its limits. Everything about developing - building, testing,
     releases, how it works inside - moved to `docs/DEVELOPMENT.md`.
+  - **Installers for the servers** (the user's wish): `install/server.sh` and `install/backup.sh` download the compose
+    file into a folder of one's choice (the current one by default), ask for every setting with an explanation and a
+    default - the sync server's signing key already suggested, at random -, write the `.env` (readable only by its
+    owner), and start the server and make the first invite code or invitation if wanted. Beside the sync server, the
+    backup server's settings are added to the same `.env`. Tried with scripted answers (the settings written to another
+    file by `MYCEL_ENV_FILE`): wrong answers asked again, the file as meant, the shared folder kept intact.
+  - **Tidied for publishing**: `manifest.json` and `versions.json` at the repository's root too, which Obsidian's
+    directory reads (`test:load` checks they match the plugin's); what was personal or stale left the docs, and the
+    maintainer's words are quoted in English.
   - **Styles from the stylesheet** (Obsidian's plugin guidelines): remote carets and selections take their colour as a
     CSS variable, the Time Machine's tooltip its place, and *Use this server* is hidden by a class.
 

@@ -6,7 +6,18 @@ CI builds the image on every push to `main`, once all tests have passed, starts 
 once as a smoke test and publishes it as `ghcr.io/johnnyjack123/mycel-server`
 (`latest`, plus `sha-<commit>` for every build), for amd64 and arm64.
 
-On the server you only need two files from this repository, `docker-compose.yml` and
+**With the installer**, in the folder the server should live in (it asks for that too):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/main/install/server.sh -o install-server.sh
+bash install-server.sh
+```
+
+It downloads `docker-compose.yml`, asks for every setting below one by one, with an explanation and a default - a random
+signing key already filled in -, writes them to a `.env` readable only by you, and starts the server and makes the first
+invite code if you like. Run again, it keeps the `.env` or writes it anew (the old one kept as a copy).
+
+**By hand**, you only need two files from this repository, `docker-compose.yml` and
 `docs/server.env`:
 
 ```bash

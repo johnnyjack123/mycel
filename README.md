@@ -46,7 +46,15 @@ relays only ciphertext. There is no telemetry, and nothing outside your vault is
 
 ## Getting started
 
-**1. Run the server.** On a machine with Docker, take `docker-compose.yml` and `docs/server.env` from this repository:
+**1. Run the server.** On a machine with Docker, the installer downloads the compose file, asks for every setting with
+an explanation (a random signing key already suggested), starts the server and makes the first invite code:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/main/install/server.sh -o install-server.sh
+bash install-server.sh
+```
+
+By hand instead: take `docker-compose.yml` and `docs/server.env` from this repository, then
 
 ```bash
 cp server.env .env                         # set MYCEL_JWT_SECRET: openssl rand -base64 48
@@ -76,7 +84,8 @@ server's admin. On every other device, sign in with the same name, password and 
   red while something waits to be sent, orange when it cannot sync and says why. Click it for the note's menu.
 - **Everything else** is in the note's "…" menu, the right-click menu under *Mycel*, the command palette and the
   plugin's settings. *Copy the log* is for bug reports; the log never contains the text of a note.
-- **Backups with a backup server**: [`docs/BACKUP.md`](docs/BACKUP.md).
+- **Backups with a backup server**: [`docs/BACKUP.md`](docs/BACKUP.md) - installed the same way, with
+  [`install/backup.sh`](install/backup.sh).
 
 ## Privacy and limits
 

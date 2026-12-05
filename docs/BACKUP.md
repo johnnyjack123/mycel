@@ -41,8 +41,20 @@ How it is built and why: `docs/PHASE6.md`.
 
 ## Running it
 
-You need Linux with Docker, and a sync server the backup server can reach. Two files
-from this repository: `docker-compose.backup.yml` and `docs/backup.env`.
+You need Linux with Docker, and a sync server the backup server can reach.
+
+**With the installer**, in the folder the backup server should live in (it asks for that too):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/main/install/backup.sh -o install-backup.sh
+bash install-backup.sh
+```
+
+It downloads `docker-compose.backup.yml`, asks for every setting below with an explanation and a default, writes them to
+a `.env` readable only by you, and starts the backup server and makes the first invitation if you like. In the sync
+server's folder it adds its settings to that `.env`, changing nothing in it.
+
+**By hand**: two files from this repository, `docker-compose.backup.yml` and `docs/backup.env`.
 
 ```bash
 cp backup.env .env                    # then edit it: the sync server, its three folders
