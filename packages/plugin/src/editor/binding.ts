@@ -166,10 +166,10 @@ class CaretWidget extends WidgetType {
   toDOM(): HTMLElement {
     const caret = document.createElement('span')
     caret.className = 'mycel-remote-caret'
-    caret.style.borderColor = this.user.color
+    // Their colour as a variable, the look in the stylesheet (Obsidian's plugin guidelines: no hardcoded styling).
+    caret.style.setProperty('--mycel-caret-color', this.user.color)
     const label = document.createElement('span')
     label.className = 'mycel-remote-caret-label'
-    label.style.backgroundColor = this.user.color
     label.textContent = this.user.name
     caret.appendChild(label)
     return caret
@@ -633,7 +633,7 @@ export class EditorBinding implements PluginValue {
         ranges.push(
           Decoration.mark({
             class: 'mycel-remote-selection',
-            attributes: { style: `background-color: ${user.colorLight}` }
+            attributes: { style: `--mycel-selection-color: ${user.colorLight}` }
           }).range(from, to)
         )
       }

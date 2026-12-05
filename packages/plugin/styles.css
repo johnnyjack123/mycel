@@ -2,7 +2,7 @@
   position: relative;
   margin-left: -1px;
   margin-right: -1px;
-  border-left: 2px solid currentColor;
+  border-left: 2px solid var(--mycel-caret-color, currentColor);
   border-right: 0;
   pointer-events: none;
 }
@@ -13,6 +13,7 @@
   left: -2px;
   padding: 0 4px;
   border-radius: 3px 3px 3px 0;
+  background-color: var(--mycel-caret-color, var(--interactive-accent));
   color: #fff;
   font-size: 0.7em;
   font-weight: 600;
@@ -24,6 +25,12 @@
 
 .mycel-remote-selection {
   border-radius: 2px;
+  background-color: var(--mycel-selection-color, var(--text-selection));
+}
+
+/* Hidden until it applies - a button offered only in one state. */
+.mycel-hidden {
+  display: none;
 }
 
 .mycel-history-list {
@@ -605,6 +612,7 @@ body.mycel-tm-active .workspace-tabs.mycel-tm-beside-strip > .workspace-tab-cont
 /* The moment under the pointer, to the second. */
 .mycel-tm-strip-tip {
   position: absolute;
+  top: var(--mycel-tm-tip-top, 0);
   left: 100%;
   margin-left: 6px;
   padding: 0.2em 0.55em;
