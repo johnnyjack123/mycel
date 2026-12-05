@@ -38,7 +38,8 @@ its check, and what is known and not fixed - is **`docs/AUDIT.md`**; the second 
 its findings and what became of each, **`docs/AUDIT2.md`**; the third, of what 0.9.33 and 0.9.34 changed
 (0.9.35), **`docs/AUDIT3.md`**; the fourth, of 0.9.35's fixes (0.9.36), **`docs/AUDIT4.md`**; the fifth, of 0.9.36's
 fixes (0.9.37), **`docs/AUDIT5.md`**; the sixth, of 0.9.37's (0.9.38), **`docs/AUDIT6.md`**; the seventh, narrowed to
-ordinary use (0.9.39), **`docs/AUDIT7.md`**; the eighth, the one before 1.0.0 (0.9.43, fixed in 0.9.44), **`docs/AUDIT8.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
+ordinary use (0.9.39), **`docs/AUDIT7.md`**; the eighth, the one before 1.0.0 (0.9.43, fixed in 0.9.44), **`docs/AUDIT8.md`**; the ninth, of
+0.9.44's fixes (fixed in 0.9.45), **`docs/AUDIT9.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
 Licence: AGPL-3.0-or-later (`LICENSE.md`, the user, 2026-11-03).
 
 ## Non-negotiable invariants
@@ -346,7 +347,8 @@ someone's notes. Treat them as rules, not preferences.
     one proven, and raises the floor once the server took it (`KeyRing.moved`) - every one kept until answered, and no
     catch-up while one waits: a catch-up in its place left the floor below a revocation (audit 6, M2); a revocation
     raises it before it is sent (`revoking`, audit 7, L3) - refused or unanswered, its proposal goes and the room is caught
-    up past it at once (`refused`; kept, nothing in a folder was written until a reconnect, audit 8, M2). A catch-up the server starts by going back moves the room one
+    up past it at once (`refused`; kept, nothing in a folder was written until a reconnect, audit 8, M2), and again until it
+    went through (`catchUpRefused`, audit 9, L2). A catch-up the server starts by going back moves the room one
     past the floor, once a run, and raises no floor - raising it, each catch-up crept the floor a jump (audit 5, L1; a
     folder's notes one, audit 6, L1); moved to the floor itself, it wrote under a key sealed up to the floor (audit 7, M1).
     A note's tie is part of its epoch: never written under a folder epoch below the folder's floor (`tieAgrees`) - nor
@@ -479,7 +481,8 @@ someone's notes. Treat them as rules, not preferences.
   account signing in carries it on before anything syncs; a room done is marked
   `rewrittenBy`. A vault keeps its id - devices find it by its sealed name. Contacts hear
   `contact-replaced` - from their inbox, signed with the signing key replaced, and taken only on
-  that signature (`signContactReplacement`, 0.9.34) -, trust nothing in its name and seal nothing to it until a new friend
+  that signature (`signContactReplacement`, 0.9.34); the server keeps every such word of an account, each signed with the
+  keys it replaced, so a contact away for two replacements can check the first (0.9.45, audit 9, M1) -, trust nothing in its name and seal nothing to it until a new friend
   code confirmed the new keys (`Contacts.markReplaced`, `pin`); their device then reseals - the epochs since the
   newest they hold too, which a replacement left them out of, none before their access began or past the floor
   (`KeyRing.renewalEpochs`, audit 4, M2; audit 5, M1) -
@@ -874,7 +877,11 @@ adds the note to its own index under the share folder.
   theirs, `replacedAt`; or this account did, the server's `keysReplacedAt`, after the last
   exchange, `confirmedAt`) with *New friend code* and a field for their code, in one card with
   the contact's row (0.9.42, which takes only that contact's; one card 0.9.43), updating the entry and keeping the name given to them; their notes show an orange cloud saying why (0.9.41). Listed
-  as ever, the contact looked connected while nothing synced.
+  as ever, the contact looked connected while nothing synced. `confirmedAt` is set only once the other side answered
+  (`handleRequest`, `handleReply`): set at the redemption, both sides showed each other connected while the other had
+  dropped it. A code with other keys for a contact this account never heard replace theirs is taken only once the person
+  says it came from them (`NewKeysError`, `NewKeysModal`, 0.9.45): refused outright (0.9.44), the two could only connect
+  again by removing the contact (audit 9, M1).
 Presence (cursors, selections) follows from a note being shared: the `shared`
 flag on the index entry, and `DocHandle` only registers awareness while it is
 set. Syncing your own devices never shows a caret: a note nobody else is in
@@ -1084,6 +1091,7 @@ npm run test:audit5    # every attack of the fifth audit (docs/AUDIT5.md)
 npm run test:audit6    # every attack of the sixth audit (docs/AUDIT6.md)
 npm run test:audit7    # every attack of the seventh audit (docs/AUDIT7.md)
 npm run test:audit8    # every attack of the eighth audit (docs/AUDIT8.md)
+npm run test:audit9    # every attack of the ninth audit (docs/AUDIT9.md)
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
                        # restic on the PATH or named by MYCEL_RESTIC (where it lies here: docs/PROGRESS.md)
 npm run bench          # what a first sync, a restart, typing and a catch-up cost (docs/PERFORMANCE.md) — servers of its own
@@ -1139,7 +1147,8 @@ the lines both have show no numbers (in jsdom the hit test is told what lies und
 driven over the DevTools protocol showed it with a real mouse and a finger, but made no click from a tap); since 0.9.33
 *Overwrite the server with this vault* in the joining window and its second question, the windows of a backup on this
 device alone, and *Undo in the Time Machine…* landing at the moment before; since 0.9.40 the card of a vault deleted on
-the server and the log in the settings; since 0.9.41 a contact's mark and *New friend code* in Contacts, the orange
+the server and the log in the settings; since 0.9.45 the window asking about a contact's new keys, and the notice of a note
+moved into a folder that waits; since 0.9.41 a contact's mark and *New friend code* in Contacts, the orange
 cloud and share mark, Obsidian's window firing `online` and `offline`, and a connection's liveness over a real network
 gone, a laptop asleep and a phone in the background (in `test:socket` a proxy swallows everything instead).
 
