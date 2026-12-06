@@ -3,7 +3,9 @@ name: Build plugin
 on:
   push:
     branches: ['**']
-    tags: ['*']
+    # Version tags alone (`1.0.2`): each becomes a release. The audits' tags (`audit-<N>`) mark a commit already
+    # tested, and a release of theirs only crowded the releases page.
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
 
 permissions:
