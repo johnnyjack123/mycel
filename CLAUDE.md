@@ -18,6 +18,7 @@ packages/
   server/   Fastify + accounts + an encrypted log per room + JWT + admin CLI
   plugin/   the Obsidian plugin
   backup/   the backup server (0.7): reads a vault with a backup key, decrypts it in memory, hands it to restic
+  web/      the page a link opens in a browser (1.1): built into the server's image, served at `/s/`
 ```
 
 The design of accounts, keys, sharing and the encrypted transport is specified in
@@ -1004,6 +1005,31 @@ A folder shared with people, everything added to it later included (0.8, spec
 
 `test:folders` runs it all with an owner, a writer and a reader, devices of each.
 
+### Links (1.1, being built)
+
+A note shared through a link that anyone opens in a browser, without an account (spec **`docs/PHASE9.md`**, stage 1
+built in 1.0.3: reading a note).
+
+- **A link is a member without an account.** Its secret lies in the address's fragment (`/s/<linkId>#<secret>`),
+  which no request carries. From it derive:
+  - the link's id;
+  - the access key it signs in with, of which the server keeps the hash;
+  - the key that seals its **bundle**: room, role, title, owner, the owner's signing key, and the link's own key
+    pairs.
+- **On the server** a link sits in the note's meta beside the members (`meta.links`, principal `link:<id>`).
+  `keyHolders` names both, so every rotation must seal the new epoch to every link that stays. Its token (scope
+  `link`) reaches that one room's keys and its WebSocket `/link/<id>`, nothing else. A link that ends closes its
+  sockets with `CLOSE_LINK_ENDED`. Only with `MYCEL_LINKS=on`, apart from listing and revoking.
+- **On the owner's devices** the record is `shareLink:<id>` in the account's settings: the secret, for *Copy*
+  again, and the link's public keys. Invariant 32 holds for links too: keys are sealed to a link only when this
+  account recorded it *and* the server lists it (`Sharing.memberKeys`), and a link the server lists that this
+  account never made stops the rotation.
+- **The page** (`packages/web`) uses the plugin's `VaultSocket` (route `link`) with a `RoomCrypto` of its own
+  (`LinkRoomCrypto`). A key is taken only when the bundle's owner sealed and signed it; every frame is checked by
+  `frameVerdict` against the owner's key from the bundle. Nothing from a note becomes HTML: CodeMirror shows the
+  text, and the page's DOM is built with `textContent`. The links opened in a browser are kept in its IndexedDB
+  (`mycel-guest`), listed at `/s/`.
+
 ### History and retention
 
 On the client, because only the client can read the log: `NoteHistory` decrypts
@@ -1099,6 +1125,7 @@ npm run test:audit7    # every attack of the seventh audit (docs/AUDIT7.md)
 npm run test:audit8    # every attack of the eighth audit (docs/AUDIT8.md)
 npm run test:audit9    # every attack of the ninth audit (docs/AUDIT9.md)
 npm run test:audit10   # every attack of the tenth audit (docs/AUDIT10.md)
+npm run test:link      # a note shared through a link (1.1): made, listed, read live by guests built from the page's code, a second link's rotation, revoked, expired, the token's scope, a link nobody recorded, the page's headers — in-process server
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
                        # restic on the PATH or named by MYCEL_RESTIC (where it lies here: docs/PROGRESS.md)
 npm run bench          # what a first sync, a restart, typing and a catch-up cost (docs/PERFORMANCE.md) — servers of its own
@@ -1229,6 +1256,12 @@ gone, a laptop asleep and a phone in the background (in `test:socket` a proxy sw
   unset, it makes one in its data folder (`jwt-secret`). Every test that sets one sets
   a long one. Behind a reverse proxy, `MYCEL_TRUST_PROXY` names it - unset, every
   request seems to come from the proxy, and the sign-in throttle blocks everyone at once.
+- **The link page's policy allows no inline style** (`style-src 'self'`, `server/src/webapp.ts`). CodeMirror writes its
+  styles into a `<style>` element in a document, which the policy refuses without a word in the page - only the
+  console says so, and the editor merely looks a little off. It therefore lives in a shadow root (`NoteView`), where
+  CodeMirror uses a constructed stylesheet; the page's stylesheet is linked there again, and CodeMirror's sheet comes
+  after it, so a rule of ours must outweigh CodeMirror's to win. Every file the page loads is in the server's fixed list.
+  Look at the page in a headless Edge after changing it (as in `docs/CHANGELOG.md`, 1.0.3): jsdom applies no policy.
 - **Every WebSocket the server accepts has an `error` listener** (`heard` in
   `server.ts`): one without took the whole process down on a single malformed message,
   from anyone (the relay takes backup servers without a token).

@@ -360,6 +360,10 @@ export class SyncSession {
           setSince: (room, account, epoch) => accountSettings.setShareSince(room, account, epoch),
           forgetStarts: (rooms, accounts) => accountSettings.forgetStarts(rooms, accounts)
         },
+        links: {
+          list: (room) => accountSettings.shareLinks(room),
+          set: (linkId, link) => accountSettings.setShareLink(linkId, link)
+        },
         approveFiles: (docId) => this.sharedFiles?.approve(docId),
         claimLinks: async (docId) => this.linkClaims?.claimAll(docId),
         marked: (event) => accountSettings.addEvent(event),

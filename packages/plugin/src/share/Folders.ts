@@ -1906,7 +1906,8 @@ export class Folders {
     for (const note of this.ownNotesIn(folderId, state)) {
       // Every note, those without members of their own too: left to the server, their floor rose only where a device
       // had them open, and a note let go went on under the folder epoch before a revocation (audit 7, H1).
-      if (note.members.length === 0) {
+      // A note's links are its own key holders too (1.1): the server refuses a rotation without their keys.
+      if (note.members.length === 0 && !this.sharing.hasLinks(docRoom(note.docId))) {
         notes[note.docId] = { epoch: this.keys.nextEpoch(docRoom(note.docId), note.epoch, catchUp), keys: {} }
         continue
       }
@@ -2022,7 +2023,7 @@ export class Folders {
       const state = await this.api.folderState(folderId)
       const notes: Record<string, NoteRotation> = {}
       for (const note of state.notes ?? []) {
-        if (note.members.length === 0) continue
+        if (note.members.length === 0 && !this.sharing.hasLinks(docRoom(note.docId))) continue
         const next = this.keys.nextEpoch(docRoom(note.docId), note.epoch)
         notes[note.docId] = { epoch: next, keys: await this.sealForMembers(note.docId, note.members, next, null) }
       }

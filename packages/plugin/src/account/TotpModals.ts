@@ -10,7 +10,7 @@ const ISSUER = 'Mycel'
 const SVG = 'http://www.w3.org/2000/svg'
 
 /** A QR code as an SVG of its own, dark on light whatever the theme: scanners need the contrast. */
-function renderQr(container: HTMLElement, text: string): void {
+export function renderQr(container: HTMLElement, text: string, label = 'QR code for your authenticator app'): void {
   const qr = qrcode(0, 'M')
   qr.addData(text)
   qr.make()
@@ -21,7 +21,7 @@ function renderQr(container: HTMLElement, text: string): void {
   svg.setAttribute('viewBox', `0 0 ${total} ${total}`)
   svg.setAttribute('shape-rendering', 'crispEdges')
   svg.setAttribute('role', 'img')
-  svg.setAttribute('aria-label', 'QR code for your authenticator app')
+  svg.setAttribute('aria-label', label)
   const background = document.createElementNS(SVG, 'rect')
   background.setAttribute('width', String(total))
   background.setAttribute('height', String(total))

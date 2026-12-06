@@ -12,6 +12,7 @@ import {
   type ForkReason,
   type ForkResponse,
   type IncomingShare,
+  type LinkInfo,
   type NotifyKind,
   type OwnerVaultDeleted,
   type Rotation,
@@ -22,12 +23,20 @@ import {
 import {
   aesKey,
   decrypt,
+  encodeLinkSecret,
   encrypt,
   fromBase64,
+  generateIdentity,
+  generateSigningKeys,
+  linkAccessHash,
+  linkKeys,
+  newLinkSecret,
+  sealLinkBundle,
   toBase64,
   unpackFrame,
   type Bytes
 } from '@mycel/shared/crypto'
+import type { ShareLinkRecord } from '../sync/AccountSettings.js'
 import { ApiError, type ConnectApi } from '../account/api.js'
 import type { KeyRing, Recipient } from '../account/KeyRing.js'
 import type { DocStore } from '../sync/DocStore.js'
@@ -83,6 +92,14 @@ export interface SharingOptions {
   claimLinks?: (docId: string) => Promise<void>
   /** A share begun or ended, worth a mark in the Time Machine at the moment before it (0.9.29). */
   marked?: (event: { kind: 'shared' | 'share-ended'; at: number; docId: string; path: string }) => void
+  /**
+   * The links this account made (1.1, `AccountSettings.shareLinks`): a room's keys are sealed to a link only when it is
+   * recorded here, never on the server's word that it exists (invariant 32).
+   */
+  links?: {
+    list(room: string): ShareLinkRecord[]
+    set(linkId: string, link: ShareLinkRecord | null): void
+  }
   /** Owners' vaults deleted that this device had not heard of: said once (0.9.41). */
   ownerVaultNews?: (rooms: OwnerVaultDeleted[]) => void
   /** What `ownerVaultDeleted` says changed: whatever shows it is drawn again. */
@@ -111,6 +128,8 @@ export class UnknownMembersError extends Error {
 
 const STALE_RETRIES = 5
 const STALE_WAIT_MS = 300
+/** How long a link's record stands before the server must list it (`forgetEndedLinks`). */
+const ENDED_LINK_GRACE_MS = 10 * 60 * 1000
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms))
@@ -248,7 +267,7 @@ export class Sharing {
    * and read the share. So anyone not a contact - once the contacts are
    * surely here - stops the whole rotation before anything is sealed.
    */
-  async memberKeys(members: Array<{ account: string }>, place: MemberPlace): Promise<Map<string, Recipient>> {
+  async memberKeys(members: Array<{ account: string }>, place: MemberPlace, exceptLink?: string): Promise<Map<string, Recipient>> {
     const accounts = members.map((member) => member.account)
     const room = place.kind === 'note' ? docRoom(place.docId) : folderRoom(place.folderId)
     // A contact the server lists who was never given this note or folder from
@@ -274,7 +293,188 @@ export class Sharing {
       const pinned: Recipient = { account, publicKey: this.contacts.publicKey(account) as Bytes }
       keys.set(account, this.withCert(pinned, this.roleOf(room, account)))
     }
+    for (const [linkId, recipient] of await this.linkRecipients(room, exceptLink)) keys.set(linkId, recipient)
     return keys
+  }
+
+  /** Whether this account made a link to the room that may still stand: its every rotation then names the link too. */
+  hasLinks(room: string): boolean {
+    return (this.options.links?.list(room).length ?? 0) > 0
+  }
+
+  /**
+   * The links of a room of this account's, for a key about to be sealed to them (1.1): only links this account made and
+   * recorded, with the role recorded, and only while the server still lists them - one it no longer lists was revoked or
+   * ran out. One the server lists that this account never recorded stops the rotation, as a member who is no contact
+   * does: given a key, a link of the server's making would read the room from then on.
+   */
+  private async linkRecipients(room: string, except?: string): Promise<Map<string, Recipient>> {
+    const found = new Map<string, Recipient>()
+    const recorded = this.options.links?.list(room) ?? []
+    if (recorded.length === 0) return found
+    let listed: string[]
+    try {
+      listed = (await this.api.links(room)).links.map((link) => link.linkId)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return found
+      throw error
+    }
+    const unknown = listed.filter((linkId) => linkId !== except && !recorded.some((link) => link.linkId === linkId))
+    if (unknown.length > 0) {
+      log.error(`${room}: the server lists ${unknown.length} link(s) this account never made; nothing sealed`)
+      throw new Error('The server lists a link you never made; nothing was sealed. Revoke it under "Share via link…".')
+    }
+    for (const link of recorded) {
+      if (link.linkId === except || !listed.includes(link.linkId)) continue
+      const recipient: Recipient = { account: link.linkId, publicKey: fromBase64(link.publicKey) }
+      found.set(link.linkId, link.role === 'write' ? { ...recipient, writer: { signingKey: fromBase64(link.signingKey) } } : recipient)
+    }
+    return found
+  }
+
+  /**
+   * Shares a note through a link (1.1, `docs/PHASE9.md`): a member without an account. Its keys are made here - a
+   * sealing and a signing pair, sealed in a bundle under a key from the link's secret, which leaves this account's devices
+   * only inside the link -, and the note moves to a new epoch sealed to everyone and the link, read from a starting point
+   * at the head: a link never carries history (Q1). Recorded before anything is sent, so that every device of the
+   * account seals the link the keys of later epochs; a link the server never took is dropped again.
+   */
+  async makeLink(docId: string, role: ShareRole, expires: number | null, label: string): Promise<ShareLinkRecord> {
+    const at = Date.now()
+    const entry = this.store.entry(docId)
+    if (!entry || entry.deletedAt) throw new Error('This note is not synced yet.')
+    if (entry.owner) throw new Error(`Only ${this.nameOf(entry.owner)} can share this note.`)
+    if (entry.folder) throw new Error('A note in a shared folder cannot be shared through a link yet.')
+    const links = this.options.links
+    if (!links) throw new Error('Links are not available here.')
+    const handle = await this.store.handle(docId)
+    if (!(await handle.whenRemoteReady(this.options.syncTimeoutMs))) throw new Error('The server is not reachable.')
+    const room = docRoom(docId)
+    const secret = newLinkSecret()
+    const linkKey = await linkKeys(secret)
+    const sealing = await generateIdentity()
+    const signing = await generateSigningKeys()
+    const bundle = await sealLinkBundle(linkKey, {
+      room,
+      role,
+      title: titleOf(entry.path),
+      owner: this.keys.accountId,
+      ownerSigningKey: this.keys.signingPublicKey,
+      sealingKey: sealing.privateKey,
+      signingKey: signing.privateKey
+    })
+    const record: ShareLinkRecord = {
+      linkId: linkKey.linkId,
+      room,
+      role,
+      made: at,
+      expires,
+      label: label.trim().slice(0, 200),
+      secret: encodeLinkSecret(secret),
+      publicKey: toBase64(sealing.publicKey),
+      signingKey: toBase64(signing.publicKey)
+    }
+    const recipient: Recipient = { account: record.linkId, publicKey: sealing.publicKey }
+    links.set(record.linkId, record)
+    try {
+      for (let attempt = 0; ; attempt += 1) {
+        const members = await this.api.members(docId)
+        try {
+          const epoch = this.keys.nextEpoch(room, members.epoch)
+          const rotation = await this.rotationFor(docId, epoch, members.members, record.linkId)
+          rotation.keys[record.linkId] = (
+            await this.keys.sealEpochKeys(docId, [epoch], role === 'write' ? { ...recipient, writer: { signingKey: signing.publicKey } } : recipient, {
+              epoch,
+              tie: null
+            })
+          )[String(epoch)]
+          // The note as far as the server's log goes, this device's own last change acknowledged first, as a share
+          // without history does: the server refuses it when frames arrived meanwhile, and the loop tries again.
+          await this.store.whenSent(docId, this.options.syncTimeoutMs)
+          const raw = await this.keys.noteKeyUnder(docId, epoch, null)
+          if (!raw) throw new Error('The key of the note is not here.')
+          const state = await this.keys.packAsOwner(room, epoch, Date.now(), Y.encodeStateAsUpdate(handle.doc))
+          const snapshot = await encrypt(await aesKey(raw), state, snapshotAad(room, epoch))
+          rotation.snapshot = { uptoSeq: handle.lastSeq, data: toBase64(snapshot) }
+          await this.api.makeLink({ room, linkId: record.linkId, role, expires, access: await linkAccessHash(linkKey.accessKey), bundle, rotation })
+          this.keys.moved(room, epoch)
+          break
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 409 && attempt < STALE_RETRIES) {
+            await delay(STALE_WAIT_MS)
+            continue
+          }
+          throw error
+        }
+      }
+    } catch (error) {
+      links.set(record.linkId, null)
+      throw error
+    }
+    this.store.share(docId, true)
+    log.info(`${entry.path}: shared through a link to ${role}, ${expires === null ? 'never ending' : `until ${new Date(expires).toISOString()}`}`)
+    this.options.marked?.({ kind: 'shared', at, docId, path: entry.path })
+    return record
+  }
+
+  /**
+   * Where a link's guests open it: the address the server names (`MYCEL_PUBLIC_URL`), or the one this device reaches it
+   * by. Null when the server does not allow links (`MYCEL_LINKS`, off unless set - Q2), or predates them.
+   */
+  async linkBase(): Promise<string | null> {
+    const config = await this.api.config()
+    if (!config.links) return null
+    return config.links.publicUrl ?? this.api.address()
+  }
+
+  /** A link's records made a while ago that the server no longer lists - revoked elsewhere, run out, or ended with every key - go. */
+  forgetEndedLinks(docId: string, listed: LinkInfo[], now = Date.now()): void {
+    for (const record of this.options.links?.list(docRoom(docId)) ?? []) {
+      // A link just made on another device may not be on the server yet: dropped, its next rotation would stop at it.
+      if (now - record.made < ENDED_LINK_GRACE_MS || listed.some((link) => link.linkId === record.linkId)) continue
+      this.options.links?.set(record.linkId, null)
+      log.info(`${this.store.entry(docId)?.path ?? docId}: a link the server no longer lists is forgotten`)
+    }
+  }
+
+  /** The links of a note of this account's as the server lists them, its own records beside them. */
+  async linksOf(docId: string): Promise<{ listed: LinkInfo[]; recorded: ShareLinkRecord[] }> {
+    const room = docRoom(docId)
+    const recorded = this.options.links?.list(room) ?? []
+    try {
+      return { listed: (await this.api.links(room)).links, recorded }
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return { listed: [], recorded }
+      throw error
+    }
+  }
+
+  /** Ends a link: the note moves to an epoch the link never gets, and its guests are disconnected. */
+  async revokeLink(docId: string, linkId: string): Promise<void> {
+    const at = Date.now()
+    const room = docRoom(docId)
+    const members = await this.api.members(docId)
+    let rotation: Rotation
+    try {
+      rotation = await this.rotationFor(docId, this.keys.nextEpoch(room, members.epoch), members.members, linkId)
+      this.keys.revoking(room, rotation.epoch)
+      await this.api.revokeLink({ room, linkId, rotation })
+    } catch (error) {
+      // The server knows no such link: revoked from another device, or never taken. Not recorded any more, so the catch-up
+      // below seals it nothing.
+      const gone = error instanceof ApiError && error.status === 404
+      if (gone) this.options.links?.set(linkId, null)
+      // As for a member revoked (audit 8, M2): the floor rose before it was sent, so the note moves past it now.
+      this.keys.refused(room)
+      void this.catchUpRefused(docId)
+      if (gone) return
+      throw error
+    }
+    this.keys.moved(room, rotation.epoch)
+    this.options.links?.set(linkId, null)
+    log.info(`${this.store.entry(docId)?.path ?? docId}: a link to it revoked`)
+    await this.refreshShared(docId)
+    if (!this.store.isShared(docId)) this.options.marked?.({ kind: 'share-ended', at, docId, path: this.store.entry(docId)?.path ?? docId })
   }
 
   /**
@@ -574,11 +774,11 @@ export class Sharing {
     }
   }
 
-  /** The note's next epoch, its key sealed for `members` - with certificates for those recorded as writers. */
-  private async rotationFor(docId: string, epoch: number, members: Array<{ account: string }>): Promise<Rotation> {
+  /** The note's next epoch, its key sealed for `members` and its links - with certificates for those recorded as writers. */
+  private async rotationFor(docId: string, epoch: number, members: Array<{ account: string }>, exceptLink?: string): Promise<Rotation> {
     const tie = await this.nextTie(docId)
     const keys: Record<string, string> = {}
-    for (const [member, key] of await this.memberKeys(members, { kind: 'note', docId })) {
+    for (const [member, key] of await this.memberKeys(members, { kind: 'note', docId }, exceptLink)) {
       keys[member] = (await this.keys.sealEpochKeys(docId, [epoch], key, { epoch, tie }))[String(epoch)]
     }
     const rotation: Rotation = { epoch, keys }
@@ -668,8 +868,9 @@ export class Sharing {
 
   /** Someone left a note of this account's: it is shared only while anyone else is still in it. */
   async refreshShared(docId: string): Promise<void> {
-    const { members } = await this.api.members(docId)
-    if (members.length === 0 && this.store.isShared(docId)) {
+    const { members, links } = await this.api.members(docId)
+    // A note shared through a link alone is shared too: its guests see carets, and the owner theirs (1.1).
+    if (members.length === 0 && (links ?? 0) === 0 && this.store.isShared(docId)) {
       this.store.share(docId, false)
       log.info(`${this.store.entry(docId)?.path ?? docId}: nobody else has it any more; no longer shared`)
     }

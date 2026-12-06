@@ -8,6 +8,61 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.0 - released (2026-12-05)
 
+- **1.0.3** (2026-12-06, branch `feat/link-read`; not released) - **reading a note through a link: 1.1, stage 1**
+  (`docs/PHASE9.md`, the user's decisions L1 to L11 and Q1 to Q4). Server, plugin, CI, the server's image, and a package of
+  its own for the page, `packages/web`.
+  - **A link is a member without an account.** Its secret lies in the address's fragment, which no request carries. Three
+    things derive from it: the link's id, the key it signs in with (the server keeps its hash), and the key that seals its
+    bundle. The bundle holds the note's room, the role, the title, the owner and the owner's signing key, and the link's
+    own key pairs. The server keeps the link in the note's meta beside the members (`link:<id>`), and every rotation seals
+    the new epoch's key to every link as to every member. A revoked link gets none.
+  - **On the owner's devices**: *Share via link…* in a note's menu and as a command, for the account's own notes outside
+    shared folders, to read only for now. The window offers:
+    - an expiry of 7, 30 (the default) or 90 days, or none, and a note for oneself;
+    - the address with *Copy* and a QR code;
+    - the note's links, each with when it was made, when it ends and when it was last opened, *Copy* again (the secret
+      kept in the account's settings, `shareLink:<id>`, never in the backup server's copy) and *Revoke*, which moves the
+      note to a new epoch.
+
+    Keys are sealed to a link only when this account recorded making it *and* the server lists it (invariant 32). A link
+    the server lists that this account never made stops the rotation.
+  - **The server**, with `MYCEL_LINKS=on` (off unless set):
+    - making, listing and revoking a note's links (`/links`); listing and revoking work with links turned off, so an
+      owner can still end them;
+    - the guest's sign-in (`/links/sign-in`, paced like a sign-in), which gives a token of scope `link` for that one
+      room: its keys and its WebSocket `/link/<id>`, nothing else;
+    - the page at `/s/`, from a fixed list of files, under a strict policy: no script but its own, nothing from anywhere
+      else, no referrer, never in a frame.
+
+    A link that ends, revoked or expired, closes its sockets with 4412. `MYCEL_PUBLIC_URL` names the address links point
+    to, when the devices reach the server by another one.
+  - **The page** (`packages/web`, built into the server's image):
+    - it signs in with the link and opens its bundle;
+    - it checks every key's seal and every frame's signature against the owner's key from the bundle;
+    - it shows the note read only, in CodeMirror with the Markdown highlighted, and nothing from a note ever becomes
+      HTML;
+    - it follows the owner's changes live and says when the link ended;
+    - it keeps the links opened in that browser (IndexedDB) and lists them at `/s/`, the guest's vault.
+  - Verified by `test:link` (new, in CI): two devices of the owner and guests built from the page's own code. It covers:
+    - the link made, listed by the server and synced to the other device;
+    - a guest reading live;
+    - a second link made, which rotates the note, and the first guest still reading;
+    - a revoke ending that guest alone, its sign-in refused afterwards;
+    - the token's scope: its own room's keys, and nothing of another room, the index, the settings, a log or the
+      account;
+    - an expiry;
+    - a link this account has no record of stopping the rotation;
+    - the page's headers and policy, the script's type, no path naming a file.
+
+    **A bug it found:** the guest never asked for the key of an epoch it had not loaded, so after a rotation (another
+    link made) it stopped reading. It now asks again, at most every two seconds per epoch.
+
+    **Looked at in a headless Edge** with the real build and a demo server: the note shown, the owner's edit arriving
+    live, a phone's width, the guest's vault, and a reload without the fragment. CodeMirror writes its styles into a
+    `<style>` element, which the policy refuses. The editor therefore lives in a shadow root, where CodeMirror uses a
+    constructed stylesheet instead, and no violation is left. The page also has an icon of its own, so the browser asks
+    for no `/favicon.ico`, which the server answered with 401.
+
 - **1.0.2** (2026-12-06, branch `chore/minor-releases`; not released - see below) - **the plugin's own warnings from the
   directory's review, and releases from minor versions only.** Plugin and CI.
   - **The window's timers**: every `setTimeout` and `clearTimeout` of the plugin is the window's, as Obsidian's guidelines

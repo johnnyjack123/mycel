@@ -222,6 +222,11 @@ export interface AuthConfigResponse {
   serverId: string
   /** The largest file the server takes. */
   maxFileBytes: number
+  /**
+   * Whether notes and folders may be shared through a link (`MYCEL_LINKS`, 1.1), and the address guests open
+   * (`MYCEL_PUBLIC_URL`); null: the address the device reaches the server by. Absent from a server before 1.1.
+   */
+  links?: { publicUrl: string | null } | null
 }
 
 /**
@@ -918,12 +923,71 @@ export interface ShareMembersResponse {
   owner: string
   epoch: number
   members: ShareMember[]
+  /** For the owner: how many links the note has (1.1) - a note shared only through a link is shared too. */
+  links?: number
 }
 
 export interface RevokeRequest {
   docId: string
   account: string
   rotation: Rotation
+}
+
+// --- links (1.1, docs/PHASE9.md) --------------------------------------------------
+
+/** A link as its owner sees it listed; its label and secret are in the owner's settings, never on the server. */
+export interface LinkInfo {
+  linkId: string
+  role: ShareRole
+  made: number
+  /** null: never. */
+  expires: number | null
+  /** The last sign-in with it, to the hour; null: never used. */
+  lastUsed: number | null
+}
+
+export interface LinksResponse {
+  room: string
+  links: LinkInfo[]
+}
+
+/**
+ * A link made: always without history (Q1), so with a rotation - the room's next epoch sealed to every member and
+ * every link, this one's included, and the starting point it reads from.
+ */
+export interface MakeLinkRequest {
+  room: string
+  linkId: string
+  role: ShareRole
+  expires: number | null
+  /** The hash of the link's access key (`linkAccessHash`). */
+  access: string
+  /** The link's bundle, sealed under a key the server never sees (`sealLinkBundle`). */
+  bundle: string
+  rotation: Rotation
+}
+
+/** A link ended: the room's next epoch, sealed to everyone staying. */
+export interface RevokeLinkRequest {
+  room: string
+  linkId: string
+  rotation: Rotation
+}
+
+export interface LinkSignInRequest {
+  linkId: string
+  /** base64. */
+  accessKey: string
+}
+
+/** What a link's guest gets for its access key: a token for the link's rooms, an hour long, and the link's bundle. */
+export interface LinkSessionResponse {
+  token: string
+  expiresIn: number
+  room: string
+  role: ShareRole
+  expires: number | null
+  bundle: string
 }
 
 /** A note of the owner's to its next epoch, everyone keeping access: whose role changed holds a certificate there exactly as a writer. */

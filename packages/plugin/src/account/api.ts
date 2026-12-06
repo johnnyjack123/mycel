@@ -46,7 +46,10 @@ import {
   type IncomingSharesResponse,
   type OwnerVaultsDeletedResponse,
   type KeysResponse,
+  type LinksResponse,
   type LoginRequest,
+  type MakeLinkRequest,
+  type RevokeLinkRequest,
   type LogResponse,
   type OwnedRoomsResponse,
   type PasswordChangeRequest,
@@ -155,6 +158,11 @@ export class ConnectApi {
   async serverNow(): Promise<number | null> {
     const now = ((await this.health()) as { now?: unknown } | null)?.now
     return typeof now === 'number' && Number.isSafeInteger(now) && now > 0 ? now : null
+  }
+
+  /** The server's address over HTTP, as this device reaches it. */
+  address(): string {
+    return httpBase(this.serverUrl())
   }
 
   config(): Promise<AuthConfigResponse> {
@@ -296,6 +304,20 @@ export class ConnectApi {
 
   revoke(request: RevokeRequest): Promise<unknown> {
     return this.call('POST', `${API.shares}/revoke`, request)
+  }
+
+  // --- links (1.1) -----------------------------------------------------------------
+
+  makeLink(request: MakeLinkRequest): Promise<unknown> {
+    return this.call('POST', API.links, request)
+  }
+
+  links(roomName: string): Promise<LinksResponse> {
+    return this.call('GET', `${API.links}/${room(roomName)}`)
+  }
+
+  revokeLink(request: RevokeLinkRequest): Promise<unknown> {
+    return this.call('POST', `${API.links}/revoke`, request)
   }
 
   rotateNote(request: RotateRequest): Promise<unknown> {

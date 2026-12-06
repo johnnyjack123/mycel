@@ -6,6 +6,7 @@
 // decrypts anything, and does not compile against the DOM's crypto types.
 
 import { BLOB_CHUNK_BYTES, blobChunkAad, blobChunkCount, folderRoom } from './protocol.js'
+import type { ShareRole } from './protocol.js'
 import type { FolderTie, KdfParams } from './types.js'
 
 /** What WebCrypto's types accept: bytes backed by a plain ArrayBuffer. */
@@ -1171,5 +1172,120 @@ export class SessionCipher {
     const aad = `backup-session ${other(this.role)} #${this.received}`
     this.received += 1
     return fromUtf8(await decrypt(this.keys.receive, fromBase64(data), aad))
+  }
+}
+
+// --- links (1.1, docs/PHASE9.md) ------------------------------------------------------
+//
+// A link gives someone without an account a note or a shared folder. Its secret
+// travels in the link's fragment, after the `#`, which a browser never sends: from it
+// come the link's id, a key the server checks a sign-in with (it keeps only its
+// hash), and a key that never leaves a device. Under that one the link's own key
+// pair and its owner's signing key lie on the server - the link's bundle -, so the
+// browser opens what the owner sealed to the link and checks it was the owner who
+// did: the server can neither read the bundle nor put another owner into it.
+
+const LINK_SECRET_BYTES = 32
+const LINK_BUNDLE_VERSION = 1
+const ROOM_OF_LINK = /^(doc|fld):[0-9a-f]{32}$/
+
+export function newLinkSecret(): Bytes {
+  return randomBytes(LINK_SECRET_BYTES)
+}
+
+/** The secret as it stands after the `#`: base64url, without padding. */
+export function encodeLinkSecret(secret: Uint8Array): string {
+  return toBase64(secret).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+/** The secret behind a link's fragment, or null for anything else. */
+export function decodeLinkSecret(text: string): Bytes | null {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(text)) return null
+  try {
+    const secret = fromBase64(`${text.replace(/-/g, '+').replace(/_/g, '/')}=`)
+    return secret.length === LINK_SECRET_BYTES ? secret : null
+  } catch {
+    return null
+  }
+}
+
+export interface LinkKeys {
+  /** In the link's path, and the link's id everywhere: the author of what its guests write, the recipient of its keys. */
+  linkId: string
+  /** Sent to the server at sign-in; the server keeps its hash. */
+  accessKey: Bytes
+  /** Never sent: the bundle lies under it. */
+  wrapKey: Bytes
+}
+
+export async function linkKeys(secret: Bytes): Promise<LinkKeys> {
+  return {
+    linkId: toHex(await hkdf(secret, 'mycel link-id', 16)),
+    accessKey: await hkdf(secret, 'mycel link-access'),
+    wrapKey: await hkdf(secret, 'mycel link-wrap')
+  }
+}
+
+/** What the server keeps of a link's access key: its hash, hex. */
+export async function linkAccessHash(accessKey: Bytes): Promise<string> {
+  return toHex(await sha256(accessKey))
+}
+
+/** What a link's guest needs and the server must neither see nor change. */
+export interface LinkBundle {
+  /** `doc:<id>` or `fld:<id>`. */
+  room: string
+  role: ShareRole
+  /** The note's or folder's name when the link was made. */
+  title: string
+  /** The room's owner, whose signature every key and frame is checked against. */
+  owner: string
+  /** The owner's signing key, raw: pinned by the bundle as a friend code pins a contact's. */
+  ownerSigningKey: Bytes
+  /** The link's sealing key, the private half (PKCS#8); its public half derives from it. */
+  sealingKey: Bytes
+  /** The link's signing key (PKCS#8), for what its guests write and their carets. */
+  signingKey: Bytes
+}
+
+function bundleAad(linkId: string): string {
+  return `link-bundle:${linkId}`
+}
+
+export async function sealLinkBundle(keys: LinkKeys, bundle: LinkBundle): Promise<string> {
+  const plain = JSON.stringify({
+    v: LINK_BUNDLE_VERSION,
+    room: bundle.room,
+    role: bundle.role,
+    title: bundle.title,
+    owner: bundle.owner,
+    ownerSigningKey: toBase64(bundle.ownerSigningKey),
+    sealingKey: toBase64(bundle.sealingKey),
+    signingKey: toBase64(bundle.signingKey)
+  })
+  return toBase64(await encrypt(await aesKey(keys.wrapKey), utf8(plain), bundleAad(keys.linkId)))
+}
+
+/** The bundle, or null when it does not open or is none: a wrong link, or a server that changed it. */
+export async function openLinkBundle(keys: LinkKeys, sealed: string): Promise<LinkBundle | null> {
+  try {
+    const value = JSON.parse(fromUtf8(await decrypt(await aesKey(keys.wrapKey), fromBase64(sealed), bundleAad(keys.linkId)))) as Record<string, unknown>
+    const { v, room, role, title, owner, ownerSigningKey, sealingKey, signingKey } = value
+    if (v !== LINK_BUNDLE_VERSION || typeof room !== 'string' || !ROOM_OF_LINK.test(room)) return null
+    if ((role !== 'read' && role !== 'write') || typeof title !== 'string' || typeof owner !== 'string' || !/^[0-9a-f]{32}$/.test(owner)) return null
+    if (typeof ownerSigningKey !== 'string' || typeof sealingKey !== 'string' || typeof signingKey !== 'string') return null
+    const ownerKey = fromBase64(ownerSigningKey)
+    if (ownerKey.length !== P256_PUBLIC_BYTES) return null
+    return {
+      room,
+      role,
+      title: title.slice(0, 1000),
+      owner,
+      ownerSigningKey: ownerKey,
+      sealingKey: fromBase64(sealingKey),
+      signingKey: fromBase64(signingKey)
+    }
+  } catch {
+    return null
   }
 }

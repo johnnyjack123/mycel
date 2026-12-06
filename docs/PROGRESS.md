@@ -2,7 +2,7 @@
 
 _Last updated: 2026-12-06 · **1.0.0 is released** (tagged `1.0.0`), 1.0.1 for the community directory's review. 0.9 - hardening and the security audits - was
 built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found from
-now on are fixed as they come (the user). Current version: **1.0.2** on `main`; released: **1.0.1**. A release is made from a
+now on are fixed as they come (the user). Current version: **1.0.3** on `main`; released: **1.0.1**. A release is made from a
 minor version alone (the user, 2026-12-06): the next is 1.1.0, after its audit._
 
 ## Where we are
@@ -77,6 +77,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.0 | 12-05 | The first release: a README for users with the warnings and the disclosures Obsidian requires, the developer docs in `docs/DEVELOPMENT.md`, styles from the stylesheet. |
 | 1.0.1 | 12-06 | What the community directory's review found: no style elements (a constructed stylesheet for the explorer's marks), Obsidian 1.8.7 or newer, the server's fastify and ws past their advisories, its warnings in the plugin's code. |
 | 1.0.2 | 12-06 | Not released: the window's timers and Obsidian's element helpers in the plugin; releases from minor versions only, the images `edge` from `main` and `latest` from a release. |
+| 1.0.3 | 12-06 | 1.1, stage 1 (`docs/PHASE9.md`): a note shared through a link and read in a browser without an account - *Share via link…*, the server's links behind `MYCEL_LINKS=on`, the page in `packages/web`. |
 
 **Next:**
 1. The user installs 1.0.0 - the plugin; the sync server needs the image of 0.9.46 or later (it keeps the words of key
@@ -168,6 +169,15 @@ the user runs the new setup and reports back. Each finding or wish was a version
 
 What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newest first. A phone the user tries after
 1.0.0, and the backup server's rarer paths they leave as they are for now (2026-12-01).
+- **1.0.3:**
+  - What it needs: the server's `edge` image with `MYCEL_LINKS=on`; `MYCEL_PUBLIC_URL` where guests reach the server
+    by another address than the devices; a reverse proxy that passes WebSocket upgrades on `/link/` as well.
+  - In Obsidian: *Share via link…* in a note's menu, and its window - the expiry, a note for oneself, the address,
+    *Copy*, the QR code scanned by a phone.
+  - On another device of the account: the note's links listed, *Copy* there too, and *Revoke*.
+  - In a browser, on a laptop and on a phone: the link opened, the owner's typing arriving live, "Ended" once the link
+    is revoked, and the guest's list at `/s/` with a link opened again from it.
+  - Behind the user's reverse proxy: the page's policy, and the WebSocket.
 - **1.0.0:** remote carets and selections in each person's colour, the Time Machine's tooltip beside the bar under the
   pointer, and *Use this server* shown only for a server whose id changed - all now drawn from the stylesheet.
 - **0.9.45:** the window "New keys for …?" when a contact's code carries keys this device never heard them replace (hard
@@ -270,8 +280,14 @@ Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
 
 ## In flight / half-finished
 
-- **1.1, sharing through a link** (`docs/PHASE9.md`, decided 2026-12-06): stage 1, reading a note through a link,
-  on `feat/link-read`.
+- **1.1, sharing through a link** (`docs/PHASE9.md`, decided 2026-12-06): stage 1, reading a note through a link, is
+  built as 1.0.3 (`feat/link-read`). Next comes stage 2:
+  - links that may edit, with certificates;
+  - presence and the guest's name;
+  - the links in the share dialog;
+  - the owner's devices revoking an expired link.
+
+  Then folders, offline, export, and the audit before 1.1.0.
 
 Besides it, every branch on the remote is merged into `main`, except `debug/start-race`. It holds
 only temporary logging from chasing a CI failure of 0.9.6 (CHANGELOG), and it can go. Deleting

@@ -261,6 +261,20 @@ export const CLOSE_SIGNED_OUT = 4401
 /** The close code of a vault socket whose vault was deleted on the server (0.9.24): retrying is no use. */
 export const CLOSE_VAULT_DELETED = 4410
 
+/** The close code of a link's socket whose link was revoked or expired (1.1): retrying is no use. */
+export const CLOSE_LINK_ENDED = 4412
+
+/** Where a link's page lies: `/s/<linkId>#<secret>` (1.1, `docs/PHASE9.md`); the guest's vault at `/s/`. */
+export const LINK_PAGE = '/s/'
+
+/** A link's socket: `/link/<linkId>`, its token as a subprotocol, as a vault's. */
+export const LINK_SOCKET = '/link/'
+
+/** The address a guest opens: the secret after the `#`, which a browser never sends anywhere. */
+export function linkAddress(publicUrl: string, linkId: string, encodedSecret: string): string {
+  return `${publicUrl.replace(/\/+$/, '')}${LINK_PAGE}${linkId}#${encodedSecret}`
+}
+
 /** How long a vault deleted on the server can be restored, before its data goes (the user, 2026-11-21). */
 export const VAULT_DELETE_GRACE_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -308,7 +322,11 @@ export const API = {
   /** When the notes of a vault took frames, to the minute: the Time Machine's ticks. */
   times: '/times',
   /** `/blobs/:account/:vaultId/...`: the encrypted contents of a vault's files. */
-  blobs: '/blobs'
+  blobs: '/blobs',
+  /** A note's or folder's links (1.1): made, listed and revoked by its owner. */
+  links: '/links',
+  /** A link's guest signing in with the link's access key. */
+  linkSignIn: '/links/sign-in'
 } as const
 
 /** Associated data for a frame: binds the ciphertext to its room and epoch. */

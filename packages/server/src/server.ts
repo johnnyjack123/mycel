@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import type { Duplex } from 'node:stream'
 import proxyAddr from '@fastify/proxy-addr'
 import { WebSocketServer, type WebSocket } from 'ws'
-import { CLOSE_SIGNED_OUT, CLOSE_VAULT_DELETED, WS_PROTOCOL, isHexId, tokenFromProtocols } from '@mycel/shared'
+import { CLOSE_LINK_ENDED, CLOSE_SIGNED_OUT, CLOSE_VAULT_DELETED, LINK_SOCKET, WS_PROTOCOL, isHexId, tokenFromProtocols } from '@mycel/shared'
 import { AccountStore, sessionOf } from './accounts.js'
 import { TokenService, type TokenSession } from './auth.js'
 import { BlobStore } from './blobs.js'
@@ -16,7 +16,7 @@ import { ForkStore } from './forks.js'
 import { MIN_JWT_SECRET_LENGTH, type ServerConfig } from './config.js'
 import { createHttpApp } from './http.js'
 import { Relay } from './relay.js'
-import { RoomHub } from './rooms.js'
+import { RoomHub, linkPrincipal } from './rooms.js'
 import { setupVaultConnection } from './wshub.js'
 
 // The whole server behind one function, so a self-test can start one on a
@@ -191,11 +191,43 @@ export async function startServer(config: ServerConfig, options: StartOptions = 
     relayWss.handleUpgrade(request, socket, head, (ws) => relay.attachDevice(heard(ws), accountId, address))
   }
 
+  /**
+   * A link's guest (1.1): its token names the link, which must still stand. The connection is a vault's in all but who
+   * it is - `link:<linkId>`, which reaches the link's room and nothing else (`RoomHub.access`).
+   */
+  async function handleLink(url: URL, request: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
+    if (!config.links) {
+      reject(socket, '404 Not Found')
+      return
+    }
+    const linkId = decodeURIComponent(url.pathname.slice(LINK_SOCKET.length))
+    let tokenLink: string | null = null
+    try {
+      tokenLink = await tokens.verifyLink(upgradeToken(request, url))
+    } catch {
+      // answered below
+    }
+    // A token past its hour: the page signs in again with the key it holds, and learns then whether the link stands.
+    if (tokenLink === null || tokenLink !== linkId) {
+      wss.handleUpgrade(request, socket, head, (ws) => heard(ws).close(CLOSE_SIGNED_OUT, 'sign in again'))
+      return
+    }
+    if (!hub.linkStands(linkId)) {
+      wss.handleUpgrade(request, socket, head, (ws) => heard(ws).close(CLOSE_LINK_ENDED, 'the link ended'))
+      return
+    }
+    wss.handleUpgrade(request, socket, head, (ws) => setupVaultConnection(heard(ws), linkPrincipal(linkId), '', hub))
+  }
+
   async function handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     try {
       const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`)
       if (url.pathname === RELAY_PATH) {
         await handleRelay(url, request, socket, head)
+        return
+      }
+      if (url.pathname.startsWith(LINK_SOCKET)) {
+        await handleLink(url, request, socket, head)
         return
       }
       if (!url.pathname.startsWith(VAULT_PREFIX)) {

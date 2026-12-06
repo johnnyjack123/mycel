@@ -7,7 +7,7 @@ import {
 } from 'y-protocols/awareness'
 import * as decoding from 'lib0/decoding'
 import * as encoding from 'lib0/encoding'
-import { CLOSE_SIGNED_OUT, CLOSE_VAULT_DELETED, MUX, awarenessAad, frameAad, snapshotAad, socketProtocols, type FolderTie, type Notice, type NotifyKind } from '@mycel/shared'
+import { CLOSE_LINK_ENDED, CLOSE_SIGNED_OUT, CLOSE_VAULT_DELETED, MUX, awarenessAad, frameAad, snapshotAad, socketProtocols, type FolderTie, type Notice, type NotifyKind } from '@mycel/shared'
 import { bytes, concat, decrypt, encrypt, sha256, toHex, unpackFrame, utf8, type Bytes, type FrameVerdict, type OpenedFrame } from '@mycel/shared/crypto'
 import type { HistoryEntry } from './History.js'
 import { log } from '../log.js'
@@ -237,6 +237,8 @@ export interface SocketHandlers {
   signedOut?(): void
   /** The vault was deleted on the server (0.9.24): the socket stays closed, retrying is no use. */
   vaultDeleted?(): void
+  /** A link's socket: the link was revoked or ran out (1.1). The socket stays closed. */
+  linkEnded?(): void
   /** A push was refused because the vault is locked - this device may not have heard of the lock yet. */
   locked?(): void
   /** A push or a new room was refused: the room's owner has used up what the server lets them store. */
@@ -379,7 +381,9 @@ export class VaultSocket {
     private readonly vaultId: string,
     private readonly token: () => string,
     private readonly handlers: SocketHandlers = {},
-    private readonly liveness: Liveness | null = DESKTOP_LIVENESS
+    private readonly liveness: Liveness | null = DESKTOP_LIVENESS,
+    /** `link`: a link's guest in a browser (1.1), whose socket is `/link/<linkId>` - `vaultId` names the link. */
+    private readonly route: 'vault' | 'link' = 'vault'
   ) {
     // What the system says of its network is quicker still, when it knows: a cable pulled, the Wi-Fi off.
     const target = typeof window !== 'undefined' && typeof window.addEventListener === 'function' ? window : null
@@ -413,7 +417,7 @@ export class VaultSocket {
   /** The token goes as a subprotocol (`socketProtocols`), never into the URL a proxy logs. */
   private url(): string {
     const base = this.serverUrl.replace(/\/+$/, '')
-    return `${base}/vault/${encodeURIComponent(this.vaultId)}`
+    return `${base}/${this.route}/${encodeURIComponent(this.vaultId)}`
   }
 
   connect(): void {
@@ -471,11 +475,12 @@ export class VaultSocket {
     if (this.openedSocket !== socket) this.patience = 1
     const signedOut = code === CLOSE_SIGNED_OUT && this.handlers.signedOut !== undefined
     const deleted = code === CLOSE_VAULT_DELETED
+    const linkEnded = code === CLOSE_LINK_ENDED
     if (!this.closed) {
-      log.info(`disconnected (${code}${reason ? ` ${reason}` : ''})${signedOut || deleted ? '' : `, retry ${this.retries + 1}`}`)
+      log.info(`disconnected (${code}${reason ? ` ${reason}` : ''})${signedOut || deleted || linkEnded ? '' : `, retry ${this.retries + 1}`}`)
     }
     this.ws = null
-    this.parked = signedOut || deleted
+    this.parked = signedOut || deleted || linkEnded
     for (const registration of this.registrations.values()) this.resetSync(registration)
     this.emit('disconnected')
     // Retrying with the same token would only be closed again.
@@ -485,6 +490,8 @@ export class VaultSocket {
         log.warn('the vault was deleted on the server: nothing syncs any more')
         this.handlers.vaultDeleted?.()
       }
+    } else if (linkEnded) {
+      if (!this.closed) this.handlers.linkEnded?.()
     } else this.scheduleReconnect()
   }
 

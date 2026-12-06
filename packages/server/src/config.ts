@@ -59,6 +59,15 @@ export interface ServerConfig {
   quotaBytes: number | null
   /** How long after its last upload a blob is kept even when a device asks to delete it. */
   purgeGraceMs: number
+  /**
+   * Whether notes and folders may be shared through a link (1.1, `MYCEL_LINKS`): off unless set, as open registration
+   * is - off, the server serves neither a link's page nor its sign-in.
+   */
+  links: boolean
+  /** The address guests open a link at (`MYCEL_PUBLIC_URL`); null: the one the device reaches the server by. */
+  publicUrl: string | null
+  /** Where the built web app lies (`packages/web/dist`): a link's page. */
+  webDir: string
 }
 
 /**
@@ -85,6 +94,22 @@ function trustedProxies(value: string | undefined): string[] | null {
   return list.length > 0 ? list : null
 }
 
+/** `MYCEL_PUBLIC_URL`: an http(s) address, its trailing slashes dropped; anything else stops the start. */
+function publicUrl(value: string | undefined): string | null {
+  const text = (value ?? '').trim().replace(/\/+$/, '')
+  if (!text) return null
+  let url: URL
+  try {
+    url = new URL(text)
+  } catch {
+    throw new Error(`MYCEL_PUBLIC_URL is no address: ${text}`)
+  }
+  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.search || url.hash) {
+    throw new Error(`MYCEL_PUBLIC_URL is an http(s) address without a query or fragment, like https://sync.example.com: ${text}`)
+  }
+  return text
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   return {
     host: env.HOST ?? '0.0.0.0',
@@ -98,6 +123,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     maxFileBytes: Math.max(1, parseIntFallback(env.MYCEL_MAX_FILE_MB, DEFAULT_MAX_FILE_MB)) * MB,
     // With open registration, this is what keeps a stranger from filling the disk.
     quotaBytes: env.MYCEL_QUOTA_MB ? Math.max(0, parseIntFallback(env.MYCEL_QUOTA_MB, 0)) * MB : null,
-    purgeGraceMs: Math.max(0, parseIntFallback(env.MYCEL_PURGE_GRACE_S, DEFAULT_PURGE_GRACE_S)) * 1000
+    purgeGraceMs: Math.max(0, parseIntFallback(env.MYCEL_PURGE_GRACE_S, DEFAULT_PURGE_GRACE_S)) * 1000,
+    links: env.MYCEL_LINKS === 'on',
+    publicUrl: publicUrl(env.MYCEL_PUBLIC_URL),
+    webDir: resolve(env.MYCEL_WEB_DIR ?? fileURLToPath(new URL('../../web/dist', import.meta.url)))
   }
 }

@@ -983,6 +983,16 @@ body.mycel-tm-active .workspace-tabs.mycel-tm-beside-strip > .workspace-tab-cont
   height: auto;
 }
 
+.mycel-link-made {
+  margin: 0.5em 0 1em;
+}
+
+.mycel-link-address {
+  width: 100%;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+}
+
 .mycel-recovery-code {
   font-size: 1.3em;
   letter-spacing: 0.05em;
