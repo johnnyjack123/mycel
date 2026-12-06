@@ -62,6 +62,19 @@ export function installDomHelpers(): void {
   proto.createSpan = function (this: HTMLElement & { createEl: (tag: string, o?: ElementOptions) => HTMLElement }, options?: ElementOptions) {
     return this.createEl('span', options)
   }
+  // And Obsidian's globals, which make an element without a parent (carets, the Time Machine's widgets).
+  const globals = globalThis as Record<string, unknown>
+  const make = (tag: string, options: ElementOptions = {}): HTMLElement => {
+    const el = document.createElement(tag)
+    if (options.cls) el.className = options.cls
+    if (options.text !== undefined) el.textContent = options.text
+    for (const [key, value] of Object.entries(options.attr ?? {})) el.setAttribute(key, value)
+    return el
+  }
+  globals.createEl = make
+  globals.createDiv = (options?: ElementOptions) => make('div', options)
+  globals.createSpan = (options?: ElementOptions) => make('span', options)
+  globals.createFragment = () => document.createDocumentFragment()
   proto.setText = function (this: HTMLElement, text: string) {
     this.textContent = text
   }

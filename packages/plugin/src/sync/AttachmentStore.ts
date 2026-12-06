@@ -1237,7 +1237,7 @@ export class AttachmentStore {
     for (const bytes of this.copied.values()) kept += bytes.length
     if (kept + data.length <= COPIED_KEEP_BYTES) {
       this.copied.set(source.hash, data)
-      setTimeout(() => this.copied.delete(source.hash), COPIED_KEEP_MS)
+      window.setTimeout(() => this.copied.delete(source.hash), COPIED_KEEP_MS)
     }
   }
 

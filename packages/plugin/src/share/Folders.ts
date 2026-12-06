@@ -173,7 +173,7 @@ function baseName(path: string): string {
 }
 
 function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
+  return new Promise((resolve) => window.setTimeout(resolve, ms))
 }
 
 function safeName(name: string): string {
@@ -218,10 +218,10 @@ export class Folders {
   private readonly parting = new Map<string, 'leave' | 'detach'>()
   /** Notes and files asked about as moved in the moment their event came: not asked again once the move settled. */
   private readonly askedEarly = new Set<string>()
-  private settleTimer: ReturnType<typeof setTimeout> | null = null
-  private allTimer: ReturnType<typeof setTimeout> | null = null
+  private settleTimer: number | null = null
+  private allTimer: number | null = null
   /** Folders whose pass comes back once a delete another device made had time to be weighed. */
-  private readonly rechecks = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly rechecks = new Map<string, number>()
   /** When the changes being gathered began: a note placed in a folder after that is a newcomer. */
   private batchStart = 0
   private deciding: Promise<void> = Promise.resolve()
@@ -312,8 +312,8 @@ export class Folders {
 
   /** Every folder's pass, after this vault's files changed: their new versions go out from there. */
   scheduleAll(): void {
-    if (this.allTimer) clearTimeout(this.allTimer)
-    this.allTimer = setTimeout(() => {
+    if (this.allTimer) window.clearTimeout(this.allTimer)
+    this.allTimer = window.setTimeout(() => {
       this.allTimer = null
       for (const folderId of this.open.keys()) void this.schedule(folderId)
     }, 300)
@@ -358,9 +358,9 @@ export class Folders {
 
   async stop(): Promise<void> {
     this.stopped = true
-    if (this.settleTimer) clearTimeout(this.settleTimer)
-    if (this.allTimer) clearTimeout(this.allTimer)
-    for (const timer of this.rechecks.values()) clearTimeout(timer)
+    if (this.settleTimer) window.clearTimeout(this.settleTimer)
+    if (this.allTimer) window.clearTimeout(this.allTimer)
+    for (const timer of this.rechecks.values()) window.clearTimeout(timer)
     this.rechecks.clear()
     for (const unwatch of this.unwatch.splice(0)) unwatch()
     this.wakeMoot(true)
@@ -688,7 +688,7 @@ export class Folders {
     if (!this.rechecks.has(folderId)) {
       this.rechecks.set(
         folderId,
-        setTimeout(() => {
+        window.setTimeout(() => {
           this.rechecks.delete(folderId)
           void this.schedule(folderId)
         }, wait + 50)
@@ -912,8 +912,8 @@ export class Folders {
   }
 
   private scheduleDecide(): void {
-    if (this.settleTimer) clearTimeout(this.settleTimer)
-    this.settleTimer = setTimeout(() => {
+    if (this.settleTimer) window.clearTimeout(this.settleTimer)
+    this.settleTimer = window.setTimeout(() => {
       this.settleTimer = null
       this.deciding = this.deciding.then(() => this.decide()).catch((error: unknown) => log.error('weighing changes in a shared folder failed', error))
     }, this.options.settleMs)

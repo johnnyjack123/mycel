@@ -113,7 +113,7 @@ const STALE_RETRIES = 5
 const STALE_WAIT_MS = 300
 
 function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
+  return new Promise((resolve) => window.setTimeout(resolve, ms))
 }
 
 function replacedMessage(names: string[]): string {
@@ -640,7 +640,7 @@ export class Sharing {
   /** A revocation refused: the note moved past the floor it raised, tried again until it went through (audit 9, L2). */
   private async catchUpRefused(docId: string): Promise<void> {
     for (const wait of [0, ...REFUSED_CATCH_UP_MS]) {
-      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+      if (wait > 0) await new Promise((resolve) => window.setTimeout(resolve, wait))
       if (this.stopped) return
       if (await this.catchUpEpoch(docId, true)) return
     }

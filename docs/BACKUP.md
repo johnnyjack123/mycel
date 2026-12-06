@@ -107,7 +107,8 @@ The operator's commands, all through `docker compose -f docker-compose.backup.ym
 
 The running backup server takes each of them up within seconds.
 
-Updating: `docker compose -f docker-compose.backup.yml pull && docker compose -f docker-compose.backup.yml up -d`.
+Updating: `docker compose -f docker-compose.backup.yml pull && docker compose -f docker-compose.backup.yml up -d`. Like the
+sync server's, the image's `latest` moves only with a release (a minor version); `edge` is what `main` builds.
 
 | Variable | Default | Meaning |
 |---|---|---|

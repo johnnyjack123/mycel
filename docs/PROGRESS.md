@@ -2,7 +2,8 @@
 
 _Last updated: 2026-12-06 · **1.0.0 is released** (tagged `1.0.0`), 1.0.1 for the community directory's review. 0.9 - hardening and the security audits - was
 built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found from
-now on are fixed as they come (the user). Current version: **1.0.1**._
+now on are fixed as they come (the user). Current version: **1.0.2** on `main`; released: **1.0.1**. A release is made from a
+minor version alone (the user, 2026-12-06): the next is 1.1.0, after its audit._
 
 ## Where we are
 
@@ -75,6 +76,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 0.9.46 | 12-05 | The tenth audit, of 0.9.45's fixes: nothing above low - five low findings fixed without another round (`docs/AUDIT10.md`); the rounds before 1.0.0 end. |
 | 1.0.0 | 12-05 | The first release: a README for users with the warnings and the disclosures Obsidian requires, the developer docs in `docs/DEVELOPMENT.md`, styles from the stylesheet. |
 | 1.0.1 | 12-06 | What the community directory's review found: no style elements (a constructed stylesheet for the explorer's marks), Obsidian 1.8.7 or newer, the server's fastify and ws past their advisories, its warnings in the plugin's code. |
+| 1.0.2 | 12-06 | Not released: the window's timers and Obsidian's element helpers in the plugin; releases from minor versions only, the images `edge` from `main` and `latest` from a release. |
 
 **Next:**
 1. The user installs 1.0.0 - the plugin; the sync server needs the image of 0.9.46 or later (it keeps the words of key

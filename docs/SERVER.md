@@ -2,9 +2,10 @@
 
 ## With Docker
 
-CI builds the image on every push to `main`, once all tests have passed, starts it
-once as a smoke test and publishes it as `ghcr.io/johnnyjack123/mycel-server`
-(`latest`, plus `sha-<commit>` for every build), for amd64 and arm64.
+CI builds the image once all tests have passed, starts it once as a smoke test and publishes it as
+`ghcr.io/johnnyjack123/mycel-server`, for amd64 and arm64: **`latest`** - what `docker-compose.yml` names - only for a
+release, which is made from a minor version alone (`1.1.0`), also as `1.1.0` and `1.1`; **`edge`** (and `sha-<commit>`)
+for every push to `main`, to try what is being developed - never for a server others rely on.
 
 **With the installer**, in the folder the server should live in (it asks for that too):
 
@@ -33,7 +34,7 @@ starts as root only long enough to hand it to the user the server runs as -
 Started as another user instead (`user:` in compose), it hands nothing over; the
 server then stops at start if it cannot write the folder, saying so.
 
-Updating: `docker compose pull && docker compose up -d`. The data folder stays.
+Updating: `docker compose pull && docker compose up -d` - `latest` moves only with a release. The data folder stays.
 
 **Hardened** (0.9.34): `docker-compose.yml` drops every capability but the five the start
 needs - `CHOWN`, `DAC_OVERRIDE` and `FOWNER` to hand `./data` over, `SETUID` and `SETGID`
