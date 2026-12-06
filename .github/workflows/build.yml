@@ -92,6 +92,7 @@ jobs:
   # The suites, in four groups that run side by side, each about seven minutes - one after another they took
   # twenty-five. A group runs all its suites even when one fails, and names every one that did.
   test:
+    name: test (${{ matrix.group }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
