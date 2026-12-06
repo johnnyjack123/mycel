@@ -99,7 +99,17 @@ the user runs the new setup and reports back. Each finding or wish was a version
    `releases/latest/download/` instead of `main` (`MYCEL_REF` still names another), and the README, `docs/SERVER.md` and
    `docs/BACKUP.md` give the installer's address as `releases/latest/download/install-server.sh` (and `-backup.sh`). Until
    then someone installing fetches the scripts from `main`, which is what is being developed; the image they start is the
-   release's (`latest`).
+   release's (`latest`). Weigh against the next point first: the directory's scorecard counts files beside the plugin's
+   three as "extra unsupported files". The same is reached without them by taking the installers from the release's tag
+   (`raw.githubusercontent.com/johnnyjack123/mycel/<x.y.0>/install/server.sh`; the release commit names its tag in the
+   README and as the installers' default `MYCEL_REF`) - the user to choose.
+5. **The directory's scorecard, with 1.1.0** (the user, 2026-12-06), two of its notes:
+   - *Missing GitHub artifact attestations for release assets*: the `publish` job attests what it releases
+     (`actions/attest-build-provenance`, with `id-token: write` and `attestations: write`), so anyone can check a
+     release's `main.js` was built here, from that commit.
+   - *Release contains extra unsupported files*: the two zips. A release carries `main.js`, `manifest.json` and
+     `styles.css` alone; the zips stay in the `latest-build` pre-release, and the README's install by hand names the three
+     files, put into `<vault>/.obsidian/plugins/mycel/`.
 
 ### Confirmed on devices
 
