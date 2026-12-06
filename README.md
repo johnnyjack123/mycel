@@ -3,6 +3,17 @@
 Sync your vault across your own devices and work on notes together with others, live -
 end-to-end encrypted, through a server you run yourself.
 
+- **Sync and sharing in one plugin.** Your own devices and the people you work with: share a single note or a whole
+  folder, to edit or only to read, and see everyone's cursor live in Obsidian's own editor.
+- **No conflicts in your notes.** Edits from every device and every person merge by themselves, letter by letter,
+  offline too. No conflict copies, nothing overwritten.
+- **Easy to use.** Once signed in, it runs in the background. Sharing and a fine-grained version history are in the
+  menus you already know.
+- **Simple to set up.** The server is a single Docker container. An installer asks for every setting, explains it and
+  hands you the first invite code.
+- **Backups built in.** An optional backup server of your own, set up from the plugin, makes incremental backups of your
+  vault on a schedule against data loss - every version kept, locally or in a cloud.
+
 > [!WARNING]
 > **Still being tested - a backup first is mandatory.** Mycel is young and is still being tried on real devices.
 > Bugs, including critical ones that damage or lose notes, cannot be ruled out. Before you install it, make a
