@@ -18,7 +18,7 @@ Monorepo (`npm` workspaces): `packages/shared`, `packages/server`, `packages/plu
 Designs: `docs/PHASE2.md` (keys, sharing), `docs/PHASE3.md` (accounts without names, contacts,
 forks, trash, surviving the server), `docs/PHASE4.md` (attachments), `docs/PHASE5.md` (recovery
 codes, 2FA), `docs/PHASE6.md` (the backup server), `docs/PHASE7.md` (shared folders),
-`docs/TIMEMACHINE.md` (the Time Machine), `docs/PHASE8.md` (0.9). The audits are in
+`docs/TIMEMACHINE.md` (the Time Machine), `docs/PHASE8.md` (0.9), `docs/PHASE9.md` (1.1: sharing through a link, a draft). The audits are in
 `docs/AUDIT.md` to `docs/AUDIT10.md` (`audit-10` at c588c4b, the last before 1.0.0); how the next one is briefed, `docs/AUDIT-BRIEF.md`. Running them: `docs/SERVER.md`, `docs/BACKUP.md`. Every version and how its
 fixes were verified: `docs/CHANGELOG.md`.
 
@@ -246,6 +246,9 @@ Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
 - **Publishing** (P in `docs/PHASE8.md`): the repository is public, with `LICENSE.md`, a name without "Obsidian", a
   README for users, the release `1.0.0` and public Docker images. Left: the submission to Obsidian's community
   directory, by the user.
+- **1.1** - sharing a note or folder through a link, opened in a browser by someone without an account
+  (the user, 2026-12-06; `docs/PHASE9.md`, a draft with questions open). Built in stages on `main` as 1.0.x, aiming
+  at 1.1.0; its "Later" notes taking links into an account (optional) and one's own vault in a browser (probably never).
 - **Later:**
   - syncing plugins and their settings (direction in CLAUDE.md);
   - the operator's backup of the data directory, ciphertext only (moved out of 0.7 by the user
@@ -267,7 +270,8 @@ Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
 
 ## In flight / half-finished
 
-- **Nothing in flight** (2026-12-05).
+- **`docs/PHASE9.md`** (2026-12-06): the draft for sharing through a link; Q1 to Q4 at its end wait for the user.
+  Nothing is built yet.
 
 Besides it, every branch on the remote is merged into `main`, except `debug/start-race`. It holds
 only temporary logging from chasing a CI failure of 0.9.6 (CHANGELOG), and it can go. Deleting
@@ -311,7 +315,7 @@ the merged branches is the user's call.
 
 ## Open questions for the user
 
-None (2026-12-05).
+- Q1 to Q4 in `docs/PHASE9.md` (2026-12-06).
 
 ## Known issues / debt
 
