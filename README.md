@@ -11,7 +11,7 @@ end-to-end encrypted, through a server you run yourself.
   menus you already know.
 - **Simple to set up.** The server is a single Docker container. An installer asks for every setting, explains it and
   hands you the first invite code.
-- **Backups built in.** An optional backup server of your own, set up from the plugin, makes incremental backups of your
+- **Backups built in.** An optional backup server of your own, configured from the plugin, makes incremental backups of your
   vault on a schedule against data loss - every version kept, locally or in a cloud.
 
 > [!WARNING]
