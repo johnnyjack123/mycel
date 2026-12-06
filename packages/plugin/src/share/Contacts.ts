@@ -467,7 +467,7 @@ export class Contacts {
     // the other side never heard back, and its card said "not connected" for good although both had taken the code
     // (audit 10, L5). Answering again replaces the answer still waiting there.
     for (const wait of [0, ...REPLY_RETRY_MS]) {
-      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+      if (wait > 0) await new Promise((resolve) => window.setTimeout(resolve, wait))
       try {
         await this.api.replyContact({ to: item.from, codeId: item.codeId, sealed })
         return 'added'

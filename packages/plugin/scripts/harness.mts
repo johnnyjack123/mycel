@@ -23,6 +23,9 @@ for (const key of [
 // throws there without this - harmless, but it buries the test output.
 const rangeProto = dom.window.Range.prototype as unknown as { getClientRects?: () => unknown }
 rangeProto.getClientRects ??= () => []
+// Obsidian's element helpers, which the plugin's widgets use (carets, the Time Machine's marks).
+const { installDomHelpers } = await import('obsidian')
+installDomHelpers()
 
 // Imported after the DOM globals exist; CodeMirror reads them at module scope.
 const { userColor } = await import('@mycel/shared')

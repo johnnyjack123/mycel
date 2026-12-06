@@ -54,11 +54,7 @@ class GoneLines extends WidgetType {
   }
 
   toDOM(): HTMLElement {
-    const el = document.createElement('div')
-    el.className = 'mycel-tm-now-lines'
-    el.setAttribute('aria-label', 'There now, not then')
-    el.textContent = this.text.replace(/\n$/, '')
-    return el
+    return createDiv({ cls: 'mycel-tm-now-lines', text: this.text.replace(/\n$/, ''), attr: { 'aria-label': 'There now, not then' } })
   }
 }
 
@@ -103,18 +99,9 @@ function panelOf(banner: LockBanner): () => Panel {
   let make = panels.get(banner)
   if (!make) {
     make = () => {
-      const dom = document.createElement('div')
-      dom.className = 'mycel-lock-banner'
-      const text = document.createElement('span')
-      text.className = 'mycel-lock-banner-text'
-      text.textContent = banner.text
-      dom.append(text)
-      if (banner.unlock) {
-        const button = document.createElement('button')
-        button.textContent = 'Unlock…'
-        button.addEventListener('click', () => banner.unlock?.())
-        dom.append(button)
-      }
+      const dom = createDiv({ cls: 'mycel-lock-banner' })
+      dom.createSpan({ cls: 'mycel-lock-banner-text', text: banner.text })
+      if (banner.unlock) dom.createEl('button', { text: 'Unlock…' }).addEventListener('click', () => banner.unlock?.())
       return { dom, top: true }
     }
     panels.set(banner, make)

@@ -7,7 +7,6 @@ import {
   VAULT_DELETE_GRACE_MS,
   isHexId,
   type AcceptRequest,
-  type AttachBlobsRequest,
   type BackupKeyCreated,
   type BackupKeyDeleteRequest,
   type BackupKeyRequest,
@@ -78,7 +77,6 @@ import {
   type SnapshotRequest,
   type StartSnapshotRequest,
   type VaultLockIdRequest,
-  type VaultLockRequest,
   type VaultLockResponse,
   type VaultLockTaken
 } from '@mycel/shared'

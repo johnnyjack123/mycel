@@ -1247,11 +1247,8 @@ export class MycelSettingTab extends PluginSettingTab {
     const view = containerEl.createDiv({ cls: 'mycel-log-view', attr: { tabindex: '0', 'aria-label': 'Log, newest first' } })
     const placeholder = view.createDiv({ cls: 'mycel-log-empty', text: 'Reading the log…' })
     const render = (entry: string): HTMLElement => {
-      const element = view.ownerDocument.createElement('div')
       const level = /^\S+ (ERROR|WARN|DEBUG)/.exec(entry)?.[1]?.toLowerCase() ?? 'info'
-      element.className = `mycel-log-entry mycel-log-${level}`
-      element.textContent = entry
-      return element
+      return createDiv({ cls: `mycel-log-entry mycel-log-${level}`, text: entry })
     }
     const add = (entry: string): void => {
       placeholder.remove()

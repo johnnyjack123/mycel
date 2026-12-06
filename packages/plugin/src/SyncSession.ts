@@ -43,7 +43,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const LEAVING_MS = 60_000
 
 function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
+  return new Promise((resolve) => window.setTimeout(resolve, ms))
 }
 
 /** How starting the notes went: `waiting` - a device new to the vault was asked, and nothing was touched. */
@@ -195,9 +195,9 @@ export class SyncSession {
   private settingsStore: LocalStore | null = null
   private settingsCursor: LocalCursor | null = null
   private readonly unwatchers: Array<() => void> = []
-  private indexTimer: ReturnType<typeof setTimeout> | null = null
+  private indexTimer: number | null = null
   /** Files the join moved to the trash: their delete events are no deletes made here. */
-  private readonly leaving = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly leaving = new Map<string, number>()
   /** Once stopped, never built on again: a session is one run. */
   private closed = false
 
@@ -498,10 +498,10 @@ export class SyncSession {
 
   private leave(path: string): void {
     const previous = this.leaving.get(path)
-    if (previous !== undefined) clearTimeout(previous)
+    if (previous !== undefined) window.clearTimeout(previous)
     this.leaving.set(
       path,
-      setTimeout(() => this.leaving.delete(path), LEAVING_MS)
+      window.setTimeout(() => this.leaving.delete(path), LEAVING_MS)
     )
   }
 
@@ -509,7 +509,7 @@ export class SyncSession {
   private left(path: string): boolean {
     const timer = this.leaving.get(path)
     if (timer === undefined) return false
-    clearTimeout(timer)
+    window.clearTimeout(timer)
     this.leaving.delete(path)
     return true
   }
@@ -659,8 +659,8 @@ export class SyncSession {
   }
 
   private scheduleIndexApply(): void {
-    if (this.indexTimer !== null) clearTimeout(this.indexTimer)
-    this.indexTimer = setTimeout(() => {
+    if (this.indexTimer !== null) window.clearTimeout(this.indexTimer)
+    this.indexTimer = window.setTimeout(() => {
       this.indexTimer = null
       const store = this.store
       if (!store) return
@@ -679,10 +679,10 @@ export class SyncSession {
     this.closed = true
     this.joining?.stop()
     this.joining = null
-    for (const timer of this.leaving.values()) clearTimeout(timer)
+    for (const timer of this.leaving.values()) window.clearTimeout(timer)
     this.leaving.clear()
     if (this.indexTimer !== null) {
-      clearTimeout(this.indexTimer)
+      window.clearTimeout(this.indexTimer)
       this.indexTimer = null
     }
     for (const unwatch of this.unwatchers.splice(0)) unwatch()

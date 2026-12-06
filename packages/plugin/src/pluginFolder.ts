@@ -22,7 +22,7 @@ export async function untilFree<T>(step: () => Promise<T>): Promise<T> {
     } catch (error) {
       const wait = HELD_RETRY_MS[attempt]
       if (wait === undefined || !heldCode(error)) throw error
-      await new Promise((resolve) => setTimeout(resolve, wait))
+      await new Promise((resolve) => window.setTimeout(resolve, wait))
     }
   }
 }

@@ -1180,8 +1180,8 @@ gone, a laptop asleep and a phone in the background (in `test:socket` a proxy sw
   text into the shared room.
 - **There is no Docker on the development machine.** The images are only ever
   built in CI: the `docker` job in `build.yml` runs after the tests, on `main`
-  only, starts the image once (health check, `invite` through the CLI) and
-  publishes it to `ghcr.io/johnnyjack123/mycel-server`. A broken
+  and a release tag only, starts the image once (health check, `invite` through the CLI) and
+  publishes it to `ghcr.io/johnnyjack123/mycel-server` - `edge` from `main`, `latest` from a release. A broken
   `Dockerfile` shows up there and nowhere earlier. The `docker-backup` job builds
   and starts `Dockerfile.backup` on every push (restic runs, an invitation is made
   and kept, ssh is there for `sftp:`, restic makes a repository through rclone, the
@@ -1189,7 +1189,7 @@ gone, a laptop asleep and a phone in the background (in `test:socket` a proxy sw
   folders when they are not its own - and `rclone config` through `docker exec`
   leaves its file to user 1000 -, and registers its invitations at a real sync
   server) and publishes
-  `mycel-backup` from `main` only. Every Dockerfile copies every
+  `mycel-backup` alike, from `main` and a release only. Every Dockerfile copies every
   workspace's `package.json` before `npm ci`.
 - **Both images start as root and drop to `PUID`:`PGID` (1000:1000)** in
   `docker/entrypoint.sh`, after handing their data folder to that user - a
@@ -1328,8 +1328,7 @@ between two snapshots, never a merge.
   click that waited looked like one that went nowhere (asked for by the user).
 - **Every change the user installs gets a new version**, so the version
   Obsidian shows tells whether a device is current. One version for
-  everything: `manifest.json`, `versions.json` (plus its entry) - copied to the repository's root too, which
-  Obsidian's community directory reads (`cp packages/plugin/manifest.json packages/plugin/versions.json .`) -, and every
+  everything: the plugin's `manifest.json`, `versions.json` (plus its entry), and every
   `package.json` via `npm version <v> --workspaces --include-workspace-root
   --no-git-tag-version`; `test:load` fails when they differ. A fix is a patch
   (`0.4.1`), a milestone below the minor:
@@ -1372,6 +1371,16 @@ between two snapshots, never a merge.
   element - rules made at run time go through `RuleSheet` -, no API newer than `minAppVersion` (1.8.7, for
   `app.loadLocalStorage`; each API's `@since` is in `obsidian.d.ts`), no `fetch` in `src/` (the tests' client is
   `scripts/fetch-http.mts`). Its warnings about the servers' Node code are expected: it reads the whole repository.
+- **A release only from a minor version** (`1.1.0`; the user, 2026-12-06): what lies between is developed on `main` -
+  each patch a version the user installs from the `latest-build` pre-release, the server's images as `edge` - and reaches
+  nobody else. A release is the tag `x.y.0`: CI publishes the plugin's release, which Obsidian installs, and the images as
+  `latest`, `x.y.z` and `x.y`; no other tag makes a release (`build.yml` takes `[0-9]+.[0-9]+.0` alone). It follows the
+  audit before the minor. Obsidian reads the repository's root to know what to install and fetches that release, so the
+  root's `manifest.json` and `versions.json` change only for a release: the manifest copied from the plugin's, and the
+  release's entry added to the root's `versions.json`, which lists releases alone (`test:load` checks the root names no
+  newer version than the plugin, and CI that a release tag, both manifests and the root's `versions.json` agree). Push
+  the tag on the release branch's last commit, and merge only once the release is out: merged first, Obsidian would
+  offer a version whose release does not exist yet. 1.0.1 was the review's fix, before this rule.
 - **Rebuild after anything that swaps the sources.** A bundle built during a
   `git stash` check held the older settings screen and went to the user as
   the new one; `test:load` now fails when a source is newer than `main.js`.

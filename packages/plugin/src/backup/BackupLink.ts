@@ -34,7 +34,7 @@ function relayUrl(serverUrl: string): string {
 
 export class BackupSession {
   private nextId = 1
-  private readonly pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>()
+  private readonly pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: number }>()
   private readonly listeners = new Set<(event: BackupEvent) => void>()
   private closed: string | null = null
 
@@ -55,7 +55,7 @@ export class BackupSession {
     const waiting = typeof message.id === 'number' ? this.pending.get(message.id) : undefined
     if (!waiting) return
     this.pending.delete(message.id as number)
-    clearTimeout(waiting.timer)
+    window.clearTimeout(waiting.timer)
     if (typeof message.e === 'string') waiting.reject(new BackupLinkError(message.e))
     else waiting.resolve(message.r)
   }
@@ -65,7 +65,7 @@ export class BackupSession {
     if (this.closed) return
     this.closed = reason
     for (const [id, waiting] of this.pending) {
-      clearTimeout(waiting.timer)
+      window.clearTimeout(waiting.timer)
       waiting.reject(new BackupLinkError(reason))
       this.pending.delete(id)
     }
@@ -98,13 +98,13 @@ export class BackupSession {
     const id = this.nextId
     this.nextId += 1
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const timer = window.setTimeout(() => {
         this.pending.delete(id)
         reject(new BackupLinkError('the backup server did not answer'))
       }, timeoutMs)
       this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject, timer })
       this.send({ id, m: method, p: params }).catch((error: unknown) => {
-        clearTimeout(timer)
+        window.clearTimeout(timer)
         this.pending.delete(id)
         reject(error instanceof Error ? error : new BackupLinkError(String(error)))
       })
@@ -162,13 +162,13 @@ async function openBackupSession(serverUrl: string, token: string, secret: Bytes
     const fail = (message: string): void => {
       if (!settled) {
         settled = true
-        clearTimeout(timer)
+        window.clearTimeout(timer)
         reject(new BackupLinkError(message))
       }
       link?.end(message)
       socket.close()
     }
-    const timer = setTimeout(() => fail('the backup server did not answer in time'), timeoutMs)
+    const timer = window.setTimeout(() => fail('the backup server did not answer in time'), timeoutMs)
     const sendData = (payload: unknown): void => {
       socket.send(JSON.stringify({ t: 'data', s: sessionId, d: JSON.stringify(payload) } satisfies RelayFrame))
     }
@@ -221,7 +221,7 @@ async function openBackupSession(serverUrl: string, token: string, secret: Bytes
           return
         }
         settled = true
-        clearTimeout(timer)
+        window.clearTimeout(timer)
         resolve(link)
         return
       }

@@ -210,7 +210,7 @@ export class Notice extends ObsidianNotice {
 
 /** A notice with its button, pressed through the center's entry - so it is pressed once, wherever. */
 export function noticeWithAction(text: string, duration: number, action: NoticeAction): Notice {
-  const fragment = document.createDocumentFragment()
+  const fragment = createFragment()
   fragment.createSpan({ text: `${text} ` })
   let notice: Notice | null = null
   fragment.createEl('button', { text: action.label }).addEventListener('click', () => {

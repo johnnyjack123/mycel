@@ -164,14 +164,10 @@ class CaretWidget extends WidgetType {
   }
 
   toDOM(): HTMLElement {
-    const caret = document.createElement('span')
-    caret.className = 'mycel-remote-caret'
+    const caret = createSpan({ cls: 'mycel-remote-caret' })
     // Their colour as a variable, the look in the stylesheet (Obsidian's plugin guidelines: no hardcoded styling).
     caret.style.setProperty('--mycel-caret-color', this.user.color)
-    const label = document.createElement('span')
-    label.className = 'mycel-remote-caret-label'
-    label.textContent = this.user.name
-    caret.appendChild(label)
+    caret.createSpan({ cls: 'mycel-remote-caret-label', text: this.user.name })
     return caret
   }
 
@@ -187,7 +183,7 @@ export class EditorBinding implements PluginValue {
   private connecting = false
   private destroyed = false
   private applyingRemote = false
-  private cooldown: ReturnType<typeof setTimeout> | null = null
+  private cooldown: number | null = null
   /**
    * The view names a note whose text has not reached the buffer yet. Obsidian
    * reports the new file before it has read it, so for a moment the buffer
@@ -212,7 +208,7 @@ export class EditorBinding implements PluginValue {
   /** Bumped whenever someone else's caret changed; the carets drawn are of `drawnCursors`. */
   private cursorsVersion = 0
   private drawnCursors = -1
-  private refreshTimer: ReturnType<typeof setTimeout> | null = null
+  private refreshTimer: number | null = null
   /** The caret last announced, so an unchanged one is not sent again. */
   private published = ''
   private drawnLogged = ''
@@ -243,7 +239,7 @@ export class EditorBinding implements PluginValue {
    */
   private scheduleCursorRefresh(delay = 0): void {
     if (this.refreshTimer !== null) return
-    this.refreshTimer = setTimeout(() => {
+    this.refreshTimer = window.setTimeout(() => {
       this.refreshTimer = null
       if (this.destroyed || !this.view.dom.isConnected || this.drawnCursors === this.cursorsVersion) return
       try {
@@ -332,7 +328,7 @@ export class EditorBinding implements PluginValue {
 
   destroy(): void {
     this.destroyed = true
-    if (this.refreshTimer !== null) clearTimeout(this.refreshTimer)
+    if (this.refreshTimer !== null) window.clearTimeout(this.refreshTimer)
     this.refreshTimer = null
     this.endCooldown()
     this.unbind()
@@ -340,7 +336,7 @@ export class EditorBinding implements PluginValue {
   }
 
   private endCooldown(): void {
-    if (this.cooldown !== null) clearTimeout(this.cooldown)
+    if (this.cooldown !== null) window.clearTimeout(this.cooldown)
     this.cooldown = null
   }
 
@@ -381,7 +377,7 @@ export class EditorBinding implements PluginValue {
         return
       }
       if (!(await this.align(session))) {
-        this.cooldown = setTimeout(() => {
+        this.cooldown = window.setTimeout(() => {
           this.cooldown = null
           this.refresh()
         }, ALIGN_COOLDOWN_MS)

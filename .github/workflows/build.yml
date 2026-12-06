@@ -3,9 +3,9 @@ name: Build plugin
 on:
   push:
     branches: ['**']
-    # Version tags alone (`1.0.2`): each becomes a release. The audits' tags (`audit-<N>`) mark a commit already
-    # tested, and a release of theirs only crowded the releases page.
-    tags: ['[0-9]+.[0-9]+.[0-9]+']
+    # A release is made from a minor version alone (`1.1.0`, the user, 2026-12-06): what lies between is developed on
+    # main and reaches nobody who did not ask for it. The audits' tags (`audit-<N>`) make no release either.
+    tags: ['[0-9]+.[0-9]+.0']
   workflow_dispatch:
 
 permissions:
@@ -49,6 +49,23 @@ jobs:
       # import time just fails to appear in Obsidian, with nothing in the log.
       - name: Bundle load self-test
         run: npm run test:load
+
+      # Obsidian takes the version to install from the root's manifest.json and fetches that release: the tag, both
+      # manifests and the root's versions.json must say the same.
+      - name: Release matches the manifests
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          plugin=$(node -p "require('./packages/plugin/manifest.json').version")
+          root=$(node -p "require('./manifest.json').version")
+          listed=$(node -p "require('./versions.json')['$tag'] === require('./manifest.json').minAppVersion")
+          same=$(node -e "const f=(p)=>require('fs').readFileSync(p,'utf8').replace(/\r\n/g,'\n');console.log(f('manifest.json')===f('packages/plugin/manifest.json'))")
+          echo "tag $tag, plugin $plugin, root $root, root versions.json lists it: $listed, root manifest is the plugin's: $same"
+          if [ "$plugin" != "$tag" ] || [ "$root" != "$tag" ] || [ "$listed" != true ] || [ "$same" != true ]; then
+            echo "::error::the tag, the plugin's manifest and the root's manifest.json and versions.json must all name $tag"
+            exit 1
+          fi
 
       - name: Assemble the plugin package
         id: package
@@ -267,12 +284,12 @@ jobs:
             "release/$ID/manifest.json" \
             "release/$ID/styles.css"
 
-  # The server image, published to the GitHub container registry once the
-  # plugin built and every suite passed. Only from main: `latest` is what a server pulls on
-  # its next update.
+  # The server image, published to the GitHub container registry once the plugin built and every suite passed: from
+  # main as `edge` (and `sha-<commit>`), for trying what is being developed; from a release as `latest`, `<x.y.z>` and
+  # `<x.y>` - `latest` is what a server pulls on its next update, so only a release moves it.
   docker:
     needs: [build, test]
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -362,9 +379,13 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ steps.image.outputs.name }}
+          flavor: latest=false
           tags: |
-            type=raw,value=latest
-            type=sha
+            type=raw,value=edge,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,enable=${{ github.ref == 'refs/heads/main' }}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/') }}
 
       # arm64 as well: a Raspberry Pi or a NAS is a likely home for it.
       - name: Build and publish
@@ -379,7 +400,7 @@ jobs:
           cache-to: type=gha,mode=max
 
   # The backup server's image. Built and started on every push - so a broken
-  # Dockerfile.backup shows up on its own branch -, published from main only.
+  # Dockerfile.backup shows up on its own branch -, published as the server's is: `edge` from main, `latest` from a release.
   docker-backup:
     needs: [build, test]
     runs-on: ubuntu-latest
@@ -507,23 +528,27 @@ jobs:
           docker rm -f relay-backup
 
       - uses: docker/login-action@v3
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - id: meta
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
         uses: docker/metadata-action@v5
         with:
           images: ${{ steps.image.outputs.name }}
+          flavor: latest=false
           tags: |
-            type=raw,value=latest
-            type=sha
+            type=raw,value=edge,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,enable=${{ github.ref == 'refs/heads/main' }}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/') }}
 
       - name: Build and publish
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
         uses: docker/build-push-action@v6
         with:
           context: .

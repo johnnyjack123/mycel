@@ -61,12 +61,14 @@ releases and images follow once all of them passed. A suite that is added goes i
 - Every push to `main` refreshes the **`latest-build`** pre-release: `mycel-<version>.zip` (the plugin folder, for a
   first install into `<vault>/.obsidian/plugins/`), `mycel-<version>-update.zip` (the three files, to unzip over an
   install) and the loose `main.js`, `manifest.json` and `styles.css`. It also builds the server and backup images,
-  starts each once and publishes them to `ghcr.io/johnnyjack123/mycel-server` and `mycel-backup`.
-- Pushing a tag named like the version (`1.0.0`, no `v`) publishes a release with the same files - what Obsidian's
-  community directory installs from.
-- Every change that is installed gets a new version, the same in every `package.json`, `manifest.json` and
-  `versions.json` - the plugin's, and their copies at the repository's root, which Obsidian's directory reads
-  (`CLAUDE.md`, Conventions; `test:load` checks them).
+  starts each once and publishes them to `ghcr.io/johnnyjack123/mycel-server` and `mycel-backup` as `edge`.
+- **A release is made from a minor version alone** (`1.1.0`, no `v`), after the audit before it: the tag publishes the
+  release Obsidian's community directory installs from, with the same files, and the images as `latest`, `1.1.0` and
+  `1.1`. Patches between releases reach only whoever installs `latest-build` or pulls `edge`.
+- Every change that is installed gets a new version, the same in every `package.json` and the plugin's
+  `manifest.json` and `versions.json`. The copies at the repository's root, which Obsidian reads to know what to install,
+  change only for a release: tag the release branch's last commit, and merge it once the release is out (`CLAUDE.md`,
+  Conventions).
 - The directory reviews every release automatically with Obsidian's ESLint rules, and an error keeps the plugin from
   being installed. Check a release with them first - outside the repository, so nothing is added to it:
 

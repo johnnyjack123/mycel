@@ -113,7 +113,7 @@ export class LocalCursor implements RoomCursor {
   /** The account's list of notes with changes unsent (`StateStore.markUnsent`), for a note's cursor. */
   private unsent: UnsentList | null = null
   private marked = false
-  private timer: ReturnType<typeof setTimeout> | null = null
+  private timer: number | null = null
   private writes: Promise<void> = Promise.resolve()
 
   private constructor(private readonly store: LocalStore) {}
@@ -233,7 +233,7 @@ export class LocalCursor implements RoomCursor {
       return
     }
     if (this.timer !== null) return
-    this.timer = setTimeout(() => {
+    this.timer = window.setTimeout(() => {
       this.timer = null
       void this.flush()
     }, PERSIST_DELAY_MS)
@@ -245,7 +245,7 @@ export class LocalCursor implements RoomCursor {
    * anywhere in between leaves a piece twice at worst, which Yjs takes once.
    */
   flush(): Promise<void> {
-    if (this.timer !== null) clearTimeout(this.timer)
+    if (this.timer !== null) window.clearTimeout(this.timer)
     this.timer = null
     if (this.pieces.length > PIECES_MERGED_AT) {
       const merged = Y.mergeUpdates(this.pieces.map((piece) => piece.data))

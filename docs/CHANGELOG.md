@@ -8,6 +8,23 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.0 - released (2026-12-05)
 
+- **1.0.2** (2026-12-06, branch `chore/minor-releases`; not released - see below) - **the plugin's own warnings from the
+  directory's review, and releases from minor versions only.** Plugin and CI.
+  - **The window's timers**: every `setTimeout` and `clearTimeout` of the plugin is the window's, as Obsidian's guidelines
+    ask (in Electron the bare ones may be Node's, which hand back objects); a timer is typed as the number it is. The
+    tests that run without a window give it one.
+  - **Obsidian's element helpers**: carets, the Time Machine's marks and its bar, a notice's button and the log in the
+    settings are made with `createSpan`, `createDiv`, `createEl` and `createFragment` instead of `document.createElement`.
+    The tests' stub of Obsidian has them too.
+  - **A release only from a minor version** (the user: develop on `main`, and release only a good state, so nobody gets
+    something error-prone): CI makes a release from a tag `x.y.0` alone, and the server's and the backup server's images
+    are `latest` only for one; `main` publishes them as `edge`, and the plugin as the `latest-build` pre-release, as before.
+    The root's `manifest.json` and `versions.json`, which Obsidian reads to know what to install, stay at the last release
+    (1.0.1) until the next, and the root's `versions.json` lists releases alone: listing every version made Obsidian offer
+    an older app versions that have no release to fetch. A release tag that disagrees with the manifests fails.
+  - What the directory still reports are the servers' code read as if it ran in Obsidian, and what needs Obsidian 1.13.
+  - The audits' ten releases are gone, their tags kept (2026-12-06): each audit tag had made a release of its own.
+
 - **1.0.1** (2026-12-06, branch `fix/community-review`) - **what the community directory's automatic review found.**
   Plugin, and the server's dependencies.
   - **No style elements any more** (its two errors, the first): the marks in the file explorer - notes to compare, shared

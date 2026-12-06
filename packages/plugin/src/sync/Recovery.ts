@@ -29,7 +29,7 @@ const GATHER_MS = 1_500
 
 export class Recovery {
   private readonly pending = new Set<string>()
-  private timer: ReturnType<typeof setTimeout> | null = null
+  private timer: number | null = null
   private running: Promise<void> = Promise.resolve()
   private stopped = false
 
@@ -38,8 +38,8 @@ export class Recovery {
   diverged(room: string): void {
     if (this.stopped) return
     this.pending.add(room)
-    if (this.timer !== null) clearTimeout(this.timer)
-    this.timer = setTimeout(() => {
+    if (this.timer !== null) window.clearTimeout(this.timer)
+    this.timer = window.setTimeout(() => {
       this.timer = null
       this.running = this.running.then(() => this.resolve()).catch((error) => {
         log.error('resolving a server with other data failed', error)
@@ -54,7 +54,7 @@ export class Recovery {
 
   stop(): void {
     this.stopped = true
-    if (this.timer !== null) clearTimeout(this.timer)
+    if (this.timer !== null) window.clearTimeout(this.timer)
     this.timer = null
     this.pending.clear()
   }

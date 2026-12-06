@@ -85,7 +85,7 @@ export class Log {
   private files: LogFiles | null = null
   private dir = ''
   private pending: string[] = []
-  private timer: ReturnType<typeof setTimeout> | null = null
+  private timer: number | null = null
   private writing: Promise<void> = Promise.resolve()
   private readonly listeners = new Set<(entry: string) => void>()
 
@@ -151,7 +151,7 @@ export class Log {
 
   private schedule(): void {
     if (!this.files || this.timer !== null || this.pending.length === 0) return
-    this.timer = setTimeout(() => {
+    this.timer = window.setTimeout(() => {
       this.timer = null
       void this.flush()
     }, FLUSH_MS)
@@ -163,7 +163,7 @@ export class Log {
 
   /** Writes what is pending. Resolves once it is on disk. */
   flush(): Promise<void> {
-    if (this.timer !== null) clearTimeout(this.timer)
+    if (this.timer !== null) window.clearTimeout(this.timer)
     this.timer = null
     this.writing = this.writing.then(async () => {
       const files = this.files
@@ -195,7 +195,7 @@ export class Log {
 
   /** Every day of it gone, and what waited to be written: the vault disconnected (0.9.30). Goes on writing afresh. */
   async clear(): Promise<void> {
-    if (this.timer !== null) clearTimeout(this.timer)
+    if (this.timer !== null) window.clearTimeout(this.timer)
     this.timer = null
     this.pending = []
     await this.writing

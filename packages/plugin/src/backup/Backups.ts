@@ -385,7 +385,7 @@ export class Backups {
         const status = await session.call<BackupVaultStatus>('refresh')
         this.remember(routeId, { status, error: null })
         if (status.settingsDigest === expected) break
-        await new Promise((resolve) => setTimeout(resolve, 500))
+        await new Promise((resolve) => window.setTimeout(resolve, 500))
       }
     } catch (error) {
       log.warn('telling the backup server about changed settings failed', error)
@@ -428,7 +428,7 @@ export class Backups {
     const pollMs = options.pollMs ?? 500
     const started = Date.now()
     const deadline = started + (options.timeoutMs ?? 60 * 60 * 1000)
-    const wait = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, Date.now() - started < 15_000 ? pollMs : Math.max(pollMs, 2_000)))
+    const wait = (): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, Date.now() - started < 15_000 ? pollMs : Math.max(pollMs, 2_000)))
     try {
       const session = await this.session(routeId)
       let status = await session.call<BackupVaultStatus>('status')

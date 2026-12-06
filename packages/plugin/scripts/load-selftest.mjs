@@ -624,13 +624,27 @@ if (exported) {
     `${manifest.version} / root ${root.version} / ${others.join(', ')}`
   )
   check(versions[manifest.version] === manifest.minAppVersion, 'and versions.json knows it', manifest.version)
-  // Obsidian's community directory reads both from the repository's root: copies of the plugin's, the same to the byte.
-  const rootFile = (name) => readFileSync(join(here, '..', '..', '..', name), 'utf8').replace(/\r\n/g, '\n')
-  const pluginFile = (name) => readFileSync(join(here, '..', name), 'utf8').replace(/\r\n/g, '\n')
+  // Obsidian reads the repository's root to know what to install, and fetches that version's release. A release is
+  // made from a minor version alone (the user, 2026-12-06), so the root names the last one, while the plugin's own
+  // manifest goes on from there; the root's versions.json lists the releases only, each as the plugin's does.
+  const rootPath = (name) => join(here, '..', '..', '..', name)
+  const present = ['manifest.json', 'versions.json'].every((name) => existsSync(rootPath(name)))
+  const rootManifest = present ? JSON.parse(readFileSync(rootPath('manifest.json'), 'utf8')) : {}
+  const rootVersions = present ? JSON.parse(readFileSync(rootPath('versions.json'), 'utf8')) : {}
+  const parts = (version) => String(version).split('.').map(Number)
+  const notNewer = (a, b) => {
+    const [x, y] = [parts(a), parts(b)]
+    for (let i = 0; i < 3; i += 1) if (x[i] !== y[i]) return x[i] < y[i]
+    return true
+  }
   check(
-    ['manifest.json', 'versions.json'].every((name) => existsSync(join(here, '..', '..', '..', name)) && rootFile(name) === pluginFile(name)),
-    "the repository's root has the plugin's manifest.json and versions.json, unchanged",
-    'copy packages/plugin/manifest.json and versions.json to the root'
+    present &&
+      rootManifest.id === manifest.id &&
+      notNewer(rootManifest.version, manifest.version) &&
+      rootVersions[rootManifest.version] === rootManifest.minAppVersion &&
+      Object.entries(rootVersions).every(([version, min]) => versions[version] === min && notNewer(version, rootManifest.version)),
+    "the repository's root names the last release: no newer than this version, and its versions.json lists only releases",
+    `root ${rootManifest.version}, plugin ${manifest.version}`
   )
 }
 
