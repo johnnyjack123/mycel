@@ -1,6 +1,6 @@
 # Phase 9 - sharing through a link (1.1)
 
-**Status (2026-12-06): draft**, written with the user the same day; the questions at the end are still open.
+**Status (2026-12-06): decided** - written with the user and signed off the same day (L1 to L11, Q1 to Q4 below).
 1.1.0 is the next release (`docs/PROGRESS.md`): it carries this, the fixes since 1.0.1 and the release items
 noted for it, after the audit before the minor.
 
@@ -111,7 +111,7 @@ presence signed by their author and certified by the owner, revoking as a new ep
   rotation, as an unknown member does.
 - **Without history, always:** a link starts at a new epoch with a starting snapshot, as sharing without
   history does (`POST /log/:room/start`). The guest sees what the note or folder holds from then on, not what
-  was deleted before; the web app shows no history anyway. (To decide, Q1.)
+  was deleted before; the web app shows no history anyway. (Q1.)
 - **Writing:** a link that may edit gets the owner's writer certificate with each sealed key, for its
   `linkId` and signing key; its frames carry it. **Every device of every member takes them as they take a
   writer's today** - no change to `frameVerdict`, so a member on an older plugin does not drop a guest's
@@ -158,7 +158,7 @@ presence signed by their author and certified by the owner, revoking as a new ep
   style-src 'self'; img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self';
   base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, `Referrer-Policy: no-referrer`,
   `X-Content-Type-Options: nosniff`, `Cross-Origin-Opener-Policy: same-origin`. No new dependency.
-- **Settings:** `MYCEL_LINKS` - on or off (Q2) - and `MYCEL_PUBLIC_URL`, the address guests open: the plugin
+- **Settings:** `MYCEL_LINKS` - off unless set (Q2) - and `MYCEL_PUBLIC_URL`, the address guests open: the plugin
   may reach the server by an address of the local network that no guest can. `GET /auth/config` says both,
   so the plugin offers links only where the server allows them and builds them on the right address.
 
@@ -263,14 +263,12 @@ release.
   in the plugin (this phase's mechanism for a whole vault), revocable, unable to change the account, the
   operator switching it on - and a rule for a delegate writing the vault index, for the audit.
 
-## To decide
+## Decided besides (the user, 2026-12-06: every proposal taken)
 
-- **Q1 - links always without history?** Proposed: yes. A guest sees from the link's making on; nothing
-  deleted before reaches a browser.
-- **Q2 - `MYCEL_LINKS` on or off unless set?** Proposed: off, as `MYCEL_REGISTRATION` is closed unless set:
-  the server then serves no page and no sign-in for links at all. The installer asks; the plugin says when a
-  server does not allow links.
-- **Q3 - the owner told when a link is first used?** Proposed: no notice; the share dialog shows when each
-  link was last used.
-- **Q4 - *Copy* again later?** Proposed: yes, the secret kept in the account's settings (encrypted, as
-  everything there). Otherwise a link is shown once and a lost one is made anew.
+- **Q1 - links are always without history.** A guest sees from the link's making on; nothing deleted before
+  reaches a browser.
+- **Q2 - `MYCEL_LINKS` is off unless set,** as `MYCEL_REGISTRATION` is closed unless set: the server then
+  serves no page and no sign-in for links at all. The installer asks; the plugin says when a server does not
+  allow links.
+- **Q3 - no notice when a link is used;** the share dialog shows when each link was last used.
+- **Q4 - *Copy* again later:** the secret is kept in the account's settings (encrypted, as everything there).

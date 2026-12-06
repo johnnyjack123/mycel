@@ -30,7 +30,8 @@ running it in **`docs/BACKUP.md`**; sharing a folder and the small fixes of 0.8 
 **`docs/PHASE7.md`**; the Time Machine (0.8.11, the user's decisions T1 to T8; its
 second round, 0.8.13, U1 to U5, V1 to V6, W1 to W3) in **`docs/TIMEMACHINE.md`**.
 A new milestone gets its design document written with the user before it is built: 0.9's
-is **`docs/PHASE8.md`** (decided 2026-11-03, built from 0.9.0 to 0.9.18). **1.0.0 is released**
+is **`docs/PHASE8.md`** (decided 2026-11-03, built from 0.9.0 to 0.9.18); 1.1's, sharing a note or folder through a link
+opened in a browser, **`docs/PHASE9.md`** (decided 2026-12-06). **1.0.0 is released**
 (2026-12-05, tagged `1.0.0`; the user: bugs found from now on are fixed as they come). What the user finds on their
 devices becomes the next patch; `docs/PROGRESS.md` says what is still to try. The README is for users - what Obsidian's
 community directory shows, with the warnings and the disclosures its policies require (a server and an account needed,
@@ -1345,6 +1346,7 @@ between two snapshots, never a merge.
   | 0.8 | sharing a folder, and the small fixes listed for it in `docs/PROGRESS.md`; then the Time Machine (`docs/TIMEMACHINE.md`, the user, 2026-10-25) |
   | 0.9 | hardening and a security audit: signatures per author, every note live, durable writes on the server (fsync before the ack, a lock against the admin CLI), a clean slate, replacing every key, a name without "Obsidian" (Mycel); the audit by a separate agent once all of it is built |
   | 1.0.0 | all of the above done and verified on devices |
+  | 1.1 | sharing a note or folder through a link, opened in a browser (`docs/PHASE9.md`) |
   | later | syncing plugins and their settings (moved back by the user, 2026-10-14) |
 - **An audit before every new minor or major version** (the user, 2026-11-29). Before the
   first version of a new minor or major (`0.10.0`, `1.0.0`, `1.1.0`) reaches `main`, a fresh
