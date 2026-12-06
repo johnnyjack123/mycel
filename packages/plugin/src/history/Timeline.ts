@@ -111,8 +111,8 @@ export class VaultTimeline {
           paths.set(id, [{ ts: Number.NEGATIVE_INFINITY, path: livePath(entry) }])
         }
         for (const [id, entry] of files.entries()) initial.files.set(id, entry)
-        notes.observe((event) => event.keysChanged.forEach((id) => changedNotes.add(id)))
-        files.observe((event) => event.keysChanged.forEach((id) => changedFiles.add(id)))
+        notes.observe((event) => event.keysChanged.forEach((id: string) => changedNotes.add(id)))
+        files.observe((event) => event.keysChanged.forEach((id: string) => changedFiles.add(id)))
         return
       }
       for (const id of changedNotes) {

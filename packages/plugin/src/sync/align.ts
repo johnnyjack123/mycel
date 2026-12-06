@@ -170,27 +170,27 @@ function pairLines(mine: string[], theirs: string[]): Array<[number, number]> {
   const theirsGrams = theirs.map(grams)
   const alike = new Float64Array(n * m)
   for (let i = 0; i < n; i += 1) {
-    for (let j = 0; j < m; j += 1) alike[i * m + j] = resemblanceOf(mineGrams[i] as Grams, theirsGrams[j] as Grams)
+    for (let j = 0; j < m; j += 1) alike[i * m + j] = resemblanceOf(mineGrams[i], theirsGrams[j])
   }
   const width = m + 1
   const best = new Float64Array((n + 1) * width)
   for (let i = n - 1; i >= 0; i -= 1) {
     for (let j = m - 1; j >= 0; j -= 1) {
-      const score = alike[i * m + j] as number
-      const pair = score >= PAIR_AT ? score + (best[(i + 1) * width + j + 1] as number) : -1
-      best[i * width + j] = Math.max(pair, best[(i + 1) * width + j] as number, best[i * width + j + 1] as number)
+      const score = alike[i * m + j]
+      const pair = score >= PAIR_AT ? score + (best[(i + 1) * width + j + 1]) : -1
+      best[i * width + j] = Math.max(pair, best[(i + 1) * width + j], best[i * width + j + 1])
     }
   }
   const pairs: Array<[number, number]> = []
   let i = 0
   let j = 0
   while (i < n && j < m) {
-    const score = alike[i * m + j] as number
-    if (score >= PAIR_AT && score + (best[(i + 1) * width + j + 1] as number) >= (best[i * width + j] as number) - EPSILON) {
+    const score = alike[i * m + j]
+    if (score >= PAIR_AT && score + (best[(i + 1) * width + j + 1]) >= (best[i * width + j]) - EPSILON) {
       pairs.push([i, j])
       i += 1
       j += 1
-    } else if ((best[(i + 1) * width + j] as number) >= (best[i * width + j + 1] as number)) {
+    } else if ((best[(i + 1) * width + j]) >= (best[i * width + j + 1])) {
       i += 1
     } else {
       j += 1
@@ -210,7 +210,7 @@ export function lineChanges(mine: string, theirs: string): { mine: Array<[number
   }
   const offsets = (words: string[]): number[] => {
     const at = [0]
-    for (const word of words) at.push((at[at.length - 1] as number) + word.length)
+    for (const word of words) at.push((at[at.length - 1]) + word.length)
     return at
   }
   const mineAt = offsets(mineWords)
@@ -218,8 +218,8 @@ export function lineChanges(mine: string, theirs: string): { mine: Array<[number
   const changes = { mine: [] as Array<[number, number]>, theirs: [] as Array<[number, number]> }
   for (const hunk of listDiff(theirsWords, mineWords)) {
     if (hunk.type === 'equal') continue
-    if (hunk.bEnd > hunk.bStart) changes.mine.push([mineAt[hunk.bStart] as number, mineAt[hunk.bEnd] as number])
-    if (hunk.aEnd > hunk.aStart) changes.theirs.push([theirsAt[hunk.aStart] as number, theirsAt[hunk.aEnd] as number])
+    if (hunk.bEnd > hunk.bStart) changes.mine.push([mineAt[hunk.bStart], mineAt[hunk.bEnd]])
+    if (hunk.aEnd > hunk.aStart) changes.theirs.push([theirsAt[hunk.aStart], theirsAt[hunk.aEnd]])
   }
   return changes
 }

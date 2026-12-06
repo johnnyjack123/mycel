@@ -212,7 +212,7 @@ export class LocalCursor implements RoomCursor {
 
   takeOutbox(): Uint8Array | null {
     if (this.pieces.length === 0) return null
-    const merged = this.pieces.length === 1 ? (this.pieces[0] as Piece).data : Y.mergeUpdates(this.pieces.map((piece) => piece.data))
+    const merged = this.pieces.length === 1 ? (this.pieces[0]).data : Y.mergeUpdates(this.pieces.map((piece) => piece.data))
     this.retire()
     return merged
   }
@@ -352,7 +352,7 @@ export class DocHandle {
     if (this.options.unsent) this.cursor.trackUnsent(this.options.unsent)
     if (this.destroyed) return
     const history = this.options.history
-    this.socket.register(this.room, this.doc, {
+    void this.socket.register(this.room, this.doc, {
       crypto: this.options.crypto,
       cursor: this.cursor,
       awareness: this.sharedNow ? this.awareness : null,

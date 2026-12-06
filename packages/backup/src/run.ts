@@ -406,7 +406,7 @@ async function writeNotes(root: string, folder: string, files: readonly OutFile[
 /** The top-level names of the folder restic reads: the vault, its trash, its settings. */
 function topLevel(folder: string, files: readonly OutFile[]): string[] {
   const names = new Set([folder])
-  for (const file of files) names.add(file.path.split('/')[0] as string)
+  for (const file of files) names.add(file.path.split('/')[0])
   return Array.from(names).sort()
 }
 

@@ -679,7 +679,15 @@ export default class MycelPlugin extends Plugin {
       : `Read-only while the Time Machine on ${device} shows the past of ${what}.`
   }
 
-  async onunload(): Promise<void> {
+  /** Obsidian waits for nothing here; `unloading` is what still runs, for whoever must wait for it (the tests). */
+  onunload(): void {
+    this.unloading = this.tearDown()
+  }
+
+  unloading: Promise<void> = Promise.resolve()
+
+  // Not `unload`: that is Obsidian's own, which calls `onunload`.
+  private async tearDown(): Promise<void> {
     this.unloaded = true
     await this.timeMachine.unload()
     await this.stopSync()
@@ -966,7 +974,7 @@ export default class MycelPlugin extends Plugin {
     if (fresh.size === 0) return
     const base = (path: string): string => (path.split('/').pop() ?? path).replace(/\.md$/, '')
     for (const [key, each] of fresh) {
-      const first = each[0] as OwnerVaultDeleted
+      const first = each[0]
       const folders = new Set(each.filter((room) => roomKind(room.room) === 'fld').map((room) => roomSubject(room.room)))
       const names: string[] = []
       for (const room of each) {
@@ -1800,7 +1808,7 @@ export default class MycelPlugin extends Plugin {
       const held = backups.servers().filter((server) => backups.heldCopy(server.routeId))
       const notice = new Notice(`Mycel - backups:\n${problems.join('\n')}${held.length > 0 ? '\nClick here to decide what the decrypted copy does.' : ''}`, 0)
       if (held.length > 0) {
-        notice.noticeEl.addEventListener('click', () => {
+        notice.messageEl.addEventListener('click', () => {
           for (const server of held) if (this.openCopyWaits(server.routeId, true)) break
         })
       }

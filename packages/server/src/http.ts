@@ -941,7 +941,7 @@ export function createHttpApp(
   app.post<{ Params: RoomParams }>(`${API.log}/:room/attachments`, async (request, reply) => {
     const accountId = await user(request, reply)
     if (!accountId) return undefined
-    await hub.attachBlobs(accountId, request.params.room, (request.body ?? {}) as AttachBlobsRequest)
+    await hub.attachBlobs(accountId, request.params.room, (request.body ?? {}))
     return { ok: true }
   })
 
@@ -1049,7 +1049,7 @@ export function createHttpApp(
   app.post<{ Params: { vaultId: string } }>(`${API.vaults}/:vaultId/lock`, async (request, reply) => {
     const accountId = await vaultOwner(request, reply)
     if (!accountId) return undefined
-    const taken: VaultLockTaken = hub.takeLock(accountId, request.params.vaultId, (request.body ?? {}) as Partial<VaultLockRequest>)
+    const taken: VaultLockTaken = hub.takeLock(accountId, request.params.vaultId, (request.body ?? {}))
     return taken
   })
 

@@ -27,7 +27,7 @@ export function vaultFind(vault: Vault, path: string, except?: string): TAbstrac
   const segments = path.split('/')
   for (let n = 0; n < segments.length; n += 1) {
     if (!(here instanceof TFolder)) return null
-    const key = pathKey(segments[n] as string)
+    const key = pathKey(segments[n])
     const last = n === segments.length - 1
     here = here.children.find((child) => keyOf(child) === key && !(last && child.path === except)) ?? null
   }

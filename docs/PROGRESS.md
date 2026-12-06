@@ -1,8 +1,8 @@
 # Progress
 
-_Last updated: 2026-12-05 · **1.0.0 is released** (tagged `1.0.0`). 0.9 - hardening and the security audits - was
+_Last updated: 2026-12-06 · **1.0.0 is released** (tagged `1.0.0`), 1.0.1 for the community directory's review. 0.9 - hardening and the security audits - was
 built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found from
-now on are fixed as they come (the user). Current version: **1.0.0** (on `main`)._
+now on are fixed as they come (the user). Current version: **1.0.1**._
 
 ## Where we are
 
@@ -74,6 +74,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 0.9.45 | 12-05 | The ninth audit, of 0.9.44's fixes: every fix holds; 1 medium, caused by 0.9.44 - a contact whose key replacement never arrived could not be connected again (M1) - and 4 low, fixed (`docs/AUDIT9.md`); the server keeps every word of a replacement, and a code with new keys asks. |
 | 0.9.46 | 12-05 | The tenth audit, of 0.9.45's fixes: nothing above low - five low findings fixed without another round (`docs/AUDIT10.md`); the rounds before 1.0.0 end. |
 | 1.0.0 | 12-05 | The first release: a README for users with the warnings and the disclosures Obsidian requires, the developer docs in `docs/DEVELOPMENT.md`, styles from the stylesheet. |
+| 1.0.1 | 12-06 | What the community directory's review found: no style elements (a constructed stylesheet for the explorer's marks), Obsidian 1.8.7 or newer, the server's fastify and ws past their advisories, its warnings in the plugin's code. |
 
 **Next:**
 1. The user installs 1.0.0 - the plugin; the sync server needs the image of 0.9.46 or later (it keeps the words of key
@@ -86,10 +87,10 @@ the user runs the new setup and reports back. Each finding or wish was a version
    1.0.0 are done**; the next minor's audit reads `audit-10..HEAD`. Left for after 1.0.0: what `docs/AUDIT7.md` left, and L3's half (the "not connected" mark for one's own
    replacement trusts the server's time; display only). Left for after 1.0.0 (`docs/AUDIT7.md`, known and left): a member who leaves on their own keeps
    their role in the owner's record; `renewFor` never rotates a note in a folder the person is not a member of.
-3. **Publishing** (the user, 2026-12-05): the release `1.0.0` is tagged and the README written. Left to the user: the
-   Docker images made public (GitHub → Packages → each image → Package settings → Change visibility; not possible
-   through `gh`), and the plugin submitted at community.obsidian.md (signed in with their Obsidian account, GitHub
-   linked, "Add your plugin"; the review is automatic, and what it finds is fixed with a new release).
+3. **Publishing** (the user, 2026-12-05): the release `1.0.0` is tagged, the README written, the Docker images public, the
+   plugin submitted at community.obsidian.md. Its automatic review found two errors and warnings, fixed as 1.0.1 (2026-12-06,
+   `docs/CHANGELOG.md`); the review reads the newest release. Check a release with Obsidian's rules first
+   (`eslint-plugin-obsidianmd`, `docs/DEVELOPMENT.md`).
 
 ### Confirmed on devices
 

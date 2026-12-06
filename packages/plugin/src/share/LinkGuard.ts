@@ -140,7 +140,7 @@ export function theirLinkOpened(host: LinkGuardHost, linktext: string, sourcePat
   const click = lastClick && lastClick.path === sourcePath && now - lastClick.at < CLICK_MS ? lastClick.pos : null
   const clicked = click === null ? undefined : links.find((link) => link.start <= click && click <= link.end)
   if (clicked) return theirs(clicked) ? clicked : null
-  const first = links[0] as LinkVerdict
+  const first = links[0]
   if (!theirs(first)) return null
   const all = links.every((link) => theirs(link) && link.owner.account === first.owner.account && link.owner.path === first.owner.path)
   return all ? first : null

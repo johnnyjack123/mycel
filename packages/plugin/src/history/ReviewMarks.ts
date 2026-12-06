@@ -7,6 +7,8 @@
 // marks (`FolderMarks`), a stylesheet names each by its path: the explorer's own
 // elements are never touched, and a note the explorer draws later is marked as well.
 
+import { RuleSheet } from '../ruleSheet.js'
+
 // Lucide's "git-compare", as a mask the theme's accent fills.
 const ICON =
   "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='18' cy='18' r='3'/%3E%3Ccircle cx='6' cy='6' r='3'/%3E%3Cpath d='M13 6h3a2 2 0 0 1 2 2v7'/%3E%3Cpath d='M11 18H8a2 2 0 0 1-2-2V9'/%3E%3C/svg%3E\")"
@@ -30,20 +32,18 @@ export function reviewMarkCss(paths: string[]): string {
 }
 
 export class ReviewMarks {
-  private style: HTMLStyleElement | null = null
+  private readonly sheet = new RuleSheet()
   private last = ''
 
   render(paths: string[]): void {
     const css = reviewMarkCss(paths)
     if (css === this.last) return
     this.last = css
-    this.style ??= document.head.createEl('style', { attr: { id: 'mycel-review-marks' } })
-    this.style.textContent = css
+    this.sheet.set(css)
   }
 
   destroy(): void {
-    this.style?.remove()
-    this.style = null
+    this.sheet.clear()
     this.last = ''
   }
 }

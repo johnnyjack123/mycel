@@ -375,7 +375,7 @@ export class TimeMachineSession {
     const plain = (position: Position | undefined): position is Position => position !== undefined && position.mark === undefined && !position.backup && position.tick !== null
     const gone = new Set<Position>()
     for (let i = 0; i < positions.length; i += 1) {
-      const mark = positions[i] as Position
+      const mark = positions[i]
       if (mark.mark === undefined) continue
       for (const beside of [positions[i - 1], positions[i + 1]]) {
         if (!plain(beside) || gone.has(beside)) continue
@@ -780,7 +780,7 @@ export class TimeMachineSession {
       const contents = await Promise.all(batch.map((path) => this.contentFor(path, targets.get(path) as Target, position).catch((error: unknown) => ({ error }))))
       for (let i = 0; i < batch.length; i += 1) {
         if (run !== this.run) return
-        const path = batch[i] as string
+        const path = batch[i]
         const content = contents[i]
         if (!content || 'error' in content) {
           if (content && 'error' in content) log.warn(`reading ${path} as it was failed`, content.error)

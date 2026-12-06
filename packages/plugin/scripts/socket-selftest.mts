@@ -14,7 +14,8 @@ import { CLOSE_SIGNED_OUT, CONTENT_FIELD, docRoom, indexRoom, socketProtocols } 
 // the timers need a `window`.
 ;(globalThis as Record<string, unknown>).window = globalThis
 
-const { ConnectApi, fetchHttp } = await import('../src/account/api.js')
+const { ConnectApi } = await import('../src/account/api.js')
+const { fetchHttp } = await import('./fetch-http.mjs')
 const { Session } = await import('../src/account/Session.js')
 const { KeyRing } = await import('../src/account/KeyRing.js')
 const { hashWasmArgon2id } = await import('../src/account/argon2.js')

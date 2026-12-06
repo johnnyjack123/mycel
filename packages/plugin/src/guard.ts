@@ -69,7 +69,7 @@ export class PathGate {
 type Check = (args: unknown[]) => void
 
 function pathOf(file: unknown): unknown {
-  return file && typeof file === 'object' && 'path' in file ? (file as { path: unknown }).path : undefined
+  return file && typeof file === 'object' && 'path' in file ? (file).path : undefined
 }
 
 /**

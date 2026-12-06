@@ -1154,7 +1154,8 @@ driven over the DevTools protocol showed it with a real mouse and a finger, but 
 *Overwrite the server with this vault* in the joining window and its second question, the windows of a backup on this
 device alone, and *Undo in the Time Machine…* landing at the moment before; since 0.9.40 the card of a vault deleted on
 the server and the log in the settings; since 1.0.0 remote carets and selections in their colours and the Time Machine's
-tooltip beside its bar, now drawn from the stylesheet; since 0.9.45 the window asking about a contact's new keys, and the notice of a note
+tooltip beside its bar, now drawn from the stylesheet; since 1.0.1 the file explorer's marks from a constructed stylesheet
+(`RuleSheet`, `document.adoptedStyleSheets`); since 0.9.45 the window asking about a contact's new keys, and the notice of a note
 moved into a folder that waits; since 0.9.41 a contact's mark and *New friend code* in Contacts, the orange
 cloud and share mark, Obsidian's window firing `online` and `offline`, and a connection's liveness over a real network
 gone, a laptop asleep and a phone in the background (in `test:socket` a proxy swallows everything instead).
@@ -1366,6 +1367,11 @@ between two snapshots, never a merge.
   The repository is public and every commit
   is pushed: the report and its reproductions are committed together with their fixes,
   never before, and become `npm run test:audit<N>` in CI.
+- **Obsidian's community directory reviews every release** with its ESLint rules (`eslint-plugin-obsidianmd`; how to
+  run them first: `docs/DEVELOPMENT.md`), and an error keeps the plugin from being installed (1.0.1). Never a `<style>`
+  element - rules made at run time go through `RuleSheet` -, no API newer than `minAppVersion` (1.8.7, for
+  `app.loadLocalStorage`; each API's `@since` is in `obsidian.d.ts`), no `fetch` in `src/` (the tests' client is
+  `scripts/fetch-http.mts`). Its warnings about the servers' Node code are expected: it reads the whole repository.
 - **Rebuild after anything that swaps the sources.** A bundle built during a
   `git stash` check held the older settings screen and went to the user as
   the new one; `test:load` now fails when a source is newer than `main.js`.

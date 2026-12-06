@@ -55,7 +55,7 @@ function lineOffsets(lines: string[]): number[] {
   const offsets = new Array<number>(lines.length + 1)
   offsets[0] = 0
   for (let i = 0; i < lines.length; i += 1) {
-    offsets[i + 1] = offsets[i] + (lines[i] as string).length
+    offsets[i + 1] = offsets[i] + (lines[i]).length
   }
   return offsets
 }
@@ -76,8 +76,8 @@ function lcsHunks(a: string[], b: string[]): Hunk[] {
     for (let j = m - 1; j >= 0; j -= 1) {
       dp[i * (m + 1) + j] =
         a[i] === b[j]
-          ? (dp[(i + 1) * (m + 1) + (j + 1)] as number) + 1
-          : Math.max(dp[(i + 1) * (m + 1) + j] as number, dp[i * (m + 1) + (j + 1)] as number)
+          ? (dp[(i + 1) * (m + 1) + (j + 1)]) + 1
+          : Math.max(dp[(i + 1) * (m + 1) + j], dp[i * (m + 1) + (j + 1)])
     }
   }
 
@@ -100,7 +100,7 @@ function lcsHunks(a: string[], b: string[]): Hunk[] {
       push('equal', i + 1, j + 1, i, j)
       i += 1
       j += 1
-    } else if ((dp[(i + 1) * (m + 1) + j] as number) >= (dp[i * (m + 1) + (j + 1)] as number)) {
+    } else if ((dp[(i + 1) * (m + 1) + j]) >= (dp[i * (m + 1) + (j + 1)])) {
       push('replace', i + 1, j, i, j)
       i += 1
     } else {
@@ -202,10 +202,10 @@ export function lineDiff(from: string, to: string): LineHunk[] {
   const bOffsets = lineOffsets(b)
   return diffLines(a, b).map((hunk) => ({
     type: hunk.type,
-    aFrom: aOffsets[hunk.aStart] as number,
-    aTo: aOffsets[hunk.aEnd] as number,
-    bFrom: bOffsets[hunk.bStart] as number,
-    bTo: bOffsets[hunk.bEnd] as number
+    aFrom: aOffsets[hunk.aStart],
+    aTo: aOffsets[hunk.aEnd],
+    bFrom: bOffsets[hunk.bStart],
+    bTo: bOffsets[hunk.bEnd]
   }))
 }
 
@@ -226,10 +226,10 @@ export function textEdits(from: string, to: string): TextEdit[] {
 
   for (const hunk of diffLines(a, b)) {
     if (hunk.type === 'equal') continue
-    const start = aOffsets[hunk.aStart] as number
-    const end = aOffsets[hunk.aEnd] as number
+    const start = aOffsets[hunk.aStart]
+    const end = aOffsets[hunk.aEnd]
     const removed = from.slice(start, end)
-    const inserted = to.slice(bOffsets[hunk.bStart] as number, bOffsets[hunk.bEnd] as number)
+    const inserted = to.slice(bOffsets[hunk.bStart], bOffsets[hunk.bEnd])
 
     // Shrink the hunk to the characters that actually differ.
     let prefix = 0
@@ -259,7 +259,7 @@ export function textEdits(from: string, to: string): TextEdit[] {
 /** Applies edits back to front so earlier offsets stay valid. */
 export function applyTextEdits(target: EditableText, edits: TextEdit[]): void {
   for (let i = edits.length - 1; i >= 0; i -= 1) {
-    const edit = edits[i] as TextEdit
+    const edit = edits[i]
     if (edit.to > edit.from) target.delete(edit.from, edit.to - edit.from)
     if (edit.insert.length > 0) target.insert(edit.from, edit.insert)
   }
@@ -344,16 +344,16 @@ export function threeWayMerge(
     const remoteParts: string[] = []
     for (;;) {
       let grew = false
-      while (li < localChanges.length && (localChanges[li] as Change).start <= end) {
-        const change = localChanges[li] as Change
+      while (li < localChanges.length && (localChanges[li]).start <= end) {
+        const change = localChanges[li]
         start = Math.min(start, change.start)
         end = Math.max(end, change.end)
         localParts.push(...change.lines)
         li += 1
         grew = true
       }
-      while (ri < remoteChanges.length && (remoteChanges[ri] as Change).start <= end) {
-        const change = remoteChanges[ri] as Change
+      while (ri < remoteChanges.length && (remoteChanges[ri]).start <= end) {
+        const change = remoteChanges[ri]
         start = Math.min(start, change.start)
         end = Math.max(end, change.end)
         remoteParts.push(...change.lines)

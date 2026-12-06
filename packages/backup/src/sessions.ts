@@ -46,7 +46,7 @@ const failures: number[] = []
 
 /** Failed handshakes are answered more and more slowly: guessing a secret takes a request each. */
 function penalty(now: number): number {
-  while (failures.length > 0 && (failures[0] as number) < now - FAILURE_WINDOW_MS) failures.shift()
+  while (failures.length > 0 && (failures[0]) < now - FAILURE_WINDOW_MS) failures.shift()
   return Math.min(5_000, failures.length * 250)
 }
 

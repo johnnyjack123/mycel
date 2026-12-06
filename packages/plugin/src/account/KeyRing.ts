@@ -1044,7 +1044,7 @@ export class KeyRing {
       if (Object.keys(response.keys).length > 0) this.secrets.save(`${SEALED_PREFIX}${room}`, JSON.stringify(merged))
       // The newest epoch sealed to this account, once its signature holds, is one it knew (invariant 33).
       const newest = Math.max(-1, ...Object.keys(response.keys).map((epoch) => Number(epoch)).filter(Number.isSafeInteger))
-      if (newest > this.epochFloor(room) && (await this.sealedHolds(room, newest, response.keys[String(newest)] as string))) this.raiseFloor(room, newest)
+      if (newest > this.epochFloor(room) && (await this.sealedHolds(room, newest, response.keys[String(newest)]))) this.raiseFloor(room, newest)
       if (!tiesAscend(response.ties ?? {})) {
         log.error(`${room}: the server's folder epochs go backwards; refused`)
         return response

@@ -188,7 +188,7 @@ const CODE = 'code:'
 const PENDING = 'pending:'
 
 function stringList(value: unknown): string[] | null {
-  return Array.isArray(value) && value.every((item) => typeof item === 'string') ? (value as string[]) : null
+  return Array.isArray(value) && value.every((item) => typeof item === 'string') ? (value) : null
 }
 
 function wholeNumber(value: unknown): number | null {
@@ -498,7 +498,7 @@ export class AccountSettings {
   onReviews(listener: () => void): () => void {
     const observe = (event: Y.YMapEvent<unknown>): void => {
       for (const key of event.keysChanged) {
-        if (key.startsWith(REVIEW_KEY)) {
+        if (typeof key === 'string' && key.startsWith(REVIEW_KEY)) {
           listener()
           return
         }

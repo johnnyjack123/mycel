@@ -22,7 +22,7 @@ end-to-end encrypted, through a server you run yourself.
   image - somewhere all your devices can reach. Without it the plugin does nothing.
 - **An account on that server.** Every feature needs one. You create it in the plugin, with an invite code from the
   server (or freely, if you open registration on your server).
-- **Obsidian 1.7.2 or newer**, on desktop or mobile.
+- **Obsidian 1.8.7 or newer**, on desktop or mobile.
 
 **Network use.** The plugin connects to the sync server you enter, and to nothing else: to sync your vault, the notes
 shared with you and your contacts, over a WebSocket and HTTPS. If you set up a backup server of your own, it is reached

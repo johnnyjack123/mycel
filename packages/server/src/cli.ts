@@ -164,7 +164,7 @@ async function vault(accounts: AccountStore, command: string | undefined, id: st
     console.error(`the vault ${vaultId} is listed under more than one account (${holders.join(', ')}); accounts.json was edited by hand - nothing was changed`)
     return 1
   }
-  const accountId = holders[0] as string
+  const accountId = holders[0]
   try {
     if (command === 'remove') {
       const deleted = await accounts.deleteVault(accountId, vaultId, 'admin', undefined, VAULT_DELETE_GRACE_MS)

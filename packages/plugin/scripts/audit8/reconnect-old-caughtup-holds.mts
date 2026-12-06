@@ -27,7 +27,8 @@ import * as Y from 'yjs'
 import { check, delay, eventually, failures } from '../harness.mjs'
 
 const { CONTENT_FIELD, docRoom } = await import('@mycel/shared')
-const { ConnectApi, fetchHttp } = await import('../../src/account/api.js')
+const { ConnectApi } = await import('../../src/account/api.js')
+const { fetchHttp } = await import('../fetch-http.mjs')
 const { Session } = await import('../../src/account/Session.js')
 const { KeyRing } = await import('../../src/account/KeyRing.js')
 const { hashWasmArgon2id } = await import('../../src/account/argon2.js')

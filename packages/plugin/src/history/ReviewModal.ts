@@ -572,7 +572,7 @@ export class ReviewModal extends Modal {
       const last = items[items.length - 1]
       if (!last) return { place: { passage, at: 0 }, el: middle.querySelector<HTMLElement>('.mycel-merge-slot') ?? middle, below: false }
       const at = items.findIndex((item) => y < middleOf(item))
-      return at < 0 ? { place: { passage, at: items.length }, el: last, below: true } : { place: { passage, at }, el: items[at] as HTMLElement, below: false }
+      return at < 0 ? { place: { passage, at: items.length }, el: last, below: true } : { place: { passage, at }, el: items[at], below: false }
     }
     const shared = hit.closest<HTMLElement>('.mycel-merge-same .mycel-merge-line.is-result')
     if (shared) {

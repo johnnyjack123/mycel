@@ -280,7 +280,7 @@ export class SyncSession {
     const settingsCursor = await LocalCursor.load(settingsStore)
     if (stopped()) return false
     this.settingsCursor = settingsCursor
-    socket.register(settingsRoom(vault.vaultId), accountSettings.doc, { crypto: keys.settingsCrypto(), cursor: settingsCursor })
+    void socket.register(settingsRoom(vault.vaultId), accountSettings.doc, { crypto: keys.settingsCrypto(), cursor: settingsCursor })
     const settingsReady = (): Promise<boolean> =>
       Promise.race([socket.whenSynced(settingsRoom(vault.vaultId)).then(() => true), delay(host.timing.syncTimeoutMs).then(() => false)])
 

@@ -388,11 +388,11 @@ export class AccountStore {
         createdAt: Date.now(),
         loginHash: hash,
         kdfVersion: request.kdfVersion,
-        publicKey: request.publicKey as string,
-        wrappedPrivateKey: request.wrappedPrivateKey as string,
-        wrappedAccountSecret: request.wrappedAccountSecret as string,
-        signingPublicKey: request.signingPublicKey as string,
-        wrappedSigningKey: request.wrappedSigningKey as string,
+        publicKey: request.publicKey,
+        wrappedPrivateKey: request.wrappedPrivateKey,
+        wrappedAccountSecret: request.wrappedAccountSecret,
+        signingPublicKey: request.signingPublicKey,
+        wrappedSigningKey: request.wrappedSigningKey,
         vaults: {}
       }
       if (recovery) setRecoveryIn(data, account, recovery)
@@ -940,8 +940,8 @@ export class AccountStore {
       account.signingPublicKey = request.signingPublicKey
       account.wrappedSigningKey = request.wrappedSigningKey
       for (const id of ids) {
-        const vault = vaults[id] as { sealedName: string; wrappedKey: string }
-        account.vaults[id] = { ...(account.vaults[id] as StoredVault), sealedName: vault.sealedName, wrappedKey: vault.wrappedKey }
+        const vault = vaults[id]
+        account.vaults[id] = { ...(account.vaults[id]), sealedName: vault.sealedName, wrappedKey: vault.wrappedKey }
       }
       // A deleted vault is not written anew: its key stays under the secret before.
       for (const deleted of Object.values(account.deletedVaults ?? {})) if (deleted.purgedAt === undefined) deleted.keysReplaced = true
@@ -951,7 +951,7 @@ export class AccountStore {
         startedAt: now,
         wrappedSecret: replacing.wrappedSecret,
         signingPublicKey: replacing.signingPublicKey,
-        vaults: Object.fromEntries(ids.map((id) => [id, replacing.vaults[id] as string]))
+        vaults: Object.fromEntries(ids.map((id) => [id, replacing.vaults[id]]))
       }
       account.keysReplacedAt = now
       account.sessions = sessionOf(account) + 1

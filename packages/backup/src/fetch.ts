@@ -26,7 +26,7 @@ export async function pool<T>(items: readonly T[], limit: number, task: (item: T
   let next = 0
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
     while (next < items.length) {
-      const item = items[next] as T
+      const item = items[next]
       next += 1
       await task(item)
     }

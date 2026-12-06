@@ -196,7 +196,7 @@ export class Restic {
   private summary(stdout: Buffer): BackupSummary {
     const summary = jsonLines<Record<string, unknown>>(stdout.toString('utf8')).find((line) => line.message_type === 'summary')
     if (!summary || typeof summary.snapshot_id !== 'string') throw new ResticError(0, '', 'restic reported no snapshot')
-    const count = (key: string): number => (typeof summary[key] === 'number' ? (summary[key] as number) : 0)
+    const count = (key: string): number => (typeof summary[key] === 'number' ? (summary[key]) : 0)
     return {
       snapshotId: summary.snapshot_id,
       filesNew: count('files_new'),

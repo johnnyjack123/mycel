@@ -93,8 +93,8 @@ export function idsAt(ytext: Y.Text, positions: number[]): Array<string | null> 
   let index = 0
   for (let item = ytext._start; item && next < positions.length; item = item.right) {
     if (item.deleted || !item.countable) continue
-    while (next < positions.length && (positions[next] as number) < index + item.length) {
-      ids[next] = `${item.id.client}:${item.id.clock + (positions[next] as number) - index}`
+    while (next < positions.length && (positions[next]) < index + item.length) {
+      ids[next] = `${item.id.client}:${item.id.clock + (positions[next]) - index}`
       next += 1
     }
     index += item.length

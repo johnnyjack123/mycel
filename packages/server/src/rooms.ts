@@ -1081,7 +1081,7 @@ export class RoomHub {
       this.moveEpoch(meta, rotation.epoch)
       // The members' keys only: nobody else is sealed a key of the note.
       for (const member of holders) {
-        meta.sealedKeys[member] = { ...meta.sealedKeys[member], [String(rotation.epoch)]: rotation.keys[member] as string }
+        meta.sealedKeys[member] = { ...meta.sealedKeys[member], [String(rotation.epoch)]: rotation.keys[member] }
       }
       this.rekeyAll(open)
       await open.log.addJoinSnapshot(rotation.snapshot.uptoSeq, rotation.epoch, snapshot)
@@ -1168,7 +1168,7 @@ export class RoomHub {
     delete meta.sealedKeys[account]
     if (!stays) meta.revoked[account] = now
     for (const member of remaining) {
-      meta.sealedKeys[member] = { ...meta.sealedKeys[member], [String(rotation.epoch)]: rotation.keys[member] as string }
+      meta.sealedKeys[member] = { ...meta.sealedKeys[member], [String(rotation.epoch)]: rotation.keys[member] }
     }
     // What the member could read goes to disk before the revocation does: a
     // crash in between leaves them a member, never without their copy.
@@ -1205,7 +1205,7 @@ export class RoomHub {
     this.checkFolderEpoch(meta, rotation.folderEpoch)
     this.moveEpoch(meta, rotation.epoch)
     for (const member of Object.keys(meta.members)) {
-      meta.sealedKeys[member] = { ...meta.sealedKeys[member], [String(rotation.epoch)]: rotation.keys[member] as string }
+      meta.sealedKeys[member] = { ...meta.sealedKeys[member], [String(rotation.epoch)]: rotation.keys[member] }
     }
     this.rekeyAll(open)
     await open.log.saveMeta()
@@ -1455,7 +1455,7 @@ export class RoomHub {
   private applyFolderRotation(folder: RoomMeta, notes: RoomMeta[], rotation: FolderRotation): void {
     this.moveEpoch(folder, rotation.epoch)
     for (const member of Object.keys(folder.members)) {
-      folder.sealedKeys[member] = { ...folder.sealedKeys[member], [String(rotation.epoch)]: rotation.keys[member] as string }
+      folder.sealedKeys[member] = { ...folder.sealedKeys[member], [String(rotation.epoch)]: rotation.keys[member] }
     }
     for (const meta of notes) this.moveNote(meta, rotation.notes?.[roomSubject(meta.room)])
   }
@@ -1686,7 +1686,7 @@ export class RoomHub {
     meta.folder = { id, since: shared && snapshot ? snapshot.uptoSeq + 1 : 0 }
     this.moveEpoch(meta, request.epoch)
     for (const member of Object.keys(meta.members)) {
-      meta.sealedKeys[member] = { ...meta.sealedKeys[member], [String(request.epoch)]: request.keys[member] as string }
+      meta.sealedKeys[member] = { ...meta.sealedKeys[member], [String(request.epoch)]: request.keys[member] }
     }
     this.refreshSubscribers(meta, 'the note joined a shared folder')
     if (snapshot && data) await open.log.addJoinSnapshot(snapshot.uptoSeq, request.epoch, data)
@@ -2007,7 +2007,7 @@ export class RoomHub {
 
   private wakeReads(): void {
     for (let i = 0; i < this.waitingReads.length; i += 1) {
-      const waiting = this.waitingReads[i] as { account: string; go: () => void }
+      const waiting = this.waitingReads[i]
       if (!this.turnFree(waiting.account)) continue
       this.waitingReads.splice(i, 1)
       i -= 1

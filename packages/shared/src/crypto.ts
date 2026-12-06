@@ -746,7 +746,7 @@ export async function encryptBlob(key: CryptoKey, plaintext: Uint8Array, blobId:
 export async function decryptBlob(key: CryptoKey, chunks: Uint8Array[], blobId: string): Promise<Bytes> {
   const plain: Bytes[] = []
   for (let index = 0; index < chunks.length; index += 1) {
-    plain.push(await decryptBlobChunk(key, chunks[index] as Uint8Array, blobId, index, chunks.length))
+    plain.push(await decryptBlobChunk(key, chunks[index], blobId, index, chunks.length))
   }
   return concat(...plain)
 }
@@ -991,12 +991,12 @@ export async function totpCode(secret: Bytes, step: number): Promise<string> {
   }
   const key = await crypto.subtle.importKey('raw', secret, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign'])
   const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, counter))
-  const offset = (mac[mac.length - 1] as number) & 0x0f
+  const offset = (mac[mac.length - 1]) & 0x0f
   const binary =
-    (((mac[offset] as number) & 0x7f) << 24) |
-    ((mac[offset + 1] as number) << 16) |
-    ((mac[offset + 2] as number) << 8) |
-    (mac[offset + 3] as number)
+    (((mac[offset]) & 0x7f) << 24) |
+    ((mac[offset + 1]) << 16) |
+    ((mac[offset + 2]) << 8) |
+    (mac[offset + 3])
   return String(binary % 1_000_000).padStart(6, '0')
 }
 

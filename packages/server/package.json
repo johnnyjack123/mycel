@@ -1,6 +1,6 @@
 {
   "name": "@mycel/server",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "main": "src/index.ts",
@@ -19,11 +19,11 @@
   "dependencies": {
     "@fastify/proxy-addr": "^5.1.2",
     "@mycel/shared": "*",
-    "fastify": "^5.12.4",
+    "fastify": "^5.12.8",
     "jose": "^5.9.6",
     "lib0": "^0.2.98",
     "tsx": "^4.19.1",
-    "ws": "^8.18.0"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@types/node": "^22.7.5",

@@ -82,7 +82,7 @@ function randomIndex(): number {
   const byte = new Uint8Array(1)
   for (;;) {
     crypto.getRandomValues(byte)
-    const value = byte[0] as number
+    const value = byte[0]
     if (value < limit) return value % ALPHABET.length
   }
 }

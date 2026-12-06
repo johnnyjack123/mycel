@@ -437,9 +437,9 @@ export class Sharing {
           const others = members.members.filter((member) => member.account !== account)
           const memberKeys = await this.memberKeys(others, { kind: 'note', docId })
           const rotationKeys: Record<string, string> = {}
-          rotationKeys[account] = (await this.keys.sealEpochKeys(docId, [epoch], recipientKey, next))[String(epoch)] as string
+          rotationKeys[account] = (await this.keys.sealEpochKeys(docId, [epoch], recipientKey, next))[String(epoch)]
           for (const [member, key] of memberKeys) {
-            rotationKeys[member] = (await this.keys.sealEpochKeys(docId, [epoch], key, next))[String(epoch)] as string
+            rotationKeys[member] = (await this.keys.sealEpochKeys(docId, [epoch], key, next))[String(epoch)]
           }
           // The note as far as the server's log goes - this device's own last
           // change acknowledged first. The server refuses it when frames
@@ -579,7 +579,7 @@ export class Sharing {
     const tie = await this.nextTie(docId)
     const keys: Record<string, string> = {}
     for (const [member, key] of await this.memberKeys(members, { kind: 'note', docId })) {
-      keys[member] = (await this.keys.sealEpochKeys(docId, [epoch], key, { epoch, tie }))[String(epoch)] as string
+      keys[member] = (await this.keys.sealEpochKeys(docId, [epoch], key, { epoch, tie }))[String(epoch)]
     }
     const rotation: Rotation = { epoch, keys }
     if (tie) rotation.folderEpoch = tie.epoch

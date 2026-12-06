@@ -640,7 +640,7 @@ export class EditorBinding implements PluginValue {
       ranges.push(Decoration.widget({ widget: new CaretWidget(user), side: 1 }).range(head))
     })
     // Drawn on every keystroke; worth a line only when it comes out different.
-    const drawn = `${ranges.filter((range) => range.value.spec.widget).length} of ${awareness.getStates().size - 1}`
+    const drawn = `${ranges.filter((range) => (range.value.spec as { widget?: unknown }).widget).length} of ${awareness.getStates().size - 1}`
     if (drawn !== this.drawnLogged) log.debug(`carets drawn: ${drawn} other(s)`)
     this.drawnLogged = drawn
     return Decoration.set(ranges, true)

@@ -456,7 +456,7 @@ export class Session {
     const versions = Object.keys(KDF_VERSIONS)
       .map(Number)
       .sort((a, b) => b - a)
-    let refusal: unknown = null
+    let refusal: ApiError | null = null
     for (const version of versions) {
       const keys = await derivePasswordKeys(password, salt, version, this.argon2id)
       let response: SessionResponse

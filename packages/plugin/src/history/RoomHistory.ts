@@ -85,7 +85,7 @@ export class Replay {
     let high = this.steps.length
     while (low < high) {
       const middle = (low + high) >> 1
-      if ((this.steps[middle] as HistoryStep).ts <= ts) low = middle + 1
+      if ((this.steps[middle]).ts <= ts) low = middle + 1
       else high = middle
     }
     return low
@@ -102,7 +102,7 @@ export class Replay {
     }
     this.doc.transact(() => {
       while (this.applied < target) {
-        Y.applyUpdate(this.doc, (this.steps[this.applied] as HistoryStep).update)
+        Y.applyUpdate(this.doc, (this.steps[this.applied]).update)
         this.applied += 1
         if (this.applied % CHECKPOINT_EVERY === 0 && !this.checkpoints.has(this.applied)) {
           this.checkpoints.set(this.applied, Y.encodeStateAsUpdate(this.doc))

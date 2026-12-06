@@ -65,6 +65,21 @@ npm run test:vault -- ws://localhost:1235
 - Every change that is installed gets a new version, the same in every `package.json`, `manifest.json` and
   `versions.json` - the plugin's, and their copies at the repository's root, which Obsidian's directory reads
   (`CLAUDE.md`, Conventions; `test:load` checks them).
+- The directory reviews every release automatically with Obsidian's ESLint rules, and an error keeps the plugin from
+  being installed. Check a release with them first - outside the repository, so nothing is added to it:
+
+  ```bash
+  npm i --prefix <somewhere> eslint-plugin-obsidianmd eslint typescript-eslint typescript
+  # <somewhere>/eslint.config.mjs:
+  #   import { defineConfig } from "eslint/config"; import obsidianmd from "eslint-plugin-obsidianmd"
+  #   export default defineConfig([...obsidianmd.configs.recommended,
+  #     { languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: process.cwd() } } }])
+  cd packages/plugin && <somewhere>/node_modules/.bin/eslint --config <somewhere>/eslint.config.mjs src
+  ```
+
+  The review reads the whole repository, the servers' code too, as if it ran in Obsidian: their warnings about Node's
+  modules, timers and the console are expected. Never a `<style>` element (`RuleSheet` for rules made at run time), and
+  no API newer than `minAppVersion` (each has its `@since` in `obsidian.d.ts`).
 
 ## How it works
 
