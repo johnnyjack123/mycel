@@ -64,7 +64,24 @@ docker compose exec mycel mycel invite     # a code for one new account
 
 Your devices reach it as `ws://<host>:1234`, or as `wss://<your domain>` behind a reverse proxy with TLS. The proxy
 must pass WebSocket upgrades on `/vault/` and `/relay` and allow request bodies of 64 MB; set `MYCEL_TRUST_PROXY` to
-the proxy's address. Everything else - updates, accounts, quotas, what the server can see - is in
+the proxy's address.
+
+What you run on the server later, in its folder:
+
+```bash
+docker compose exec mycel mycel invite                    # a code for one new account, valid once
+docker compose exec mycel mycel user list                 # every account by id: created, recovery code, 2FA, backup keys;
+                                                          # each vault's id, size and last change
+docker compose exec mycel mycel user remove <accountId>   # remove an account; whoever it shared with keeps a copy
+docker compose exec mycel mycel user 2fa-off <accountId>  # someone lost their phone and has no recovery code
+docker compose exec mycel mycel vault remove <vaultId>    # delete one vault: locked at once, restorable for 7 days
+docker compose exec mycel mycel vault restore <vaultId>   # take it back within those 7 days
+docker compose pull && docker compose up -d               # update the server; ./data stays
+docker compose logs -f mycel                              # follow its log
+```
+
+Back up the folder `./data` with `.env`: it is everything the server holds. Names are never listed - everyone finds
+their account id and vault id in the plugin's settings. Quotas, what the server can see, and running it without Docker:
 [`docs/SERVER.md`](docs/SERVER.md).
 
 **2. Install the plugin.** In Obsidian: *Settings → Community plugins → Browse*, search for *Mycel*. Or by hand: unzip
@@ -75,6 +92,50 @@ the proxy's address. Everything else - updates, accounts, quotas, what the serve
 code and a strong password. **Write down the recovery code it shows** - nobody can reset your password, not even the
 server's admin. On every other device, sign in with the same name, password and vault name.
 
+**4. Optional: a backup server.** A small server of your own - a NAS, a home server, a Raspberry Pi, or the sync
+server's machine - that backs your vault up on a schedule:
+
+- It pulls the vault from the sync server, decrypts it in its memory and hands it to [restic](https://restic.net),
+  which encrypts it again into a repository - on the backup server, or in a cloud (S3, B2, SFTP, and through rclone
+  Google Drive, OneDrive, Dropbox, Nextcloud and most others). Every backup is kept for as long as you choose, and
+  checked after it is made. If you like, a decrypted copy of the newest state is kept on it too, openable as a vault.
+- It connects to the sync server itself, so nothing needs to be opened up for it; the sync server only relays,
+  encrypted between your device and the backup server. It reads a vault and never writes: a stolen backup server
+  cannot change a note. But whoever runs it can read every vault on it - it is for you or your household.
+- The Time Machine reaches into its backups too, for moments the history on the sync server no longer holds.
+
+On a Linux machine with Docker, the installer asks for the sync server's address and the backup server's folders,
+starts it and makes an invitation:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/main/install/backup.sh -o install-backup.sh
+bash install-backup.sh
+```
+
+Then in Obsidian, *Settings → Mycel → Backups*: *Connect a backup server…* with the invitation and your password, and
+set up the backup task - where the repository lies, its password (**write it down**: without it nobody can read the
+backups), how long backups are kept and when they run.
+
+What you run on the backup server later, in its folder:
+
+```bash
+alias backup='docker compose -f docker-compose.backup.yml'   # once per shell, to save typing
+
+backup exec mycel-backup mycel-backup invite Anna     # an invitation for Anna: connects one vault, once, within 7 days
+backup exec mycel-backup mycel-backup invites         # the invitations not used yet
+backup exec mycel-backup mycel-backup revoke <id>     # withdraw an invitation
+backup exec mycel-backup mycel-backup vaults          # the vaults connected: whose, the last backup, their folders
+backup exec mycel-backup mycel-backup disconnect <vault>  # back a vault up no more; its backups stay
+backup exec mycel-backup mycel-backup status          # whether it reaches the sync server - and why not
+backup exec mycel-backup mycel-backup check           # try the way to the sync server, step by step
+backup exec mycel-backup rclone config                # set up a cloud for rclone (Google Drive, OneDrive, ...)
+backup pull && backup up -d                           # update it; backups and connections stay
+backup logs -f                                        # follow its log
+```
+
+Its folders, a cloud through rclone, and restoring with restic on any computer, without Obsidian:
+[`docs/BACKUP.md`](docs/BACKUP.md).
+
 ## Good to know
 
 - **Two versions of a note**: what you type merges by itself. Both versions are kept only when a note changed as a
@@ -84,8 +145,6 @@ server's admin. On every other device, sign in with the same name, password and 
   red while something waits to be sent, orange when it cannot sync and says why. Click it for the note's menu.
 - **Everything else** is in the note's "…" menu, the right-click menu under *Mycel*, the command palette and the
   plugin's settings. *Copy the log* is for bug reports; the log never contains the text of a note.
-- **Backups with a backup server**: [`docs/BACKUP.md`](docs/BACKUP.md) - installed the same way, with
-  [`install/backup.sh`](install/backup.sh).
 
 ## Privacy and limits
 
