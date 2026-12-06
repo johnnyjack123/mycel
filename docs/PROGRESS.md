@@ -93,6 +93,13 @@ the user runs the new setup and reports back. Each finding or wish was a version
    plugin submitted at community.obsidian.md. Its automatic review found two errors and warnings, fixed as 1.0.1 (2026-12-06,
    `docs/CHANGELOG.md`); the review reads the newest release. Check a release with Obsidian's rules first
    (`eslint-plugin-obsidianmd`, `docs/DEVELOPMENT.md`).
+4. **With the next release, 1.1.0** (the user, 2026-12-06): the installers and what they fetch go into the release too -
+   `install/server.sh`, `install/backup.sh`, `docker-compose.yml`, `docker-compose.backup.yml`, `docs/server.env` and
+   `docs/backup.env` as release files (the `publish` job in `build.yml`). The installers then take the compose file from
+   `releases/latest/download/` instead of `main` (`MYCEL_REF` still names another), and the README, `docs/SERVER.md` and
+   `docs/BACKUP.md` give the installer's address as `releases/latest/download/install-server.sh` (and `-backup.sh`). Until
+   then someone installing fetches the scripts from `main`, which is what is being developed; the image they start is the
+   release's (`latest`).
 
 ### Confirmed on devices
 
