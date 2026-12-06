@@ -54,7 +54,9 @@ npm run test:vault -- ws://localhost:1235
 
 ## Releases and CI
 
-`.github/workflows/build.yml` builds and tests everything on every push.
+`.github/workflows/build.yml` builds and tests everything on every push. The plugin's build and four groups of suites
+run side by side - the backup server's, the audits in two halves, and everything else -, each about seven minutes;
+releases and images follow once all of them passed. A suite that is added goes into the group that is shortest then.
 
 - Every push to `main` refreshes the **`latest-build`** pre-release: `mycel-<version>.zip` (the plugin folder, for a
   first install into `<vault>/.obsidian/plugins/`), `mycel-<version>-update.zip` (the three files, to unzip over an
