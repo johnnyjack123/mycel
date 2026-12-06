@@ -203,7 +203,7 @@ export class Notice extends ObsidianNotice {
     // Read before Obsidian takes the fragment's nodes into its own notice, which
     // leaves it empty: a notice with a button never reached the center (0.8.14).
     const text = textOf(message)
-    super(message as string, duration)
+    super(message, duration)
     this.entry = notices.add(text, action)
   }
 }

@@ -15,7 +15,7 @@ export function totpCode(secret: Buffer, step: number): string {
   const counter = Buffer.alloc(8)
   counter.writeBigUInt64BE(BigInt(step))
   const mac = createHmac('sha1', secret).update(counter).digest()
-  const offset = (mac[mac.length - 1] as number) & 0x0f
+  const offset = (mac[mac.length - 1]) & 0x0f
   const binary = mac.readUInt32BE(offset) & 0x7fffffff
   return String(binary % 1_000_000).padStart(6, '0')
 }

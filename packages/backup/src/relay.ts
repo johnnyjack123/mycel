@@ -145,7 +145,7 @@ export class RelayLink {
   private retry(why: string, generic = false): void {
     this.changed({ connected: false, error: generic && this.explained ? `${why}: ${this.explained}` : why })
     if (this.stopped || this.wanted.size === 0) return
-    const pause = BACKOFF_MS[Math.min(this.attempt, BACKOFF_MS.length - 1)] as number
+    const pause = BACKOFF_MS[Math.min(this.attempt, BACKOFF_MS.length - 1)]
     // With the pauses growing to a minute, this says so at most once a minute.
     log.warn(`the sync server at ${relayUrl(this.server)} cannot be reached: ${why}; trying again in ${pause / 1000} s`)
     this.attempt += 1

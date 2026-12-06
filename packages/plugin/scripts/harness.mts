@@ -27,7 +27,8 @@ rangeProto.getClientRects ??= () => []
 // Imported after the DOM globals exist; CodeMirror reads them at module scope.
 const { userColor } = await import('@mycel/shared')
 const { toBase64 } = await import('@mycel/shared/crypto')
-const { ConnectApi, fetchHttp } = await import('../src/account/api.js')
+const { ConnectApi } = await import('../src/account/api.js')
+const { fetchHttp } = await import('./fetch-http.mjs')
 const { Session, VaultDeletedError } = await import('../src/account/Session.js')
 const { probeServer } = await import('../src/account/probe.js')
 const { KeyReplacement } = await import('../src/account/KeyReplacement.js')

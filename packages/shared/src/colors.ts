@@ -19,5 +19,5 @@ export function userColor(seed: string): UserColor {
   for (let index = 0; index < seed.length; index += 1) {
     hash = (hash * 31 + seed.charCodeAt(index)) >>> 0
   }
-  return PALETTE[hash % PALETTE.length] as UserColor
+  return PALETTE[hash % PALETTE.length]
 }

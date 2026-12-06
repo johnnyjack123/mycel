@@ -212,7 +212,7 @@ export class Folders {
   /** Folders whose first pass since opening is still to come: the one that looks for what a crash left. */
   private readonly fresh = new Set<string>()
   private readonly toldReader = new Set<string>()
-  private readonly mootWaiters = new Set<() => void>()
+  private readonly mootWaiters = new Set<(stopping?: boolean) => void>()
   private readonly peopleCache = new Map<string, { at: number; names: string[]; strangers: number }>()
   /** Folders this device is leaving or keeping as its own: their end is no news here. */
   private readonly parting = new Map<string, 'leave' | 'detach'>()
@@ -510,7 +510,7 @@ export class Folders {
     const opened: OpenFolder = { index, local, cursor }
     this.open.set(folderId, opened)
     this.fresh.add(folderId)
-    this.socket.register(folderRoom(folderId), index.doc, {
+    void this.socket.register(folderRoom(folderId), index.doc, {
       crypto: this.keys.folderRoomCrypto(folderId, folder.owner ?? null),
       cursor,
       create: !folder.owner,
@@ -518,9 +518,9 @@ export class Folders {
     })
     index.onChange(() => {
       this.wakeMoot()
-      this.schedule(folderId)
+      void this.schedule(folderId)
     })
-    this.schedule(folderId)
+    void this.schedule(folderId)
     return opened
   }
 
@@ -1010,7 +1010,7 @@ export class Folders {
         targets.add(move.to.slice(0, move.to.length - lay.length - 1))
       }
       if (targets.size === 0) continue
-      const moved = targets.size === 1 ? (Array.from(targets)[0] as string) : ''
+      const moved = targets.size === 1 ? (Array.from(targets)[0]) : ''
       if (!moved || !this.isFolder(moved)) {
         if (targets.size > 1) log.info(`${folder.path}: some of its notes went elsewhere than the rest (${odd.slice(0, 3).join('; ')}); not the folder moving`)
         continue
@@ -1325,7 +1325,7 @@ export class Folders {
   }
 
   private wakeMoot(stopping = false): void {
-    for (const check of Array.from(this.mootWaiters)) (check as (stopping?: boolean) => void)(stopping)
+    for (const check of Array.from(this.mootWaiters)) check(stopping)
   }
 
   /** Whether the server names a folder of this vault in an epoch below the one this account knows it in; unknown counts as no. */
@@ -1509,7 +1509,7 @@ export class Folders {
   private async sealForMembers(docId: string, members: string[], epoch: number, tie: FolderTie | null): Promise<Record<string, string>> {
     const keys: Record<string, string> = {}
     for (const [member, key] of await this.sharing.memberKeys(members.map((account) => ({ account })), { kind: 'note', docId })) {
-      keys[member] = (await this.keys.sealEpochKeys(docId, [epoch], key, { epoch, tie }))[String(epoch)] as string
+      keys[member] = (await this.keys.sealEpochKeys(docId, [epoch], key, { epoch, tie }))[String(epoch)]
     }
     return keys
   }
@@ -1900,7 +1900,7 @@ export class Folders {
     const staying = state.members.filter((member) => member.account !== leaving)
     const keys: Record<string, string> = {}
     for (const [member, key] of await this.sharing.memberKeys(staying, { kind: 'folder', folderId })) {
-      keys[member] = (await this.keys.sealFolderKeys(folderId, [epoch], key))[String(epoch)] as string
+      keys[member] = (await this.keys.sealFolderKeys(folderId, [epoch], key))[String(epoch)]
     }
     const notes: Record<string, NoteRotation> = {}
     for (const note of this.ownNotesIn(folderId, state)) {

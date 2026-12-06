@@ -1277,7 +1277,7 @@ export class MycelSettingTab extends PluginSettingTab {
         const known = new Set(entries.slice(-meanwhile.length - 1))
         if (entries.length > 0) placeholder.remove()
         else placeholder.setText('Nothing logged today or yesterday.')
-        for (let i = entries.length - 1; i >= 0; i -= 1) view.append(render(entries[i] as string))
+        for (let i = entries.length - 1; i >= 0; i -= 1) view.append(render(entries[i]))
         read = true
         for (const entry of meanwhile) if (!known.has(entry)) add(entry)
       })

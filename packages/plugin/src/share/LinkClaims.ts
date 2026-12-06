@@ -263,7 +263,7 @@ export class LinkClaims {
     if (previous) for (const timer of [previous.settleTimer, previous.askTimer, previous.viewTimer]) if (timer !== null) window.clearTimeout(timer)
     const watched: Watched = { handle, pending: new Set(), elsewhere: new Set(), settleTimer: null, askTimer: null, viewTimer: null, view: null, version: 0 }
     this.notes.set(docId, watched)
-    handle.ytext.observe((event, transaction) => this.changed(docId, watched, event.delta as never, transaction.origin))
+    handle.ytext.observe((event, transaction) => this.changed(docId, watched, event.delta, transaction.origin))
     claimsOf(handle).observe(() => this.scheduleView(docId, watched))
     if (this.covers(docId)) this.scheduleView(docId, watched)
   }

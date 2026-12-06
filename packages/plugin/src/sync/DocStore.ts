@@ -428,7 +428,7 @@ export class DocStore {
     this.indexStore = store
     await store.whenSynced
     this.indexCursor = await LocalCursor.load(store)
-    this.socket.register(indexRoom(this.options.vaultId), this.index.doc, {
+    void this.socket.register(indexRoom(this.options.vaultId), this.index.doc, {
       crypto: this.access.indexCrypto,
       cursor: this.indexCursor
     })
@@ -532,7 +532,7 @@ export class DocStore {
     let next = 0
     const worker = async (): Promise<void> => {
       while (!this.stopped && next < items.length) {
-        const item = items[next] as T
+        const item = items[next]
         next += 1
         try {
           await task(item)
@@ -1129,7 +1129,7 @@ export class DocStore {
         await this.recordAgreement(docId, file, local)
         return
 
-      case 'adopt-remote':
+      case 'adopt-remote': {
         // Text this device wrote itself a moment ago needs no copy, nor does a
         // save the document went on from, and while someone types elsewhere
         // every write is superseded by the next one - a backup each time
@@ -1145,6 +1145,7 @@ export class DocStore {
         // unasked. Worth a look like any merge of two unrelated versions.
         if (base === null && local.length > 0) this.review(docId, file.path, 'no-base', local, remote, remote, before)
         return
+      }
 
       case 'merge': {
         await this.backups.captureBoth(file.path, local, remote)
@@ -1393,7 +1394,7 @@ export class DocStore {
         const entry = this.index.entry(docId)
         return `${entry?.owner ?? ''}|${entry?.folder ?? ''}`
       }
-      const keeping = placeOf(duplicate.docIds[0] as string)
+      const keeping = placeOf(duplicate.docIds[0])
       for (const other of duplicate.docIds.filter((docId) => placeOf(docId) !== keeping)) await this.moveAside(other, path)
       const docIds = duplicate.docIds.filter((docId) => placeOf(docId) === keeping)
       if (docIds.length < 2) continue

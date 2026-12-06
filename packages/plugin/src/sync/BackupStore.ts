@@ -128,7 +128,7 @@ export class BackupStore {
           day,
           file,
           kind: match[3] as BackupKind,
-          note: match[2] as string
+          note: match[2]
         })
       }
     }

@@ -257,7 +257,7 @@ async function pool<T>(items: T[], task: (item: T) => Promise<void>): Promise<vo
   let next = 0
   const worker = async (): Promise<void> => {
     while (next < items.length) {
-      const item = items[next] as T
+      const item = items[next]
       next += 1
       await task(item)
     }

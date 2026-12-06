@@ -8,6 +8,24 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.0 - released (2026-12-05)
 
+- **1.0.1** (2026-12-06, branch `fix/community-review`) - **what the community directory's automatic review found.**
+  Plugin, and the server's dependencies.
+  - **No style elements any more** (its two errors, the first): the marks in the file explorer - notes to compare, shared
+    folders, what the Time Machine greys out - are rules by path, which no stylesheet file can know. They now go into a
+    constructed stylesheet the document adopts (`RuleSheet`) instead of a `<style>` element. A system web view without
+    constructed stylesheets (iOS before 16.4) shows no marks and logs so.
+  - **Obsidian 1.8.7 or newer** (the second): the keys in Obsidian's local storage (`app.loadLocalStorage`) need it,
+    while the manifest said 1.7.2. `versions.json` names 1.8.7 for 1.0.0 too, which needed it as well.
+  - **The server's dependencies updated** past their advisories: fastify 5.12.8 (a denial of service through HTTP/2
+    trailers, a header check bypassed), fast-uri, and ws 8.23.1 (memory exhausted through pongs).
+  - **Its warnings in the plugin's code**: promises left running on purpose marked as such (`void`), `onunload` no longer
+    returns a promise Obsidian would drop (`unloading` holds it, for the tests), the console shows errors and warnings
+    only (the rest at its verbose level, all of it in the log file as before), `noticeEl` replaced by `messageEl`, type
+    assertions that changed nothing removed (in the server and the backup server too), and the `fetch` client the tests
+    use moved out of the plugin into `scripts/`. What stays: the server's and the backup server's code is read as if
+    it ran in Obsidian - Node's modules, its timers, its console -, and `setWarning` and `display` would need Obsidian
+    1.13. Checked with Obsidian's own rules (`eslint-plugin-obsidianmd` 0.6.0, its recommended config) before release.
+
 - **1.0.0** (2026-12-05, branch `feat/release-1.0.0`, tagged `1.0.0`; the user: "now we are really ready for v1.0.0") - **the first release.** Everything of 0.9, verified on the user's devices, the audits before it done
   (`docs/AUDIT8.md` to `docs/AUDIT10.md`). The plugin only.
   - **A README for users**, as Obsidian's community directory shows it (the user's wishes): at the top, that Mycel is

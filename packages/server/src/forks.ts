@@ -68,7 +68,7 @@ export class ForkStore {
         if (!match) continue
         try {
           const record = JSON.parse(await readFile(join(this.dir(account), name), 'utf8')) as ForkRecord
-          this.of(account).set(match[1] as string, record)
+          this.of(account).set(match[1], record)
         } catch (error) {
           console.error(`[mycel] a fork record of ${account} could not be read`, error)
         }

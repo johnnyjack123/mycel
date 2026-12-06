@@ -280,7 +280,7 @@ export class AttachmentStore {
     let next = 0
     const worker = async (): Promise<void> => {
       while (!this.stopped && next < items.length) {
-        const item = items[next] as T
+        const item = items[next]
         next += 1
         try {
           await task(item)

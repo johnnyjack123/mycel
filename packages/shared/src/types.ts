@@ -616,7 +616,7 @@ export function scheduleHours(task: Pick<BackupTaskSetting, 'everyHours' | 'at'>
     const days = scheduleDays(task.at)
     let longest = 0
     days.forEach((day, index) => {
-      const next = days[(index + 1) % days.length] as number
+      const next = days[(index + 1) % days.length]
       longest = Math.max(longest, (next - day + 7) % 7 || 7)
     })
     return longest * 24

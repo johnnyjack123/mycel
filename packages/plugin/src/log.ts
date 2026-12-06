@@ -104,7 +104,7 @@ export class Log {
       const oldest = day(now - KEEP_DAYS * DAY_MS)
       for (const path of (await files.list(dir)).files) {
         const match = /connect-(\d{4}-\d{2}-\d{2})\.log$/.exec(path)
-        if (match && (match[1] as string) < oldest) await files.remove(path)
+        if (match && (match[1]) < oldest) await files.remove(path)
       }
     } catch (error) {
       console.warn(`${PREFIX} preparing the log folder failed`, error)
@@ -132,7 +132,7 @@ export class Log {
     const args = detail === undefined ? [`${PREFIX} ${message}`] : [`${PREFIX} ${message}`, detail]
     if (level === 'error') console.error(...args)
     else if (level === 'warn') console.warn(...args)
-    else if (level === 'info') console.info(...args)
+    // Obsidian's guidelines: by default the console shows errors and warnings only, so the rest goes to its verbose level.
     else console.debug(...args)
     const now = Date.now()
     const line = `${new Date(now).toISOString()} ${level.toUpperCase().padEnd(5)} ${message}${detail === undefined ? '' : ` ${describe(detail)}`}`

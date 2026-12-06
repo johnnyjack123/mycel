@@ -89,7 +89,7 @@ export class NoteHistory {
   /** When the last change up to `ts` was made; null before the history begins. */
   changedAt(ts: number): number | null {
     const count = this.replayer().countAt(ts)
-    if (count > 0) return (this.steps[count - 1] as HistoryStep).ts
+    if (count > 0) return (this.steps[count - 1]).ts
     return this.base ? this.base.ts : null
   }
 
@@ -125,7 +125,7 @@ export class NoteHistory {
     if (this.base) sessions.push({ seq: this.base.seq, ts: this.base.ts, from: this.base.ts, count: 0 })
     let from: number | null = null
     for (let i = 0; i < this.steps.length; i += 1) {
-      const step = this.steps[i] as HistoryStep
+      const step = this.steps[i]
       const next = this.steps[i + 1]
       from ??= step.ts
       // With no pause at all, every change is a tick - those of the same moment one: nothing lies between them.

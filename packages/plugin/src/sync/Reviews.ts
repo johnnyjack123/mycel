@@ -154,7 +154,7 @@ export class MergeDraft {
   }
 
   passage(index: number): Passage {
-    return this.passages[index] as Passage
+    return this.passages[index]
   }
 
   lines(side: Side): string[] {

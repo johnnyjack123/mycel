@@ -143,7 +143,7 @@ export class KeyReplacement {
       after: new KeyRing(vault, this.unlocked, this.api, memoryStore())
     }
     // Only the account's own rooms are written anew, and its folders' keys derive from its vault key.
-    for (const ring of Object.values(rings)) ring.setFolderOwnership(() => true)
+    for (const ring of [rings.before, rings.after]) ring.setFolderOwnership(() => true)
     // Which folder each note is in, as the index says - rewritten before the notes: the server's tie alone chose a
     // note's new key, and could have a private note written under a key a folder's member holds (audit 2, M12). A room
     // the index does not name holds nothing of this vault's: a folder's writer made it in the folder - a note of theirs
@@ -152,7 +152,7 @@ export class KeyReplacement {
     let entries: Y.Map<IndexEntry> | null = null
     this.named = (docId) => entries?.has(docId) === true
     const folderOf = (docId: string): string | null => (this.named(docId) ? (entries?.get(docId)?.folder ?? null) : (this.unnamed.get(docId) ?? null))
-    for (const ring of Object.values(rings) as KeyRing[]) ring.setNoteFolders(folderOf)
+    for (const ring of [rings.before, rings.after]) ring.setNoteFolders(folderOf)
     const lock = await this.lock(vault, rings.after)
     try {
       const rooms = (await this.api.ownedRooms(vault.vaultId)).rooms
@@ -454,7 +454,7 @@ export class KeyReplacement {
       const recipient = this.recipient(settings, room, member, folder, true)
       if (!recipient) continue
       const sealed = await sealAll([epoch], recipient, { epoch, tie })
-      rotation.keys[member] = sealed[String(epoch)] as string
+      rotation.keys[member] = sealed[String(epoch)]
     }
   }
 

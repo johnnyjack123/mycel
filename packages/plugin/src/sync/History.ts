@@ -87,7 +87,7 @@ const STORE = 'entries'
 function request<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
+    req.onerror = () => reject(req.error ?? new Error('an IndexedDB request failed'))
   })
 }
 
@@ -115,7 +115,7 @@ export function indexedDbHistory(vaultId: string): HistoryStore {
         }
         resolve(db)
       }
-      open.onerror = () => reject(open.error)
+      open.onerror = () => reject(open.error ?? new Error('opening the local history failed'))
     })
     opened = made
     return made

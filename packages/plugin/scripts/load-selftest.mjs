@@ -322,7 +322,7 @@ if (exported) {
       registered.documentListeners
     )
     try {
-      await instance.onunload()
+      await instance.onunload(); await instance.unloading
       check(true, 'onunload runs')
     } catch (error) {
       check(false, 'onunload runs', error?.stack ?? String(error))
@@ -345,7 +345,7 @@ if (exported) {
     session.openVault = async () => ({ vaultId: 'vault', name: 'Test vault', key: new Uint8Array(32) })
     const starting = Promise.all(registered.layoutReady.map((callback) => callback()))
     await new Promise((resolve) => setTimeout(resolve, 20))
-    await instance.onunload()
+    await instance.onunload(); await instance.unloading
     answer({ accountId: 'account', username: 'someone', accountSecret: new Uint8Array(32), bundle: { vaults: [] } })
     await starting
     await new Promise((resolve) => setTimeout(resolve, 50))
@@ -449,7 +449,7 @@ if (exported) {
       'what it agreed on and how it met the vault are gone'
     )
     check(!started, 'and nothing started to sync meanwhile')
-    await instance.onunload()
+    await instance.onunload(); await instance.unloading
   } catch (error) {
     check(false, 'a disconnect stopped half way is carried on at the next start', error?.stack ?? String(error))
   } finally {
@@ -549,7 +549,7 @@ if (exported) {
       'taken back on another device: the kept session is signed in again, and syncs',
       back
     )
-    await first.instance.onunload()
+    await first.instance.onunload(); await first.instance.unloading
 
     registered.layoutReady.length = 0
     const signedIn = await make(deletedVault())
@@ -559,7 +559,7 @@ if (exported) {
       'a sign-in meanwhile - its keys replace the kept ones - keeps the card, and its session to take the vault back',
       signedIn.stored()
     )
-    await signedIn.instance.onunload()
+    await signedIn.instance.onunload(); await signedIn.instance.unloading
 
     registered.layoutReady.length = 0
     answers.bundle = {
@@ -579,7 +579,7 @@ if (exported) {
       'its data gone from the server: the card and the kept session go, and nothing syncs',
       { stored: gone.stored(), keys: Array.from(raw.keys()) }
     )
-    await gone.instance.onunload()
+    await gone.instance.onunload(); await gone.instance.unloading
   } catch (error) {
     check(false, "a deleted vault's session kept while the device looks signed out", error?.stack ?? String(error))
   } finally {

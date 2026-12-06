@@ -40,7 +40,8 @@ export type JoinChoice = 'merge' | 'server' | 'here' | 'later'
 export type JoinStage = 'compare' | 'backup' | 'apply'
 
 /** Paths of notes or of files, by how the two sides hold them. */
-export interface JoinSide {
+// Types, not interfaces: a type is indexable, so `Object.values` knows every list is one of paths.
+export type JoinSide = {
   same: string[]
   different: string[]
   /** On both, but the server's copy could not be had in time: not compared. */
@@ -54,7 +55,7 @@ export interface JoinSide {
  * base, so each keeps every line of both sides (invariant 3). Told apart before anything is
  * merged, so the window can say how much merges by itself and how much is worth a look.
  */
-export interface JoinMerges {
+export type JoinMerges = {
   /** The server's version holds every line of this vault's: the note becomes the server's. */
   server: string[]
   /** This vault's version holds every line of the server's: the note stays as it is here. */
@@ -147,7 +148,7 @@ async function pool<T>(items: T[], stopped: () => boolean, task: (item: T) => Pr
   let next = 0
   const worker = async (): Promise<void> => {
     while (!stopped() && next < items.length) {
-      const item = items[next] as T
+      const item = items[next]
       next += 1
       await task(item)
     }
@@ -289,7 +290,7 @@ export class Joining {
    * be a delete made here, for everyone -, and what only this vault has goes to the trash.
    */
   private async takeServers(plan: JoinPlan): Promise<{ taken: number; trashed: number; notTaken: string[] }> {
-    const { app, store, attachments, host, leaving } = this.parts
+    const { app, store, attachments, host } = this.parts
     const notes = [...plan.notes.different, ...plan.notes.unknown]
     const files = plan.files.different
     const only = [...plan.notes.onlyHere, ...plan.files.onlyHere]
@@ -323,7 +324,7 @@ export class Joining {
       const file = app.vault.getAbstractFileByPath(path)
       if (file instanceof TFile) {
         try {
-          leaving(path)
+          this.parts.leaving(path)
           await app.fileManager.trashFile(file)
           trashed += 1
           log.info(`${path}: only this vault had it, moved to the trash`)

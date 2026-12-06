@@ -61,7 +61,7 @@ function v4(address: string): number[] | null {
 
 /** Whether an address lies in a network of its own - loopback, private, link-local, shared, multicast, reserved. */
 export function isInternalAddress(address: string): boolean {
-  const ip = address.toLowerCase().replace(/^\[|\]$/g, '').split('%')[0] as string
+  const ip = address.toLowerCase().replace(/^\[|\]$/g, '').split('%')[0]
   const four = v4(ip)
   if (four) {
     const [a, b] = four as [number, number, number, number]
@@ -81,12 +81,12 @@ export function isInternalAddress(address: string): boolean {
   if (isIP(ip) !== 6) return false
   if (ip === '::' || ip === '::1') return true
   const mapped = /^::(?:ffff:)?(\d+\.\d+\.\d+\.\d+)$/.exec(ip)
-  if (mapped) return isInternalAddress(mapped[1] as string)
+  if (mapped) return isInternalAddress(mapped[1])
   // An IPv4 address inside IPv6 written in hex, as `new URL` writes `[::ffff:169.254.169.254]` (audit 2, M5).
   const hex = /^::(?:ffff:)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(ip)
   if (hex) {
-    const high = parseInt(hex[1] as string, 16)
-    const low = parseInt(hex[2] as string, 16)
+    const high = parseInt(hex[1], 16)
+    const low = parseInt(hex[2], 16)
     return isInternalAddress(`${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`)
   }
   const first = parseInt(ip.split(':')[0] || '0', 16)

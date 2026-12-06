@@ -67,7 +67,7 @@ export function additiveEdits(remote: string, local: string): TextEdit[] {
 function applyEditsToText(source: string, edits: TextEdit[]): string {
   let result = source
   for (let i = edits.length - 1; i >= 0; i -= 1) {
-    const edit = edits[i] as TextEdit
+    const edit = edits[i]
     result = result.slice(0, edit.from) + edit.insert + result.slice(edit.to)
   }
   return result

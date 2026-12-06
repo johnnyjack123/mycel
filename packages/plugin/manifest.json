@@ -1,8 +1,8 @@
 {
   "id": "mycel",
   "name": "Mycel",
-  "version": "1.0.0",
-  "minAppVersion": "1.7.2",
+  "version": "1.0.1",
+  "minAppVersion": "1.8.7",
   "description": "Syncs your vault - notes and attachments - across your devices and lets you share notes and folders for live collaboration, using CRDTs.",
   "author": "johnnyjack123",
   "authorUrl": "https://github.com/johnnyjack123",

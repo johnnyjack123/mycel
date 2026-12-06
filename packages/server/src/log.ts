@@ -368,7 +368,7 @@ export class RoomLog {
    */
   async append(epoch: number, data: Uint8Array, ts = Date.now()): Promise<Frame> {
     const [frame] = await this.appendAll(epoch, [data], ts)
-    return frame as Frame
+    return frame
   }
 
   /** Several frames at once, with one sync - a detached note's history. */

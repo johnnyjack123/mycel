@@ -1,4 +1,5 @@
 import type { LockScope } from '../sync/VaultLock.js'
+import { RuleSheet } from '../ruleSheet.js'
 
 // The file explorer while something is locked (`docs/TIMEMACHINE.md`, the third
 // round). Its events are caught before Obsidian's own handlers see them - on the
@@ -41,7 +42,7 @@ export function dimRule(scope: LockScope): string {
 }
 
 export class ExplorerGuard {
-  private readonly style: HTMLStyleElement
+  private readonly sheet: RuleSheet
   private shown = ''
 
   constructor(
@@ -49,7 +50,7 @@ export class ExplorerGuard {
     private readonly policy: () => ExplorerPolicy | null,
     private readonly refused: (why: string) => void
   ) {
-    this.style = doc.head.createEl('style', { attr: { id: 'mycel-explorer-guard' } })
+    this.sheet = new RuleSheet(doc)
   }
 
   /** Starts catching; the function returned stops it and greys nothing any more. */
@@ -67,7 +68,8 @@ export class ExplorerGuard {
       this.doc.removeEventListener('contextmenu', changing, true)
       this.doc.removeEventListener('dragstart', changing, true)
       this.doc.removeEventListener('dblclick', changing, true)
-      this.style.remove()
+      this.sheet.clear()
+      this.shown = ''
     }
   }
 
@@ -77,7 +79,7 @@ export class ExplorerGuard {
     const rule = scope ? dimRule(scope) : ''
     if (rule === this.shown) return
     this.shown = rule
-    this.style.textContent = rule
+    this.sheet.set(rule)
   }
 
   private entry(event: Event): { path: string; folder: boolean } | null {
