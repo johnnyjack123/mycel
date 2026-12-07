@@ -1,10 +1,29 @@
 import type { FolderTie } from '@mycel/shared'
-import { aesKey, epochKeyContext, frameVerdict, splitSealed, unseal, verifySealed, type Bytes, type FrameVerdict, type OpenedFrame } from '@mycel/shared/crypto'
+import {
+  aesKey,
+  epochKeyContext,
+  frameVerdict,
+  fromBase64,
+  packSignedFrame,
+  packSignedPresence,
+  splitSealed,
+  unpackFrame,
+  unseal,
+  verifyPresence,
+  verifySealed,
+  verifyWriterCert,
+  type Bytes,
+  type FrameVerdict,
+  type OpenedFrame,
+  type WriterCert
+} from '@mycel/shared/crypto'
 import type { CheckedPresence, RoomCrypto } from '../../../plugin/src/sync/VaultSocket.js'
 import type { LinkSession } from './session.js'
 
 /** How long before the keys are asked for again for an epoch the link had none of. */
 const ASK_AGAIN_MS = 2_000
+/** Presence older or newer than this is dropped: sent again, it would show a caret where nobody is any more. */
+const PRESENCE_SKEW_MS = 30 * 60 * 1000
 
 /**
  * The keys of one room as a link's guest holds them (1.1): an epoch's key only when the room's owner - as the link's
@@ -88,9 +107,22 @@ export class LinkRoomCrypto implements RoomCrypto {
     }
   }
 
-  /** Nothing goes out from a link that may only read; editing comes with stage 2. */
-  pack(): Promise<Bytes | null> {
-    return Promise.resolve(null)
+  /**
+   * The owner's certificate that this link may write in an epoch, which came sealed with the epoch's key; null for a
+   * link that may only read, and while the key of that epoch has not come. Read only from a key that opened: its
+   * signature covers the certificate.
+   */
+  private async certFor(epoch: number): Promise<WriterCert | null> {
+    if (this.session.role !== 'write' || !(await this.key(epoch))) return null
+    const cert = splitSealed(this.sealed[String(epoch)] ?? '')?.cert
+    return cert ? { signingKey: this.session.signing.publicKey, signature: fromBase64(cert) } : null
+  }
+
+  /** A change of the guest's, signed with the link's own key and the owner's certificate; null while it may not write. */
+  async pack(epoch: number, authorTs: number, update: Uint8Array): Promise<Bytes | null> {
+    const cert = await this.certFor(epoch)
+    if (!cert) return null
+    return packSignedFrame(this.session.signing.privateKey, this.room, epoch, this.self, cert, authorTs, update)
   }
 
   check(kind: 'frame' | 'snapshot', _seq: number, epoch: number, frame: OpenedFrame): Promise<FrameVerdict> {
@@ -98,12 +130,27 @@ export class LinkRoomCrypto implements RoomCrypto {
     return frameVerdict(bundle.ownerSigningKey, bundle.owner, this.room, epoch, this.ties[String(epoch)] ?? null, kind, frame)
   }
 
-  /** A guest who may only read draws nobody's caret and sends none. */
-  packPresence(): Promise<Bytes | null> {
-    return Promise.resolve(null)
+  /** The guest's caret, signed as a change is; a guest who may only read sends none, as a reader sends none. */
+  async packPresence(epoch: number, update: Uint8Array): Promise<Bytes | null> {
+    const cert = await this.certFor(epoch)
+    if (!cert) return null
+    return packSignedPresence(this.session.signing.privateKey, this.room, epoch, this.self, cert, Date.now(), update)
   }
 
-  checkPresence(): Promise<CheckedPresence | null> {
-    return Promise.resolve(null)
+  /**
+   * Someone else's caret, drawn only for whom this page can tell: the owner the bundle names, by their signature, and
+   * anyone the owner certified to write - under the name they gave, the owner marked as such.
+   */
+  async checkPresence(epoch: number, plaintext: Uint8Array): Promise<CheckedPresence | null> {
+    const { bundle } = this.session
+    const presence = unpackFrame(plaintext)
+    if (!presence || presence.author === this.self || Math.abs(Date.now() - presence.authorTs) > PRESENCE_SKEW_MS) return null
+    let key: Bytes | null = null
+    if (presence.author === bundle.owner) key = bundle.ownerSigningKey
+    else if (presence.cert && (await verifyWriterCert(bundle.ownerSigningKey, this.room, epoch, presence.author, presence.cert))) key = presence.cert.signingKey
+    if (!key || !(await verifyPresence(key, this.room, epoch, presence))) return null
+    return presence.author === bundle.owner
+      ? { author: presence.author, name: null, mark: 'owner', update: presence.update }
+      : { author: presence.author, name: null, update: presence.update }
   }
 }

@@ -1,8 +1,10 @@
-import { App, Modal, Setting, type TFile } from 'obsidian'
+import { App, Modal, Setting, type ButtonComponent, type TFile } from 'obsidian'
 import { Notice } from '../notices.js'
-import type { ShareMembersResponse, ShareRole } from '@mycel/shared'
+import { linkAddress, type LinkInfo, type ShareMembersResponse, type ShareRole } from '@mycel/shared'
 import { busy } from '../busy.js'
 import type { Sharing } from './Sharing.js'
+import { renderLinkRows } from './ShareLinkModal.js'
+import type { ShareLinkRecord } from '../sync/AccountSettings.js'
 import { log } from '../log.js'
 
 /** Who has access to a note of yours: change what they may do, or take access away. */
@@ -10,6 +12,8 @@ export class AccessModal extends Modal {
   private members: ShareMembersResponse | null = null
   /** Whether the note's files go along; null when that is not this account's to say, or unknown. */
   private attachments: boolean | null = null
+  /** The note's links (1.1), with the address guests open them at; null where the server allows none. */
+  private links: { base: string; listed: LinkInfo[]; recorded: ShareLinkRecord[] } | null = null
 
   constructor(
     app: App,
@@ -33,6 +37,7 @@ export class AccessModal extends Modal {
     try {
       this.members = await this.sharing.members(this.docId)
       if (this.decidesFiles) this.attachments = (await this.sharing.attachmentsShared(this.docId)) ?? false
+      this.links = await this.loadLinks()
     } catch (error) {
       log.error('listing access failed', error)
       this.contentEl.empty()
@@ -46,11 +51,12 @@ export class AccessModal extends Modal {
     const { contentEl } = this
     contentEl.empty()
     const members = this.members
-    if (!members || members.members.length === 0) {
+    const links = this.links
+    if ((!members || members.members.length === 0) && (!links || links.listed.length === 0)) {
       contentEl.createEl('p', { text: 'Only you have access to this note.' })
       return
     }
-    for (const member of members.members) {
+    for (const member of members?.members ?? []) {
       new Setting(contentEl)
         .setName(this.sharing.nameOf(member.account))
         .addDropdown((dropdown) =>
@@ -85,9 +91,49 @@ export class AccessModal extends Modal {
           })
         )
     }
+    if (links && links.listed.length > 0) {
+      new Setting(contentEl).setName('Links').setHeading()
+      renderLinkRows(contentEl, links.listed, links.recorded, {
+        copy: (record) => this.copyLink(links.base, record),
+        revoke: (button, linkId) => void this.revokeLink(button, linkId)
+      })
+    }
     contentEl.createEl('p', {
       cls: 'setting-item-description',
-      text: 'Removing someone stops new changes from reaching them. The copy they already have stays with them.'
+      text: 'Removing someone, or revoking a link, stops new changes from reaching them. The copy they already have stays with them.'
+    })
+  }
+
+  /** The note's links - only its owner's to list; anything that fails here leaves the people shown as ever. */
+  private async loadLinks(): Promise<{ base: string; listed: LinkInfo[]; recorded: ShareLinkRecord[] } | null> {
+    if (this.sharing.isOthers(this.docId)) return null
+    try {
+      const base = await this.sharing.linkBase()
+      return base ? { base, ...(await this.sharing.linksOf(this.docId)) } : null
+    } catch (error) {
+      log.warn(`${this.file.path}: listing its links failed`, error)
+      return null
+    }
+  }
+
+  private copyLink(base: string, record: ShareLinkRecord): void {
+    navigator.clipboard.writeText(linkAddress(base, record.linkId, record.secret)).then(
+      () => new Notice('The link is on the clipboard.'),
+      () => new Notice('Copying the link failed.')
+    )
+  }
+
+  private async revokeLink(button: ButtonComponent, linkId: string): Promise<void> {
+    await busy(button, async () => {
+      try {
+        await this.sharing.revokeLink(this.docId, linkId)
+        new Notice('The link was revoked. Whoever opens it now sees that it ended.')
+      } catch (error) {
+        log.error(`${this.file.path}: revoking a link failed`, error)
+        new Notice(`Revoking the link failed: ${error instanceof Error ? error.message : String(error)}`, 10_000)
+        return
+      }
+      await this.reload()
     })
   }
 

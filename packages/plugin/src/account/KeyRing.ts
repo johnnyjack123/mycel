@@ -578,7 +578,12 @@ export class KeyRing {
       if (certified) key = presence.cert.signingKey
     }
     if (!key || !(await verifyPresence(key, room, epoch, presence))) return null
-    return { author, name: pinned ? this.contactName(author) : null, update: presence.update }
+    if (pinned) return { author, name: this.contactName(author), update: presence.update }
+    // A guest who came through a link this account made: marked as one, with the label it gave the link - the only name
+    // anyone vouches for (1.1). Anyone else certified shows the name they gave.
+    const label = owner === this.account.accountId ? this.linkLabel(author) : null
+    if (label !== null) return { author, name: null, mark: label ? `guest (${label})` : 'guest', update: presence.update }
+    return { author, name: null, update: presence.update }
   }
 
   /** What this account calls a contact; null for anyone else. */
@@ -587,6 +592,14 @@ export class KeyRing {
   /** Where contacts' names come from: the contact list. A caret shows that name, not the one its sender chose. */
   setNames(resolve: (account: string) => string | null): void {
     this.contactName = resolve
+  }
+
+  /** The label this account gave a link it made, '' for none; null for anything that is no link of its own. */
+  private linkLabel: (linkId: string) => string | null = () => null
+
+  /** Where the labels of this account's links come from: its records of them (`AccountSettings.shareLink`). */
+  setLinkLabels(resolve: (linkId: string) => string | null): void {
+    this.linkLabel = resolve
   }
 
   /** A snapshot or starting point this account makes of a room of its own, signed as its owner. */

@@ -21,6 +21,35 @@ function when(time: number): string {
 }
 
 /**
+ * A note's links as the server lists them, a row each: what it gives, when it was made and ends, when it was last
+ * opened. The label - and *Copy* - only for a link this account recorded; *Revoke* for every one.
+ */
+export function renderLinkRows(
+  container: HTMLElement,
+  listed: LinkInfo[],
+  recorded: ShareLinkRecord[],
+  actions: { copy(record: ShareLinkRecord): void; revoke(button: ButtonComponent, linkId: string): void }
+): void {
+  for (const link of listed) {
+    const record = recorded.find((candidate) => candidate.linkId === link.linkId) ?? null
+    const parts = [
+      link.role === 'write' ? 'to edit' : 'to read',
+      `made ${when(link.made)}`,
+      link.expires === null ? 'never ends' : `ends ${when(link.expires)}`,
+      link.lastUsed === null ? 'not opened yet' : `last opened ${when(link.lastUsed)}`
+    ]
+    const row = new Setting(container).setName(record ? record.label || 'Link' : 'A link you did not make').setDesc(parts.join(' · '))
+    if (record) row.addButton((button) => button.setButtonText('Copy').onClick(() => actions.copy(record)))
+    row.addButton((button) =>
+      button
+        .setButtonText('Revoke')
+        .setWarning()
+        .onClick(() => actions.revoke(button, link.linkId))
+    )
+  }
+}
+
+/**
  * Share a note through a link (1.1, `docs/PHASE9.md`): anyone holding the link opens the note in a browser, without an
  * account. The link carries its key after the `#`, which no browser sends anywhere; the server sees only its id.
  */
@@ -99,7 +128,7 @@ export class ShareLinkModal extends Modal {
 
     contentEl.createEl('p', {
       text:
-        'Anyone with the link can read this note in a browser, without an account - and keep a copy of what they read. ' +
+        'Anyone with the link can open this note in a browser, without an account - and keep a copy of what they read. ' +
         'The link carries the note\'s key after its "#", which the server never sees. It starts from the note as it is now: ' +
         'no earlier versions.'
     })
@@ -109,10 +138,14 @@ export class ShareLinkModal extends Modal {
   }
 
   private renderNew(contentEl: HTMLElement): void {
-    new Setting(contentEl).setName('Access').setDesc('Editing through a link follows in a later version.').addDropdown((dropdown) => {
-      dropdown.addOption('read', 'Read only')
-      dropdown.setValue(this.role).onChange((value) => (this.role = value === 'write' ? 'write' : 'read'))
-    })
+    new Setting(contentEl)
+      .setName('Access')
+      .setDesc('Whoever may edit types into the note live, with their caret shown as a guest; the note\'s history keeps every version.')
+      .addDropdown((dropdown) => {
+        dropdown.addOption('read', 'Read only')
+        dropdown.addOption('write', 'Can edit')
+        dropdown.setValue(this.role).onChange((value) => (this.role = value === 'write' ? 'write' : 'read'))
+      })
     new Setting(contentEl).setName('Ends after').setDesc('You can revoke it at any time.').addDropdown((dropdown) => {
       for (const option of EXPIRIES) dropdown.addOption(option.value, option.label)
       dropdown.setValue(this.expiry).onChange((value) => (this.expiry = value))
@@ -147,7 +180,7 @@ export class ShareLinkModal extends Modal {
 
   private renderMade(contentEl: HTMLElement, record: ShareLinkRecord): void {
     const box = contentEl.createDiv({ cls: 'mycel-link-made' })
-    box.createEl('p', { text: 'Send this link to whoever should read the note:' })
+    box.createEl('p', { text: `Send this link to whoever should ${record.role === 'write' ? 'edit' : 'read'} the note:` })
     const field = box.createEl('input', { cls: 'mycel-link-address', attr: { type: 'text', readonly: 'true' } })
     field.value = this.address(record)
     field.addEventListener('focus', () => field.select())
@@ -171,23 +204,10 @@ export class ShareLinkModal extends Modal {
     const listed = this.listed
     if (!listed || listed.length === 0) return
     new Setting(contentEl).setName('Links to this note').setHeading()
-    for (const link of listed) {
-      const record = this.recorded.find((candidate) => candidate.linkId === link.linkId) ?? null
-      const parts = [
-        link.role === 'write' ? 'to edit' : 'to read',
-        `made ${when(link.made)}`,
-        link.expires === null ? 'never ends' : `ends ${when(link.expires)}`,
-        link.lastUsed === null ? 'not opened yet' : `last opened ${when(link.lastUsed)}`
-      ]
-      const row = new Setting(contentEl).setName(record ? record.label || 'Link' : 'A link you did not make').setDesc(parts.join(' · '))
-      if (record) row.addButton((button) => button.setButtonText('Copy').onClick(() => this.copy(record)))
-      row.addButton((button) =>
-        button
-          .setButtonText('Revoke')
-          .setWarning()
-          .onClick(() => void this.revoke(button, link.linkId))
-      )
-    }
+    renderLinkRows(contentEl, listed, this.recorded, {
+      copy: (record) => this.copy(record),
+      revoke: (button, linkId) => void this.revoke(button, linkId)
+    })
   }
 
   private async revoke(button: ButtonComponent, linkId: string): Promise<void> {

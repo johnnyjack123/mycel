@@ -8,6 +8,49 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.0 - released (2026-12-05)
 
+- **1.0.4** (2026-12-07, branch `feat/link-edit`; not released) - **editing a note through a link: 1.1, stage 2**
+  (`docs/PHASE9.md`). Plugin and page; the server is as in 1.0.3.
+  - **Links that may edit.** *Share via link…* offers *Can edit* beside *Read only*. Every epoch's key sealed to such a
+    link carries the owner's writer certificate for the link's signing key, as a writer's does (invariant 32). The page
+    signs every change with that key and the certificate, and every device checks it by `frameVerdict`, as it checks a
+    member's. The server refuses a push from a link that may only read (`denied read-only`). A link's role is fixed: to
+    change it, make a new link and revoke the old one.
+  - **Typing on the page**: the plugin's own editor binding (`editorSyncExtension`), with undo and redo of the guest's
+    own typing alone, and the keys of a plain editor. The page says whether everything was taken ("Live"), is being sent
+    ("Live · sending…"), or waits ("Offline - your changes wait"), and asks before it is closed while anything is unsent.
+    What was typed is held in memory until the server took it; keeping it in the browser while offline is stage 4.
+  - **Presence and the guest's name.** A guest who may edit names themself in a field of the page; name and colour are
+    kept in that browser. Their caret is signed with the link's key and certificate:
+    - the owner's devices draw it as "name · guest (the link's note)", from the account's record of the link;
+    - anyone else in the note draws it as "name · guest", from the guest's own word (a contact claiming to be a guest is
+      still shown by the name given to them);
+    - the page draws the owner's caret as "name · owner", checked against the owner's key from the bundle, and anyone
+      else's only with a certificate of the owner's;
+    - a guest who may only read has no certificate, so sends no caret and has none drawn.
+  - **The links in "Who has access"**: below the people, each link with its note, when it was made, when it ends and
+    when it was last opened, *Copy* and *Revoke*; the window reads "Only you have access" only with neither people nor
+    links.
+  - **The owner's devices revoke an expired link** on every connection and hourly. The server already refuses it; revoked,
+    the note also moves to an epoch the link never gets, so nothing after its end is sealed to it, even by a server that
+    went on serving it. Another device finding it gone forgets its record.
+  - Verified by `test:link`, extended:
+    - a link made to edit, the guest's edit reaching both of the owner's devices and the reading guest, and the owner's
+      edit reaching the guest;
+    - the guest's caret on the owner's device, marked with the link's note;
+    - the owner's caret on the page, marked as the owner's;
+    - the other guest's caret on a reading guest's page;
+    - a reading guest unable to sign a change, its forged push refused by the server and never reaching the file, and its
+      caret never drawn;
+    - the owner's other device revoking an expired link it knew only from the settings, the note moving on, the record
+      gone, a second pass finding nothing, and the editing guest reading on under the new epoch.
+
+    **Looked at in a headless Edge** with the real build and a demo server:
+    - the badge, the name field, typing with Enter reaching the owner's file;
+    - the owner's caret drawn on the page in its colour, and the guest's on the owner's device with the link's note;
+    - undo taking back the guest's typing on both sides;
+    - a phone's width;
+    - no policy violation and no exception.
+
 - **1.0.3** (2026-12-06, branch `feat/link-read`; not released) - **reading a note through a link: 1.1, stage 1**
   (`docs/PHASE9.md`, the user's decisions L1 to L11 and Q1 to Q4). Server, plugin, CI, the server's image, and a package of
   its own for the page, `packages/web`.

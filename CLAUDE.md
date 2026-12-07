@@ -1007,8 +1007,8 @@ A folder shared with people, everything added to it later included (0.8, spec
 
 ### Links (1.1, being built)
 
-A note shared through a link that anyone opens in a browser, without an account (spec **`docs/PHASE9.md`**, stage 1
-built in 1.0.3: reading a note).
+A note shared through a link that anyone opens in a browser, without an account (spec **`docs/PHASE9.md`**; stage 1,
+reading a note, built in 1.0.3; stage 2, editing it, in 1.0.4).
 
 - **A link is a member without an account.** Its secret lies in the address's fragment (`/s/<linkId>#<secret>`),
   which no request carries. From it derive:
@@ -1029,6 +1029,16 @@ built in 1.0.3: reading a note).
   `frameVerdict` against the owner's key from the bundle. Nothing from a note becomes HTML: CodeMirror shows the
   text, and the page's DOM is built with `textContent`. The links opened in a browser are kept in its IndexedDB
   (`mycel-guest`), listed at `/s/`.
+- **A link that may edit** gets every epoch's key with the owner's writer certificate for its signing key
+  (`Sharing.linkRecipients`, by the record's role, which never changes - another role is another link). The page
+  types through the plugin's own binding (`editorSyncExtension`, with an Obsidian `createSpan` for it,
+  `view/domHelpers.ts`) and signs each change and its caret with that key and certificate; a reading link has none,
+  sends nothing, and the server refuses its push. What a guest typed is held in memory until acknowledged, the page
+  asking before it closes. Carets: the owner's devices mark a guest "· guest (<the record's note>)"
+  (`KeyRing.setLinkLabels`), everyone else "· guest" by the guest's own word (`user.guest`, never for a contact), and
+  the page marks the owner "· owner" by the bundle's key.
+- **The owner's devices revoke an expired link** on every connection and hourly (`Sharing.watchLinkExpiry`): the
+  server refuses it anyway, but only the rotation keeps a server that went on serving it from getting later keys.
 
 ### History and retention
 
@@ -1125,7 +1135,7 @@ npm run test:audit7    # every attack of the seventh audit (docs/AUDIT7.md)
 npm run test:audit8    # every attack of the eighth audit (docs/AUDIT8.md)
 npm run test:audit9    # every attack of the ninth audit (docs/AUDIT9.md)
 npm run test:audit10   # every attack of the tenth audit (docs/AUDIT10.md)
-npm run test:link      # a note shared through a link (1.1): made, listed, read live by guests built from the page's code, a second link's rotation, revoked, expired, the token's scope, a link nobody recorded, the page's headers — in-process server
+npm run test:link      # a note shared through a link (1.1): made, listed, read live by guests built from the page's code, a second link's rotation, revoked, expired, the token's scope, a link nobody recorded, the page's headers; a link that edits, carets both ways with their marks, a reader's forged push refused, an expired link revoked by the owner's other device — in-process server
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
                        # restic on the PATH or named by MYCEL_RESTIC (where it lies here: docs/PROGRESS.md)
 npm run bench          # what a first sync, a restart, typing and a catch-up cost (docs/PERFORMANCE.md) — servers of its own
@@ -1183,7 +1193,9 @@ driven over the DevTools protocol showed it with a real mouse and a finger, but 
 device alone, and *Undo in the Time Machine…* landing at the moment before; since 0.9.40 the card of a vault deleted on
 the server and the log in the settings; since 1.0.0 remote carets and selections in their colours and the Time Machine's
 tooltip beside its bar, now drawn from the stylesheet; since 1.0.1 the file explorer's marks from a constructed stylesheet
-(`RuleSheet`, `document.adoptedStyleSheets`); since 0.9.45 the window asking about a contact's new keys, and the notice of a note
+(`RuleSheet`, `document.adoptedStyleSheets`); since 1.0.3 *Share via link…* and its QR code, and the link's page on a
+phone and behind a reverse proxy (in a headless Edge on the laptop it was looked at); since 1.0.4 a guest's caret in Obsidian's
+editor, and the page asking before it closes; since 0.9.45 the window asking about a contact's new keys, and the notice of a note
 moved into a folder that waits; since 0.9.41 a contact's mark and *New friend code* in Contacts, the orange
 cloud and share mark, Obsidian's window firing `online` and `offline`, and a connection's liveness over a real network
 gone, a laptop asleep and a phone in the background (in `test:socket` a proxy swallows everything instead).

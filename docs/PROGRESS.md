@@ -1,8 +1,8 @@
 # Progress
 
-_Last updated: 2026-12-06 · **1.0.0 is released** (tagged `1.0.0`), 1.0.1 for the community directory's review. 0.9 - hardening and the security audits - was
+_Last updated: 2026-12-07 · **1.0.0 is released** (tagged `1.0.0`), 1.0.1 for the community directory's review. 0.9 - hardening and the security audits - was
 built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found from
-now on are fixed as they come (the user). Current version: **1.0.3** on `main`; released: **1.0.1**. A release is made from a
+now on are fixed as they come (the user). Current version: **1.0.4** on `main`; released: **1.0.1**. A release is made from a
 minor version alone (the user, 2026-12-06): the next is 1.1.0, after its audit._
 
 ## Where we are
@@ -78,6 +78,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.1 | 12-06 | What the community directory's review found: no style elements (a constructed stylesheet for the explorer's marks), Obsidian 1.8.7 or newer, the server's fastify and ws past their advisories, its warnings in the plugin's code. |
 | 1.0.2 | 12-06 | Not released: the window's timers and Obsidian's element helpers in the plugin; releases from minor versions only, the images `edge` from `main` and `latest` from a release. |
 | 1.0.3 | 12-06 | 1.1, stage 1 (`docs/PHASE9.md`): a note shared through a link and read in a browser without an account - *Share via link…*, the server's links behind `MYCEL_LINKS=on`, the page in `packages/web`. |
+| 1.0.4 | 12-07 | 1.1, stage 2: a link that may edit - typing on the page, signed with the owner's certificate; the guest's name and carets both ways; the links in "Who has access"; an expired link revoked by the owner's devices. |
 
 **Next:**
 1. The user installs 1.0.0 - the plugin; the sync server needs the image of 0.9.46 or later (it keeps the words of key
@@ -169,6 +170,14 @@ the user runs the new setup and reports back. Each finding or wish was a version
 
 What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newest first. A phone the user tries after
 1.0.0, and the backup server's rarer paths they leave as they are for now (2026-12-01).
+- **1.0.4** (together with 1.0.3, the user):
+  - *Share via link…* with *Can edit*; the link opened in a browser, a name typed in, typing reaching the note in
+    Obsidian and Obsidian's typing reaching the page.
+  - Carets both ways: the guest's in Obsidian as "name · guest (the link's note)" in its colour, the owner's on the page
+    as "name · owner"; a contact in the note seeing the guest as "name · guest".
+  - The page's status while sending, the question when closing it with something unsent, undo on the page.
+  - "Who has access" listing the note's links, with *Copy* and *Revoke*.
+  - A link with an expiry revoked by the first device online after it ran out (it takes the shortest expiry, 7 days, to pass).
 - **1.0.3:**
   - What it needs: the server's `edge` image with `MYCEL_LINKS=on`; `MYCEL_PUBLIC_URL` where guests reach the server
     by another address than the devices; a reverse proxy that passes WebSocket upgrades on `/link/` as well.
@@ -281,13 +290,10 @@ Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
 ## In flight / half-finished
 
 - **1.1, sharing through a link** (`docs/PHASE9.md`, decided 2026-12-06): stage 1, reading a note through a link, is
-  built as 1.0.3 (`feat/link-read`). Next comes stage 2:
-  - links that may edit, with certificates;
-  - presence and the guest's name;
-  - the links in the share dialog;
-  - the owner's devices revoking an expired link.
+  built as 1.0.3 (`feat/link-read`), stage 2, editing, as 1.0.4 (`feat/link-edit`). Next comes stage 3, folders:
+  folder links, the explorer on the page, creating, renaming and moving, pictures.
 
-  Then folders, offline, export, and the audit before 1.1.0.
+  Then offline, export, and the audit before 1.1.0.
 
 Besides it, every branch on the remote is merged into `main`, except `debug/start-race`. It holds
 only temporary logging from chasing a CI failure of 0.9.6 (CHANGELOG), and it can go. Deleting

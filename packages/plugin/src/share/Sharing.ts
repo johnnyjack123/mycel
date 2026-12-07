@@ -6,6 +6,7 @@ import {
   docRoom,
   folderRoom,
   frameAad,
+  roomKind,
   roomSubject,
   snapshotAad,
   type FolderTie,
@@ -97,7 +98,8 @@ export interface SharingOptions {
    * recorded here, never on the server's word that it exists (invariant 32).
    */
   links?: {
-    list(room: string): ShareLinkRecord[]
+    /** A room's links; every room's without one. */
+    list(room?: string): ShareLinkRecord[]
     set(linkId: string, link: ShareLinkRecord | null): void
   }
   /** Owners' vaults deleted that this device had not heard of: said once (0.9.41). */
@@ -130,6 +132,13 @@ const STALE_RETRIES = 5
 const STALE_WAIT_MS = 300
 /** How long a link's record stands before the server must list it (`forgetEndedLinks`). */
 const ENDED_LINK_GRACE_MS = 10 * 60 * 1000
+/** How often the account's links are looked at for one whose time ran out (`revokeExpiredLinks`). */
+const LINK_EXPIRY_CHECK_MS = 60 * 60 * 1000
+
+/** The note a `doc:` room is; null for any other room. */
+function docIdOfRoom(room: string): string | null {
+  return roomKind(room) === 'doc' ? room.slice('doc:'.length) : null
+}
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms))
@@ -300,6 +309,11 @@ export class Sharing {
   /** Whether this account made a link to the room that may still stand: its every rotation then names the link too. */
   hasLinks(room: string): boolean {
     return (this.options.links?.list(room).length ?? 0) > 0
+  }
+
+  /** Whether a note is someone else's, shared with this account: its links are not this account's to list or make. */
+  isOthers(docId: string): boolean {
+    return Boolean(this.store.entry(docId)?.owner)
   }
 
   /**
@@ -475,6 +489,45 @@ export class Sharing {
     log.info(`${this.store.entry(docId)?.path ?? docId}: a link to it revoked`)
     await this.refreshShared(docId)
     if (!this.store.isShared(docId)) this.options.marked?.({ kind: 'share-ended', at, docId, path: this.store.entry(docId)?.path ?? docId })
+  }
+
+  private expiring: Promise<number> | null = null
+  private expiryTimer: number | null = null
+
+  /**
+   * Revokes this account's links whose time ran out - on every connection and hourly while it lasts (`watchLinkExpiry`).
+   * The server refuses an expired link at once; revoked, the note also moves to an epoch the link never gets, so no key
+   * after its end is sealed to it, even by a server that went on serving it (`docs/PHASE9.md`). The first device of the
+   * account online does it; another finds it gone (404) and forgets its record. Returns how many were revoked.
+   */
+  revokeExpiredLinks(now = Date.now()): Promise<number> {
+    this.expiring ??= this.revokeExpired(now).finally(() => {
+      this.expiring = null
+    })
+    return this.expiring
+  }
+
+  private async revokeExpired(now: number): Promise<number> {
+    let revoked = 0
+    for (const link of this.options.links?.list() ?? []) {
+      if (link.expires === null || link.expires > now) continue
+      const docId = docIdOfRoom(link.room)
+      if (!docId) continue
+      try {
+        await this.revokeLink(docId, link.linkId)
+        revoked += 1
+        log.info(`${this.store.entry(docId)?.path ?? docId}: a link whose time ran out is revoked`)
+      } catch (error) {
+        log.warn(`${this.store.entry(docId)?.path ?? docId}: revoking a link whose time ran out failed; tried again later`, error)
+      }
+    }
+    return revoked
+  }
+
+  /** Revokes expired links now, and hourly from then on until the sync stops. */
+  watchLinkExpiry(): void {
+    void this.revokeExpiredLinks()
+    this.expiryTimer ??= window.setInterval(() => void this.revokeExpiredLinks(), LINK_EXPIRY_CHECK_MS)
   }
 
   /**
@@ -835,6 +888,8 @@ export class Sharing {
   /** Nothing of it outlives the sync (invariant 26): a catch-up waiting for its next try ends here. */
   stop(): void {
     this.stopped = true
+    if (this.expiryTimer !== null) window.clearInterval(this.expiryTimer)
+    this.expiryTimer = null
   }
 
   /** A revocation refused: the note moved past the floor it raised, tried again until it went through (audit 9, L2). */
