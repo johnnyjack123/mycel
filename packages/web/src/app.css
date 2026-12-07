@@ -88,6 +88,23 @@ a {
   color: var(--muted);
 }
 
+/* The guest's name, shown on their caret to the others. */
+.mycel-name {
+  width: 9rem;
+  padding: 0.2rem 0.45rem;
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.mycel-name:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
 .mycel-status::before {
   content: '';
   display: inline-block;
@@ -103,7 +120,7 @@ a {
   background: #3fb950;
 }
 
-.mycel-status[data-state='disconnected']::before,
+.mycel-status[data-state='offline']::before,
 .mycel-status[data-state='ended']::before {
   background: #d29922;
 }
@@ -195,7 +212,41 @@ a {
 .mycel-editor .cm-content {
   font-family: var(--font);
   padding: 0;
-  caret-color: transparent;
+  caret-color: var(--text);
+}
+
+/* Someone else's caret and selection, in their colour - the plugin's look (its styles.css). The colour comes as a
+   variable the binding sets through the DOM's style object, which the page's policy allows. */
+.mycel-remote-caret {
+  position: relative;
+  margin-left: -1px;
+  margin-right: -1px;
+  border-left: 2px solid var(--mycel-caret-color, currentColor);
+  border-right: 0;
+  pointer-events: none;
+}
+
+.mycel-remote-caret-label {
+  position: absolute;
+  top: -1.4em;
+  left: -2px;
+  padding: 0 4px;
+  border-radius: 3px 3px 3px 0;
+  background-color: var(--mycel-caret-color, var(--accent));
+  color: #fff;
+  font-family: var(--font);
+  font-size: 0.7em;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}
+
+.mycel-remote-selection {
+  border-radius: 2px;
+  background-color: var(--mycel-selection-color, var(--code-bg));
 }
 
 .mycel-editor .cm-line {

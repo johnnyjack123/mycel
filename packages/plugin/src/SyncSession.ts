@@ -277,6 +277,8 @@ export class SyncSession {
     keys.setEpochRecord({ floor: (room) => accountSettings.epochFloor(room), raise: (room, epoch) => accountSettings.raiseEpochFloor(room, epoch) })
     keys.onEpochBehind((room) => this.epochBehind(room))
     keys.onOthersWrote((room) => accountSettings.markWritten(room))
+    // A guest's caret is marked as one, with the label this account gave the link.
+    keys.setLinkLabels((linkId) => accountSettings.shareLink(linkId)?.label ?? null)
     const settingsCursor = await LocalCursor.load(settingsStore)
     if (stopped()) return false
     this.settingsCursor = settingsCursor
@@ -463,6 +465,8 @@ export class SyncSession {
       socket.onStatus((status) => {
         // Told while this device was away, an owner's vault deleted or taken back is asked about on every connection.
         if (status === 'connected') void this.sharing?.checkOwnerVaults()
+        // A link whose time ran out while this device was away is revoked by the first of the account's devices online.
+        if (status === 'connected') this.sharing?.watchLinkExpiry()
         host.status(this, status)
       }),
       index.onChange(() => this.scheduleIndexApply()),

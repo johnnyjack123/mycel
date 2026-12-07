@@ -81,8 +81,17 @@ export interface CheckedPresence {
   author: string
   /** What this account calls them; null: the name they gave. */
   name: string | null
+  /**
+   * What this device knows them as besides, shown after the name: `guest` for someone who came through a link (1.1), with
+   * the owner's label of it on the owner's devices; `owner` on a guest's page. Absent: a guest's own word that they
+   * are one (`user.guest`), which proves nothing but is shown all the same.
+   */
+  mark?: string
   update: Uint8Array
 }
+
+/** How much of a name someone typed is shown before a mark (`CheckedPresence.mark`) is added. */
+const MARKED_NAME_MAX = 40
 
 /** The rule itself is `frameVerdict` in `shared/crypto`, the backup server's too. */
 export type { FrameVerdict }
@@ -1207,6 +1216,12 @@ export class VaultSocket {
         if (state !== null) {
           if (!state.user || typeof state.user !== 'object' || state.user.id !== checked.author) continue
           if (checked.name !== null) state.user.name = checked.name
+          // A contact is shown by the name this account gave them, never by their own word of being a guest.
+          const mark = checked.mark ?? (checked.name === null && state.user.guest === true ? 'guest' : null)
+          if (mark !== null) {
+            const given = typeof state.user.name === 'string' ? state.user.name.trim().slice(0, MARKED_NAME_MAX) : ''
+            state.user.name = `${given || 'Someone'} · ${mark}`
+          }
         }
         registration.presenceAuthors.set(clientId, checked.author)
         kept.push({ clientId, clock, json: JSON.stringify(state) })

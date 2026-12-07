@@ -1,7 +1,7 @@
 import { LINK_PAGE } from '@mycel/shared'
 import { GuestVault, type GuestLink } from './core/guestVault.js'
 import { LinkRefusedError, LinkSession, linkFromAddress, type AddressedLink, type Http } from './core/session.js'
-import { OpenShare } from './core/share.js'
+import { OpenShare, type GuestIdentity } from './core/share.js'
 import { NoteView } from './view/noteView.js'
 
 // The page a link opens (1.1, docs/PHASE9.md). Everything on it is made with the DOM's own methods: nothing of a note,
@@ -26,6 +26,37 @@ function socketBase(): string {
 
 function when(time: number): string {
   return new Date(time).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+}
+
+// Who the guest is to the others in a note: a name they type and a colour, kept in this browser for every link (L10).
+const NAME_KEY = 'mycel-guest-name'
+const COLOR_KEY = 'mycel-guest-color'
+const NAME_MAX = 40
+const COLORS = ['#e8590c', '#2f9e44', '#1971c2', '#c2255c', '#6741d9', '#0c8599', '#e67700', '#5f3dc4']
+
+function stored(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function store(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    // A browser that keeps nothing: the name holds for this page only.
+  }
+}
+
+function guestIdentity(): GuestIdentity {
+  let color = stored(COLOR_KEY)
+  if (!color || !/^#[0-9a-f]{6}$/i.test(color)) {
+    color = COLORS[Math.floor(Math.random() * COLORS.length)]
+    store(COLOR_KEY, color)
+  }
+  return { name: (stored(NAME_KEY) ?? '').slice(0, NAME_MAX), color }
 }
 
 function message(root: HTMLElement, title: string, text: string, actions: Children = []): void {
@@ -97,31 +128,45 @@ async function showShare(root: HTMLElement, vault: GuestVault | null, keys: Addr
   }
   await vault?.put(entry).catch(() => undefined)
 
+  const mayEdit = session.role === 'write'
   const status = el('span', { cls: 'mycel-status', text: 'Connecting…' })
   const banner = el('div', { cls: 'mycel-banner', attrs: { hidden: '' } })
   const editor = el('div', { cls: 'mycel-editor' })
+  const identity = guestIdentity()
+  const name = el('input', {
+    cls: 'mycel-name',
+    attrs: { type: 'text', maxlength: String(NAME_MAX), placeholder: 'Your name', 'aria-label': 'Your name, shown to the others in this note', autocomplete: 'nickname' }
+  })
+  name.value = identity.name
   const bar = el('header', { cls: 'mycel-bar' }, [
     el('h1', { cls: 'mycel-title', text: title }),
-    el('span', { cls: 'mycel-badge', text: session.role === 'write' ? 'Editing follows soon - read only' : 'Read only' }),
+    el('span', { cls: 'mycel-badge', text: mayEdit ? 'Can edit' : 'Read only' }),
+    mayEdit ? name : null,
     status,
     vaultLink()
   ])
   root.replaceChildren(bar, banner, el('main', { cls: 'mycel-note' }, [editor]))
 
+  let state: 'connected' | 'connecting' | 'offline' = 'connecting'
+  let share: OpenShare | null = null
+  const showStatus = (): void => {
+    if (status.dataset.state === 'ended') return
+    status.dataset.state = state
+    const sending = share?.unsent === true
+    status.textContent = state === 'connected' ? (sending ? 'Live · sending…' : 'Live') : state === 'connecting' ? 'Connecting…' : sending ? 'Offline - your changes wait' : 'Offline - reconnecting'
+  }
   const ended = (why: string): void => {
-    status.textContent = 'Ended'
+    status.textContent = share?.unsent ? 'Ended - your last changes were not sent' : 'Ended'
     status.dataset.state = 'ended'
     banner.textContent = why
     banner.hidden = false
     void vault?.put({ ...entry, endedAt: Date.now() }).catch(() => undefined)
   }
-  let share: OpenShare
   try {
     share = await OpenShare.open(session, socketBase(), {
-      status: (state) => {
-        if (status.dataset.state === 'ended') return
-        status.dataset.state = state
-        status.textContent = state === 'connected' ? 'Live' : state === 'connecting' ? 'Connecting…' : 'Offline - reconnecting'
+      status: (next) => {
+        state = next === 'connected' ? 'connected' : next === 'connecting' ? 'connecting' : 'offline'
+        showStatus()
       },
       ended: () => ended('This link ended: its owner revoked it, or its time ran out. What you see is the note as it was then.'),
       revoked: () => ended('This link no longer reaches the note. What you see is the note as it was then.')
@@ -131,10 +176,26 @@ async function showShare(root: HTMLElement, vault: GuestVault | null, keys: Addr
     else message(root, 'The note does not open', error instanceof Error ? error.message : String(error))
     return
   }
+  const open = share
+  if (mayEdit) {
+    open.introduce(identity)
+    name.addEventListener('change', () => {
+      identity.name = name.value.trim().slice(0, NAME_MAX)
+      store(NAME_KEY, identity.name)
+      open.introduce(identity)
+    })
+    // What the guest typed is kept in this page's memory until the server took it: leaving before that loses it.
+    window.addEventListener('beforeunload', (event) => {
+      if (!open.unsent) return
+      event.preventDefault()
+      event.returnValue = ''
+    })
+    window.setInterval(showStatus, 1_000)
+  }
   editor.append(el('p', { cls: 'mycel-muted mycel-loading', text: 'Loading the note…' }))
-  await share.synced
+  await open.synced
   editor.replaceChildren()
-  new NoteView(editor, share.text)
+  new NoteView(editor, open.text, { awareness: open.awareness, readOnly: !mayEdit })
 }
 
 async function start(): Promise<void> {

@@ -270,6 +270,24 @@ release.
   is dropped when the window lists the note's links (`forgetEndedLinks`), unless it was made in the last ten
   minutes: a link just made on another device may not have reached the list yet.
 
+**Stage 2, 1.0.4** (2026-12-07, `docs/CHANGELOG.md`):
+
+- **A link's role is fixed.** There is no *change access* for a link: a link that should edit is a new link, and the
+  old one is revoked. A guest holds the link's address, so changing what it may do would change it for whoever has
+  it; and a certificate already sealed cannot be taken back without a rotation either way.
+- **A link needs no `recordRole`/`shareSince`.** The account's record of the link (`shareLink:<id>`) carries its role
+  and when it was made, and is what `Sharing.linkRecipients` seals by - with the writer's certificate for a link that
+  may edit. Links are always without history (Q1), so a link's start is the epoch its making moved the note to.
+- **The owner's devices mark a guest by the record's note** ("name · guest (for Carla)"), which the account gave the
+  link, before the guest's own name; anyone else marks them "· guest" by the guest's own word. The page marks the
+  owner's caret "· owner", by the owner's key in the bundle.
+- **The share dialog** is the two windows the plugin has: *Share via link…* makes links and lists them, and "Who has
+  access" lists them below the people, with *Copy* and *Revoke* in both.
+- **What a guest typed is held in memory** until the server took it, and the page asks before it is closed while
+  anything waits. Keeping it in the browser's storage while offline is stage 4.
+- **The page's editor is still the text as written**, highlighted; hiding the marks as Obsidian's live preview does is
+  still left for later.
+
 ## Later
 
 - **Taking links into an account - optional, no version** (the user, 2026-12-06: only an addition). Someone
