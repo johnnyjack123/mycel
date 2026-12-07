@@ -141,13 +141,14 @@ jobs:
           # - timemachine: the past in one device's files while its sync is stopped, put back byte for byte.
           # - replace: every key of an account replaced, the vaults written anew, a contact confirming them again.
           # - join: a device meeting a vault on the server compares before it touches anything.
+          # - link: a note shared through a link, read live by the web app's sync core as a guest; what a link may not do.
           # - socket, vault, folders: against the live server started below - the encrypted transport; three devices
           #   and a collaborator through the real store with Obsidian's save-and-reload modelled, the interplay that
           #   doubled text; a shared folder's owner, writer and reader.
           - group: suites
             suites: >-
               test:rooms test:security test:sync test:recovery test:account test:rollback test:timemachine
-              test:replace test:join test:socket test:vault test:folders
+              test:replace test:join test:link test:socket test:vault test:folders
 
     env:
       MYCEL_RESTIC: restic
@@ -368,6 +369,18 @@ jobs:
           fi
           echo "$out"
           echo "$out" | grep -q 'leave "user:" out'
+          # Links on (1.1): the web app is in the image, and served under its policy.
+          docker run -d --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add SETUID --cap-add SETGID --security-opt no-new-privileges --name smoke-links -p 1236:1234 -e MYCEL_JWT_SECRET=smoke-only-secret-of-at-least-32-characters -e MYCEL_LINKS=on mycel-server:smoke
+          for _ in $(seq 1 30); do curl -sf http://localhost:1236/health > /dev/null && break; sleep 1; done
+          page=$(curl -sfi http://localhost:1236/s/)
+          script=$(curl -sfi http://localhost:1236/s/app.js)
+          if ! echo "$page" | grep -qi "content-security-policy: default-src 'none'" || ! echo "$script" | grep -qi 'content-type: text/javascript'; then
+            echo "::error::the web app is not in the image, or not served under its policy"
+            echo "$page" | head -20
+            docker logs smoke-links
+            exit 1
+          fi
+          docker rm -f smoke-links
 
       - uses: docker/login-action@v3
         with:

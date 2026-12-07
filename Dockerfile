@@ -11,7 +11,24 @@ COPY packages/shared/package.json packages/shared/
 COPY packages/server/package.json packages/server/
 COPY packages/plugin/package.json packages/plugin/
 COPY packages/backup/package.json packages/backup/
+COPY packages/web/package.json packages/web/
 RUN npm ci --omit=dev --workspace @mycel/server
+
+# The page a link opens (1.1, docs/PHASE9.md), built once here and served by the server from packages/web/dist. It
+# bundles the plugin's own sync core, so the plugin's sources come along to this stage, and nothing of them further.
+FROM node:24-alpine AS web
+WORKDIR /app
+COPY package.json package-lock.json tsconfig.base.json ./
+COPY packages/shared/package.json packages/shared/
+COPY packages/server/package.json packages/server/
+COPY packages/plugin/package.json packages/plugin/
+COPY packages/backup/package.json packages/backup/
+COPY packages/web/package.json packages/web/
+RUN npm ci --workspace @mycel/web
+COPY packages/shared/src packages/shared/src
+COPY packages/plugin/src packages/plugin/src
+COPY packages/web packages/web
+RUN npm run build -w @mycel/web
 
 FROM node:24-alpine
 WORKDIR /app
@@ -29,6 +46,7 @@ COPY packages/shared/src packages/shared/src
 COPY packages/server/package.json packages/server/
 COPY packages/server/src packages/server/src
 COPY packages/server/bin packages/server/bin
+COPY --from=web /app/packages/web/dist packages/web/dist
 COPY docker/entrypoint.sh /usr/local/bin/mycel-entrypoint
 RUN chmod +x packages/server/bin/mycel.mjs /usr/local/bin/mycel-entrypoint \
  && ln -s /app/packages/server/bin/mycel.mjs /usr/local/bin/mycel \

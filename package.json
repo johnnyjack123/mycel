@@ -1,6 +1,6 @@
 {
   "name": "mycel",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "type": "module",
   "description": "End-to-end encrypted CRDT (Yjs) synchronization and live collaboration for Obsidian vaults.",
@@ -40,6 +40,7 @@
     "test:timemachine": "npm run test:timemachine -w @mycel/plugin",
     "test:replace": "npm run test:replace -w @mycel/plugin",
     "test:join": "npm run test:join -w @mycel/plugin",
+    "test:link": "npm run test:link -w @mycel/plugin",
     "bench": "npm run bench -w @mycel/plugin --"
   },
   "overrides": {

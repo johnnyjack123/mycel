@@ -1,6 +1,8 @@
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { readdir, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
+  CLOSE_LINK_ENDED,
   CLOSE_SIGNED_OUT,
   CLOSE_VAULT_DELETED,
   MAX_EPOCH_JUMP,
@@ -28,7 +30,11 @@ import {
   type IncomingFolder,
   type IncomingShare,
   type KeysResponse,
+  type LinkInfo,
+  type LinksResponse,
   type LogResponse,
+  type MakeLinkRequest,
+  type RevokeLinkRequest,
   type NoteRotation,
   type NotifyKind,
   type OwnerVaultDeleted,
@@ -66,6 +72,7 @@ import {
   saveMetaOf,
   type Frame,
   type RoomFolder,
+  type RoomLink,
   type RoomMeta,
   type SnapshotInfo
 } from './log.js'
@@ -220,6 +227,56 @@ function docRoomOf(docId: unknown): string {
   return docRoom(docId)
 }
 
+// --- links (1.1, docs/PHASE9.md) ---------------------------------------------------
+// A link's connection carries `link:<linkId>` where a device's carries its account:
+// never an account id, so no check for an owner, a member, a contact or a fork can
+// take it for one. Only `access` knows the prefix.
+
+const LINK_PREFIX = 'link:'
+/** Links of one note or folder at once. */
+const LINKS_PER_ROOM = 32
+/** Connections through one link at once - a guest's tabs and devices. */
+const CONNECTIONS_PER_LINK = 16
+const BUNDLE_MAX = 16 * 1024
+/** How exactly a link's last use is kept: to the hour, so a sign-in rewrites its room's metadata at most hourly. */
+const LINK_USE_STEP_MS = 60 * 60 * 1000
+/** The furthest a link may be set to expire. */
+const LINK_EXPIRES_MAX_MS = 10 * 365 * 24 * 60 * 60 * 1000
+
+/** What a link's connections and tokens are known by in the hub. */
+export function linkPrincipal(linkId: string): string {
+  return `${LINK_PREFIX}${linkId}`
+}
+
+function linkOf(principal: string): string | null {
+  return principal.startsWith(LINK_PREFIX) ? principal.slice(LINK_PREFIX.length) : null
+}
+
+function linkExpired(link: RoomLink, now: number): boolean {
+  return link.expires !== null && link.expires <= now
+}
+
+/**
+ * Whoever holds a room's keys besides its owner: its members, and its links. Every rotation seals the next epoch to
+ * each of them; a link left out would lose the room without anyone revoking it.
+ */
+function keyHolders(meta: RoomMeta): string[] {
+  return [...Object.keys(meta.members), ...Object.keys(meta.links ?? {})]
+}
+
+/** An epoch's key sealed to one of `keyHolders`: a link's kept with the link. */
+function storeKey(meta: RoomMeta, holder: string, epoch: number | string, sealed: string): void {
+  const link = meta.links?.[holder]
+  if (link) link.keys = { ...link.keys, [String(epoch)]: sealed }
+  else meta.sealedKeys[holder] = { ...meta.sealedKeys[holder], [String(epoch)]: sealed }
+}
+
+function sameHash(a: string, b: string): boolean {
+  const left = Buffer.from(a, 'hex')
+  const right = Buffer.from(b, 'hex')
+  return left.length === right.length && left.length > 0 && timingSafeEqual(left, right)
+}
+
 export class RoomHub {
   private readonly metas = new Map<string, RoomMeta>()
   private readonly rooms = new Map<string, OpenRoom>()
@@ -360,6 +417,8 @@ export class RoomHub {
    * both ways, the higher role and the earlier start count.
    */
   private access(meta: RoomMeta, account: string): Access | 'revoked' | null {
+    const linkId = linkOf(account)
+    if (linkId !== null) return this.linkAccess(meta, linkId)
     // A deleted vault's rooms are not its owner's to reach until it is taken back: every check of access asks whether
     // the vault is (invariant 35), and the REST routes did not (audit 2, L9).
     if (meta.owner === account) return this.deletedVaultIds.has(meta.vaultId) ? null : { owner: true, write: true, fromSeq: 0 }
@@ -373,6 +432,17 @@ export class RoomHub {
     if (viaFolder) return viaFolder
     if (meta.revoked[account]) return 'revoked'
     return null
+  }
+
+  /**
+   * A link reaches its room while it stands: not revoked, not expired, its owner's account and vault still there. A link
+   * that ended is simply gone - its guests learn so from the close code and the sign-in refused.
+   */
+  private linkAccess(meta: RoomMeta, linkId: string): Access | null {
+    if (this.deletedVaultIds.has(meta.vaultId) || this.gone.has(meta.owner)) return null
+    const link = meta.links?.[linkId]
+    if (!link || linkExpired(link, Date.now())) return null
+    return { owner: false, write: link.role === 'write', fromSeq: link.fromSeq }
   }
 
   /** Access to a note through the shared folder it is in. */
@@ -477,7 +547,7 @@ export class RoomHub {
   attach(client: RoomClient): boolean {
     let open = 0
     for (const other of this.clients) if (other.account === client.account) open += 1
-    if (open >= CONNECTIONS_PER_ACCOUNT) {
+    if (open >= (linkOf(client.account) !== null ? CONNECTIONS_PER_LINK : CONNECTIONS_PER_ACCOUNT)) {
       client.close(CLOSE_TOO_MANY, 'too many connections of this account')
       return false
     }
@@ -702,13 +772,21 @@ export class RoomHub {
    * is created in that shared folder instead, owned by the folder's owner, if
    * the caller may write in it.
    */
-  async subscribe(client: RoomClient, room: string, afterSeq: number, create = true, folder?: string): Promise<void> {
+  async subscribe(client: RoomClient, room: string, afterSeq: number, wantsCreate = true, wantsFolder?: string): Promise<void> {
     const kind = roomKind(room)
     const subject = roomSubject(room)
     if (!kind || !isHexId(subject)) {
       client.sendDenied(room, 'unknown room')
       return
     }
+    // A link's guest reaches notes and folders that exist, never a vault's index or settings, and creates no room.
+    const isLink = linkOf(client.account) !== null
+    if (isLink && kind !== 'doc' && kind !== 'fld') {
+      client.sendDenied(room, 'not this link')
+      return
+    }
+    const create = wantsCreate && !isLink
+    const folder = isLink ? undefined : wantsFolder
     // The index and settings of a vault only ever travel over that vault's own
     // connection, which the upgrade already checked belongs to this account.
     if ((kind === 'idx' || kind === 'set') && subject !== client.vaultId) {
@@ -719,7 +797,7 @@ export class RoomHub {
     // A share that ended - even with its room gone along with the owner's
     // account - is answered as ended, so the device forks instead of waiting
     // for the room, or claiming it.
-    const ended = kind === 'doc' && (await this.forks.has(client.account, subject))
+    const ended = kind === 'doc' && !isLink && (await this.forks.has(client.account, subject))
     if (!loaded && ended) {
       client.sendRevoked(room, 'the share ended')
       return
@@ -811,7 +889,7 @@ export class RoomHub {
   /** A room nothing was written into, shared with nobody, in no folder. */
   private unused(open: OpenRoom): boolean {
     const meta = open.log.meta
-    return open.log.headSeq === 0 && meta.snapshots.length === 0 && Object.keys(meta.members).length === 0 && meta.folder === undefined
+    return open.log.headSeq === 0 && meta.snapshots.length === 0 && keyHolders(meta).length === 0 && meta.folder === undefined
   }
 
   /**
@@ -822,7 +900,7 @@ export class RoomHub {
    */
   private squatted(open: OpenRoom, folderId: string): boolean {
     const meta = open.log.meta
-    if (Object.keys(meta.members).length > 0) return false
+    if (keyHolders(meta).length > 0) return false
     const folder = isHexId(folderId) ? this.metas.get(folderRoom(folderId)) : undefined
     if (!folder || folder.owner === meta.owner) return false
     if (folder.members[meta.owner]?.role !== 'read' && !folder.revoked[meta.owner]) return false
@@ -1069,7 +1147,7 @@ export class RoomHub {
       if (!rotation.snapshot || rotation.snapshot.uptoSeq !== open.log.headSeq) {
         throw new HubError(409, 'the note changed meanwhile; try again')
       }
-      const holders = [account, ...Object.keys(meta.members).filter((name) => name !== account)]
+      const holders = [account, ...keyHolders(meta).filter((name) => name !== account)]
       for (const member of holders) {
         if (!isSealed(rotation.keys?.[member])) throw new HubError(400, `the new key for ${member} is missing`)
       }
@@ -1079,10 +1157,8 @@ export class RoomHub {
       // refused, so nothing lands after the snapshot that the recipient
       // could not decrypt.
       this.moveEpoch(meta, rotation.epoch)
-      // The members' keys only: nobody else is sealed a key of the note.
-      for (const member of holders) {
-        meta.sealedKeys[member] = { ...meta.sealedKeys[member], [String(rotation.epoch)]: rotation.keys[member] }
-      }
+      // The members' and links' keys only: nobody else is sealed a key of the note.
+      for (const member of holders) storeKey(meta, member, rotation.epoch, rotation.keys[member])
       this.rekeyAll(open)
       await open.log.addJoinSnapshot(rotation.snapshot.uptoSeq, rotation.epoch, snapshot)
       // Sharing again without history never takes back history already given.
@@ -1153,7 +1229,7 @@ export class RoomHub {
     if (!account || !meta.members[account]) throw new HubError(404, 'not a member')
     const rotation = request.rotation
     if (!rotation || !isLaterEpoch(meta.epoch, rotation.epoch)) throw new HubError(409, 'the note moved to another epoch; try again')
-    const remaining = Object.keys(meta.members).filter((name) => name !== account)
+    const remaining = keyHolders(meta).filter((name) => name !== account)
     for (const member of remaining) {
       if (!isSealed(rotation.keys?.[member])) throw new HubError(400, `the new key for ${member} is missing`)
     }
@@ -1167,9 +1243,7 @@ export class RoomHub {
     delete meta.members[account]
     delete meta.sealedKeys[account]
     if (!stays) meta.revoked[account] = now
-    for (const member of remaining) {
-      meta.sealedKeys[member] = { ...meta.sealedKeys[member], [String(rotation.epoch)]: rotation.keys[member] }
-    }
+    for (const member of remaining) storeKey(meta, member, rotation.epoch, rotation.keys[member])
     // What the member could read goes to disk before the revocation does: a
     // crash in between leaves them a member, never without their copy.
     await this.keepSafely(keep, meta.room, account)
@@ -1198,15 +1272,14 @@ export class RoomHub {
     const meta = open.log.meta
     const rotation = request.rotation
     if (!rotation || !isLaterEpoch(meta.epoch, rotation.epoch)) throw new HubError(409, 'the note moved to another epoch; try again')
-    for (const member of Object.keys(meta.members)) {
+    const holders = keyHolders(meta)
+    for (const member of holders) {
       const sealed = rotation.keys?.[member]
       if (typeof sealed !== 'string' || sealed.length === 0 || sealed.length > SEALED_MAX) throw new HubError(400, `the new key for ${member} is missing`)
     }
     this.checkFolderEpoch(meta, rotation.folderEpoch)
     this.moveEpoch(meta, rotation.epoch)
-    for (const member of Object.keys(meta.members)) {
-      meta.sealedKeys[member] = { ...meta.sealedKeys[member], [String(rotation.epoch)]: rotation.keys[member] }
-    }
+    for (const member of holders) storeKey(meta, member, rotation.epoch, rotation.keys[member])
     this.rekeyAll(open)
     await open.log.saveMeta()
   }
@@ -1334,7 +1407,7 @@ export class RoomHub {
     const open = await this.require(docRoomOf(docId))
     const meta = open.log.meta
     if (!this.access(meta, account) || this.access(meta, account) === 'revoked') throw new HubError(403, 'no access')
-    return {
+    const response: ShareMembersResponse = {
       docId: roomSubject(meta.room),
       owner: meta.owner,
       epoch: meta.epoch,
@@ -1342,6 +1415,161 @@ export class RoomHub {
         .map(([name, member]) => ({ account: name, role: member.role, addedAt: member.addedAt }))
         .sort((a, b) => a.addedAt - b.addedAt)
     }
+    if (meta.owner === account) response.links = Object.keys(meta.links ?? {}).length
+    return response
+  }
+
+  // --- links (1.1, docs/PHASE9.md) ---------------------------------------------------
+  // A link is a member without an account: the owner's device seals each epoch's key
+  // to it and certifies it if it may write, as for a member. The server keeps the
+  // hash of its access key, its bundle - opaque - and its keys, and lets its token
+  // reach its room and nothing else.
+
+  /** room of each link, found again from the rooms' metadata whenever one is missing. */
+  private readonly linkRooms = new Map<string, string>()
+
+  private linkRecord(linkId: string): { meta: RoomMeta; link: RoomLink } | null {
+    const find = (): { meta: RoomMeta; link: RoomLink } | null => {
+      const room = this.linkRooms.get(linkId)
+      const meta = room === undefined ? undefined : this.metas.get(room)
+      const link = meta?.links?.[linkId]
+      return meta && link ? { meta, link } : null
+    }
+    const known = find()
+    if (known) return known
+    this.linkRooms.clear()
+    for (const meta of this.metas.values()) for (const id of Object.keys(meta.links ?? {})) this.linkRooms.set(id, meta.room)
+    return find()
+  }
+
+  /**
+   * A link made, without history (Q1): the room moves to the epoch its owner's device sealed for every member and link
+   * of it, this one included, and the link reads from the starting point taken at the head.
+   */
+  async makeLink(owner: string, request: MakeLinkRequest): Promise<void> {
+    await this.ready
+    const kind = roomKind(request.room)
+    if (kind !== 'doc') throw new HubError(400, 'only notes are shared through a link yet')
+    const open = await this.ownedRoom(owner, request.room)
+    const meta = open.log.meta
+    const linkId = request.linkId
+    if (typeof linkId !== 'string' || !isHexId(linkId)) throw new HubError(400, 'not a link id')
+    if (this.linkRecord(linkId) || meta.members[linkId]) throw new HubError(409, 'that link exists')
+    if (!ROLES.includes(request.role)) throw new HubError(400, 'the role is read or write')
+    const now = Date.now()
+    const expires = request.expires
+    if (expires !== null && (typeof expires !== 'number' || !Number.isSafeInteger(expires) || expires <= now || expires > now + LINK_EXPIRES_MAX_MS)) {
+      throw new HubError(400, 'the expiry is no time to come')
+    }
+    if (typeof request.access !== 'string' || !/^[0-9a-f]{64}$/.test(request.access)) throw new HubError(400, 'not an access hash')
+    if (typeof request.bundle !== 'string' || request.bundle.length === 0 || request.bundle.length > BUNDLE_MAX) throw new HubError(400, 'not a bundle')
+    if (Object.keys(meta.links ?? {}).length >= LINKS_PER_ROOM) throw new HubError(400, `a note has at most ${LINKS_PER_ROOM} links`)
+    const rotation = request.rotation
+    if (!rotation || !isLaterEpoch(meta.epoch, rotation.epoch)) throw new HubError(409, 'the note moved to another epoch; try again')
+    if (!rotation.snapshot || rotation.snapshot.uptoSeq !== open.log.headSeq) throw new HubError(409, 'the note changed meanwhile; try again')
+    const holders = [linkId, ...keyHolders(meta)]
+    for (const holder of holders) {
+      if (!isSealed(rotation.keys?.[holder])) throw new HubError(400, `the new key for ${holder} is missing`)
+    }
+    this.checkFolderEpoch(meta, rotation.folderEpoch)
+    const snapshot = fromBase64(rotation.snapshot.data, 'the snapshot')
+    const charge = request.bundle.length + ROOM_CHARGE
+    if (this.storage && !(await this.fits(owner, charge + snapshot.length))) throw new HubError(507, 'the account has used up its storage')
+    if (rotation.snapshot.uptoSeq !== open.log.headSeq || !isLaterEpoch(meta.epoch, rotation.epoch)) throw new HubError(409, 'the note changed meanwhile; try again')
+    this.grew(owner, charge)
+    // Before anything is awaited, as for a share without history: nothing lands after the starting point under the old epoch.
+    this.moveEpoch(meta, rotation.epoch)
+    meta.links = {
+      ...meta.links,
+      [linkId]: { role: request.role, fromSeq: rotation.snapshot.uptoSeq + 1, made: now, expires, access: request.access, bundle: request.bundle, keys: {} }
+    }
+    for (const holder of holders) storeKey(meta, holder, rotation.epoch, rotation.keys[holder])
+    this.linkRooms.set(linkId, meta.room)
+    this.rekeyAll(open)
+    await open.log.addJoinSnapshot(rotation.snapshot.uptoSeq, rotation.epoch, snapshot)
+    await open.log.saveMeta()
+  }
+
+  /** A room's links, for its owner. */
+  async links(owner: string, room: string): Promise<LinksResponse> {
+    const meta = (await this.ownedRoom(owner, room)).log.meta
+    const links: LinkInfo[] = Object.entries(meta.links ?? {})
+      .map(([linkId, link]) => ({ linkId, role: link.role, made: link.made, expires: link.expires, lastUsed: link.lastUsed ?? null }))
+      .sort((a, b) => a.made - b.made)
+    return { room, links }
+  }
+
+  /** A link ended by its owner: the room's next epoch, sealed to everyone staying; its guests are disconnected. */
+  async revokeLink(owner: string, request: RevokeLinkRequest): Promise<void> {
+    const open = await this.ownedRoom(owner, request.room)
+    const meta = open.log.meta
+    const linkId = request.linkId
+    if (typeof linkId !== 'string' || !meta.links?.[linkId]) throw new HubError(404, 'no such link')
+    const rotation = request.rotation
+    if (!rotation || !isLaterEpoch(meta.epoch, rotation.epoch)) throw new HubError(409, 'the note moved to another epoch; try again')
+    const remaining = keyHolders(meta).filter((holder) => holder !== linkId)
+    for (const holder of remaining) {
+      if (!isSealed(rotation.keys?.[holder])) throw new HubError(400, `the new key for ${holder} is missing`)
+    }
+    this.checkFolderEpoch(meta, rotation.folderEpoch)
+    this.moveEpoch(meta, rotation.epoch)
+    const links = { ...meta.links }
+    delete links[linkId]
+    meta.links = links
+    for (const holder of remaining) storeKey(meta, holder, rotation.epoch, rotation.keys[holder])
+    this.linkRooms.delete(linkId)
+    await open.log.saveMeta()
+    this.closeLinks([linkId], 'the link was revoked')
+    this.rekeyAll(open)
+  }
+
+  /**
+   * A guest signing in with a link's access key: the link's room, role, expiry and bundle, or null - no such link, the
+   * wrong key, or one that ended. The caller answers every null alike, in the same time.
+   */
+  async signInLink(linkId: unknown, accessKey: unknown): Promise<{ room: string; link: RoomLink } | null> {
+    await this.ready
+    if (typeof linkId !== 'string' || !isHexId(linkId) || typeof accessKey !== 'string' || accessKey.length > 128) return null
+    const found = this.linkRecord(linkId)
+    const hash = createHash('sha256').update(Buffer.from(accessKey, 'base64')).digest('hex')
+    if (!found || !sameHash(hash, found.link.access)) return null
+    const { meta, link } = found
+    if (!this.linkAccess(meta, linkId)) return null
+    const now = Date.now()
+    const hour = now - (now % LINK_USE_STEP_MS)
+    if (link.lastUsed !== hour) {
+      link.lastUsed = hour
+      const open = this.rooms.get(meta.room)
+      await (open ? open.log.saveMeta() : saveMetaOf(this.options.dataDir, meta))
+    }
+    return { room: meta.room, link }
+  }
+
+  /** Whether a link's token still reaches anything: it stands, unexpired, its room's owner and vault there. */
+  linkStands(linkId: string): boolean {
+    const found = this.linkRecord(linkId)
+    return found !== null && this.linkAccess(found.meta, linkId) !== null
+  }
+
+  /** Ends the connections of links that ended, with a close code their guests read as final. */
+  private closeLinks(linkIds: string[], reason: string): void {
+    if (linkIds.length === 0) return
+    const principals = new Set(linkIds.map(linkPrincipal))
+    for (const client of Array.from(this.clients)) {
+      if (principals.has(client.account)) client.close(CLOSE_LINK_ENDED, reason)
+    }
+  }
+
+  /** Links whose time ran out lose their connections; their tokens and sign-ins were refused from that moment on. */
+  private closeExpiredLinks(now: number): void {
+    const ended: string[] = []
+    for (const client of this.clients) {
+      const linkId = linkOf(client.account)
+      if (linkId === null || ended.includes(linkId)) continue
+      if (!this.linkStands(linkId)) ended.push(linkId)
+    }
+    if (ended.length > 0) console.info(`[mycel] ${ended.length} link(s) ended at ${new Date(now).toISOString()}; their connections closed`)
+    this.closeLinks(ended, 'the link ended')
   }
 
   // --- shared folders --------------------------------------------------------------
@@ -1417,7 +1645,7 @@ export class RoomHub {
   /** The note's own members and their keys of its next epoch, checked before anything changes. */
   private checkNoteRotations(notes: RoomMeta[], rotations: Record<string, NoteRotation> | undefined): void {
     for (const meta of notes) {
-      const members = Object.keys(meta.members)
+      const members = keyHolders(meta)
       if (members.length === 0) continue
       const docId = roomSubject(meta.room)
       const rotation = rotations?.[docId]
@@ -1436,15 +1664,15 @@ export class RoomHub {
    */
   private moveNote(meta: RoomMeta, rotation: NoteRotation | undefined): void {
     this.moveEpoch(meta, rotation && isLaterEpoch(meta.epoch, rotation.epoch) ? rotation.epoch : meta.epoch + 1)
-    for (const member of Object.keys(meta.members)) {
+    for (const member of keyHolders(meta)) {
       const key = rotation?.keys[member]
-      if (key) meta.sealedKeys[member] = { ...meta.sealedKeys[member], [String(meta.epoch)]: key }
+      if (key) storeKey(meta, member, meta.epoch, key)
     }
   }
 
   private checkFolderRotation(folder: RoomMeta, notes: RoomMeta[], rotation: FolderRotation | undefined, leaving?: string): FolderRotation {
     if (!rotation || !isLaterEpoch(folder.epoch, rotation.epoch)) throw new HubError(409, 'the folder moved to another epoch; try again')
-    for (const member of Object.keys(folder.members)) {
+    for (const member of keyHolders(folder)) {
       if (member !== leaving && !isSealed(rotation.keys?.[member])) throw new HubError(400, `the new key for ${member} is missing`)
     }
     this.checkNoteRotations(notes, rotation.notes)
@@ -1454,8 +1682,9 @@ export class RoomHub {
   /** The folder to its next epoch, and every note in it along. */
   private applyFolderRotation(folder: RoomMeta, notes: RoomMeta[], rotation: FolderRotation): void {
     this.moveEpoch(folder, rotation.epoch)
-    for (const member of Object.keys(folder.members)) {
-      folder.sealedKeys[member] = { ...folder.sealedKeys[member], [String(rotation.epoch)]: rotation.keys[member] }
+    for (const member of keyHolders(folder)) {
+      const sealed = rotation.keys[member]
+      if (sealed !== undefined) storeKey(folder, member, rotation.epoch, sealed)
     }
     for (const meta of notes) this.moveNote(meta, rotation.notes?.[roomSubject(meta.room)])
   }
@@ -1674,7 +1903,7 @@ export class RoomHub {
     }
     if (!isLaterEpoch(meta.epoch, request.epoch)) throw new HubError(409, 'the note moved to another epoch; try again')
     if (request.folderEpoch !== folder.epoch) throw new HubError(409, 'the folder moved to another epoch; try again')
-    for (const member of Object.keys(meta.members)) {
+    for (const member of keyHolders(meta)) {
       if (!isSealed(request.keys?.[member])) throw new HubError(400, `the new key for ${member} is missing`)
     }
     const shared = Object.keys(folder.members).length > 0
@@ -1685,9 +1914,7 @@ export class RoomHub {
 
     meta.folder = { id, since: shared && snapshot ? snapshot.uptoSeq + 1 : 0 }
     this.moveEpoch(meta, request.epoch)
-    for (const member of Object.keys(meta.members)) {
-      meta.sealedKeys[member] = { ...meta.sealedKeys[member], [String(request.epoch)]: request.keys[member] }
-    }
+    for (const member of keyHolders(meta)) storeKey(meta, member, request.epoch, request.keys[member])
     this.refreshSubscribers(meta, 'the note joined a shared folder')
     if (snapshot && data) await open.log.addJoinSnapshot(snapshot.uptoSeq, request.epoch, data)
     await open.log.saveMeta()
@@ -1703,7 +1930,7 @@ export class RoomHub {
     if (meta.folder?.id !== id) throw new HubError(404, 'the note is not in this folder')
     const rotation = request.rotation
     if (!rotation || !isLaterEpoch(meta.epoch, rotation.epoch)) throw new HubError(409, 'the note moved to another epoch; try again')
-    for (const member of Object.keys(meta.members)) {
+    for (const member of keyHolders(meta)) {
       if (!isSealed(rotation.keys?.[member])) throw new HubError(400, `the new key for ${member} is missing`)
     }
     const now = Date.now()
@@ -1903,7 +2130,9 @@ export class RoomHub {
   async keys(account: string, room: string): Promise<KeysResponse> {
     const { open, access } = await this.readable(account, room)
     const meta = open.log.meta
-    const response: KeysResponse = { room, epoch: meta.epoch, keys: access.owner ? {} : { ...meta.sealedKeys[account] } }
+    const linkId = linkOf(account)
+    const own = linkId !== null ? meta.links?.[linkId]?.keys : meta.sealedKeys[account]
+    const response: KeysResponse = { room, epoch: meta.epoch, keys: access.owner ? {} : { ...own } }
     if (meta.ties) response.ties = { ...meta.ties }
     return response
   }
@@ -2264,7 +2493,12 @@ export class RoomHub {
       }
     }
     meta.rewrittenBy = request.replacement
+    // Every link ends with its owner's keys: its secret lay in the settings whoever took them may have read, and its
+    // bundle names the signing key replaced.
+    const endedLinks = Object.keys(meta.links ?? {})
+    delete meta.links
     await open.log.rewrite(frames, snapshots)
+    this.closeLinks(endedLinks, 'the link ended')
     if (rotation) this.rekeyAll(open)
   }
 
@@ -2361,6 +2595,7 @@ export class RoomHub {
 
   private async runSweep(now: number): Promise<void> {
     await this.ready
+    this.closeExpiredLinks(now)
     for (const account of Object.keys(await this.accounts.removed())) {
       try {
         await this.clearAccount(account, now)

@@ -23,6 +23,12 @@ npm run dev:plugin          # rebuilds on save
 Copy `manifest.json`, `main.js` and `styles.css` from `packages/plugin` into `<vault>/.obsidian/plugins/mycel/` and turn
 *Mycel* on in Obsidian.
 
+The page a link opens in a browser (1.1) is a package of its own, which the server serves with `MYCEL_LINKS=on`:
+
+```bash
+npm run build -w @mycel/web # packages/web/dist, which the server reads (MYCEL_WEB_DIR)
+```
+
 ## Run the server without Docker
 
 ```bash

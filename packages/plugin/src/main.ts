@@ -64,6 +64,7 @@ import { FolderAccessModal, MoveInModal, OutsideModal, ShareFolderModal } from '
 import type { DeletedBatch, FolderNews, Folders } from './share/Folders'
 import { IncomingModal } from './share/IncomingModal'
 import { ShareModal } from './share/ShareModal'
+import { ShareLinkModal } from './share/ShareLinkModal'
 import { linkedNotes, linkedOutside, type ForeignLink } from './share/LinkedNotes'
 import type { LinkClaims, LinkPerson, LinkQuestion } from './share/LinkClaims'
 import { describeTheirs, guardLinkOpening, linkGuardExtension, markRendered, type LinkGuardHost } from './share/LinkGuard'
@@ -585,6 +586,7 @@ export default class MycelPlugin extends Plugin {
     })
     this.addCommand({ id: 'backup-now', name: 'Back up this vault now, on every backup server', callback: () => void this.backUpNow() })
     this.addCommand({ id: 'share-note', name: 'Share this note…', callback: () => this.openShare() })
+    this.addCommand({ id: 'share-note-link', name: 'Share this note via link…', callback: () => this.openShareLink() })
     this.addCommand({ id: 'note-access', name: 'Who has access to this note', callback: () => this.openAccess() })
     this.addCommand({ id: 'shared-with-me', name: 'Notes shared with me', callback: () => this.openIncoming() })
     this.addCommand({
@@ -2860,6 +2862,21 @@ export default class MycelPlugin extends Plugin {
     new ShareModal(this.app, sharing, note.file, note.docId, this.contactList(), files, linked).open()
   }
 
+  private openShareLink(file?: TFile): void {
+    const note = this.activeNote(file)
+    if (!note || !this.sharing || !this.store) return
+    const entry = this.store.entry(note.docId)
+    if (entry?.owner) {
+      new Notice(`This note belongs to ${this.sharing.nameOf(entry.owner)}; only they can share it.`)
+      return
+    }
+    if (entry?.folder) {
+      new Notice('This note is in a shared folder; sharing a folder through a link follows in a later version.')
+      return
+    }
+    new ShareLinkModal(this.app, this.sharing, note.file, note.docId).open()
+  }
+
   /**
    * A link typed here into a shared note names a note of this vault that
    * people in it do not have: for them it leads nowhere. Asked once, in a
@@ -2975,6 +2992,8 @@ export default class MycelPlugin extends Plugin {
       }
     } else {
       actions.push({ title: 'Share…', icon: 'share-2', run: () => this.openShare(file) })
+      // A note of a shared folder is shared through the folder's link, which comes with folders (1.1, stage 3).
+      if (!inFolder) actions.push({ title: 'Share via link…', icon: 'link', run: () => this.openShareLink(file) })
       if (entry?.shared && !inFolder) actions.push({ title: 'Who has access', icon: 'users', run: () => this.openAccess(file) })
     }
     actions.push({ title: 'Time Machine', icon: 'history', run: () => this.openNoteTimeMachine(file) })

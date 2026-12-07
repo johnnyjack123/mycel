@@ -78,15 +78,21 @@ import {
   type StartSnapshotRequest,
   type VaultLockIdRequest,
   type VaultLockResponse,
-  type VaultLockTaken
+  type VaultLockTaken,
+  type LinkSessionResponse,
+  type LinkSignInRequest,
+  type LinksResponse,
+  type MakeLinkRequest,
+  type RevokeLinkRequest
 } from '@mycel/shared'
 import { AccountError, isAccountId, sessionOf, type AccountStore, type StoredAccount } from './accounts.js'
 import type { TokenService, TokenSession } from './auth.js'
 import { BlobError, type BlobStore } from './blobs.js'
 import type { ServerConfig } from './config.js'
 import type { ContactStore } from './contacts.js'
-import { HubError, type RoomHub } from './rooms.js'
+import { HubError, linkPrincipal, type RoomHub } from './rooms.js'
 import { AddressGuard, paced } from './throttle.js'
+import { registerWebApp } from './webapp.js'
 
 interface RoomParams {
   room: string
@@ -148,7 +154,7 @@ export function createHttpApp(
   // Every route but these takes a token, and checks it before anything else -
   // before its body is read: 64 MiB of JSON from anyone, as often as they
   // liked, was parsed before the route turned it away.
-  const open: ReadonlySet<string> = new Set([
+  const open = new Set<string>([
     API.health,
     API.config,
     API.register,
@@ -158,6 +164,11 @@ export function createHttpApp(
     `${API.recover}/commit`,
     API.backupLogin
   ])
+  // A link's page and its sign-in, only where links are allowed (`MYCEL_LINKS`): elsewhere neither exists.
+  if (config.links) {
+    open.add(API.linkSignIn)
+    for (const route of registerWebApp(app, config.webDir)) open.add(route)
+  }
   app.addHook('onRequest', async (request, reply) => {
     const route = request.routeOptions.url
     if (route !== undefined && open.has(route)) return
@@ -295,7 +306,8 @@ export function createHttpApp(
     registration: config.registration,
     protocol: PROTOCOL_VERSION,
     serverId: await accounts.serverId(),
-    maxFileBytes: blobs.limits.maxFileBytes
+    maxFileBytes: blobs.limits.maxFileBytes,
+    links: config.links ? { publicUrl: config.publicUrl } : null
   }))
 
   app.post(API.register, small, async (request, reply) =>
@@ -731,6 +743,64 @@ export function createHttpApp(
     return { ok: true }
   })
 
+  // --- links (1.1, docs/PHASE9.md) ------------------------------------------------------
+
+  /** Refused alike wherever links are not allowed: making one, and signing in with one. */
+  function linksAllowed(reply: FastifyReply): boolean {
+    if (config.links) return true
+    void reply.code(404).send({ error: 'this server does not share through links (MYCEL_LINKS)' })
+    return false
+  }
+
+  app.post(API.links, async (request, reply) => {
+    if (!linksAllowed(reply)) return undefined
+    const accountId = await user(request, reply)
+    if (!accountId) return undefined
+    await hub.makeLink(accountId, request.body as MakeLinkRequest)
+    return { ok: true }
+  })
+
+  // Listed and revoked wherever links were ever made: a server that turned them off still lets an owner end them.
+  app.get<{ Params: RoomParams }>(`${API.links}/:room`, async (request, reply): Promise<LinksResponse | undefined> => {
+    const accountId = await user(request, reply)
+    if (!accountId) return undefined
+    return hub.links(accountId, request.params.room)
+  })
+
+  app.post(`${API.links}/revoke`, async (request, reply) => {
+    const accountId = await user(request, reply)
+    if (!accountId) return undefined
+    await hub.revokeLink(accountId, request.body as RevokeLinkRequest)
+    return { ok: true }
+  })
+
+  // Anyone may try a link: paced and limited per address as a sign-in is, every refusal alike.
+  app.post(API.linkSignIn, small, async (request, reply): Promise<LinkSessionResponse | undefined> => {
+    if (!linksAllowed(reply)) return undefined
+    const body = (request.body ?? {}) as Partial<LinkSignInRequest>
+    return guarded(
+      request,
+      reply,
+      async () => {
+        const found = await hub.signInLink(body.linkId, body.accessKey)
+        if (!found) return null
+        const issued = await tokens.issueLink(body.linkId as string)
+        return { token: issued.token, expiresIn: issued.expiresIn, room: found.room, role: found.link.role, expires: found.link.expires, bundle: found.link.bundle }
+      },
+      'this link does not work (any more)'
+    )
+  })
+
+  /** The link behind a guest's token while the link stands, or null. */
+  async function linkOf(request: FastifyRequest): Promise<string | null> {
+    try {
+      const linkId = await tokens.verifyLink(bearer(request))
+      return hub.linkStands(linkId) ? linkId : null
+    } catch {
+      return null
+    }
+  }
+
   // --- shared folders ----------------------------------------------------------------
 
   app.post(API.folders, async (request, reply) => {
@@ -810,6 +880,9 @@ export function createHttpApp(
   // --- keys and log --------------------------------------------------------------
 
   app.get<{ Params: RoomParams }>(`${API.keys}/:room`, async (request, reply) => {
+    // A link's guest reads the keys sealed to its link, of the room it reaches; nothing else takes its token.
+    const linkId = config.links ? await linkOf(request) : null
+    if (linkId) return hub.keys(linkPrincipal(linkId), request.params.room)
     const accountId = await roomReader(request, reply, request.params.room)
     if (!accountId) return undefined
     return hub.keys(accountId, request.params.room)

@@ -246,6 +246,30 @@ presence signed by their author and certified by the owner, revoking as a new ep
 Each stage is a 1.0.x. Then the audit before 1.1.0 - everything since `audit-10`, this included - and the
 release.
 
+## As built
+
+**Stage 1, 1.0.3** (2026-12-06, `docs/CHANGELOG.md`). Where it departs from the proposal above, and why:
+
+- **The link's id derives from its secret** (HKDF, `linkKeys` in `shared/crypto`) instead of being random. The page
+  checks that the id in the address is the one its fragment derives, so an address that was cut or mixed up
+  says so before anything is asked of the server.
+- **The owner's record is `shareLink:<linkId>`**, not `link:` - beside `shareRole:`, and apart from `linkAsked:`,
+  which is about links in a note's text. The record carries the role, when the link was made and when it ends,
+  the label, the secret and the link's public keys. It is not yet in `recordRole`/`shareSince`: a read-only link
+  needs neither a certificate nor a start, and stage 2 adds both with editing.
+- **The bundle names the owner's signing key alone**, the one a guest checks seals and frames with; the sealing
+  key comes with editing, if it is needed then.
+- **The editor highlights the Markdown** (`@lezer/markdown` with GFM, a highlight style of classes in the page's
+  stylesheet) instead of `@codemirror/lang-markdown` with a live preview: the text as written, headings sized,
+  emphasis, code, links and quotes coloured. Hiding the marks as Obsidian's live preview does is left for a later
+  stage. The editor sits in a **shadow root**: in a document CodeMirror writes its styles into a `<style>` element,
+  which the policy (`style-src 'self'`) refuses; in a shadow root it uses a constructed stylesheet, which the
+  policy allows. The page's stylesheet is linked there once more.
+- **Expiry** is enforced by the server alone so far (no sign-in, the sockets closed with 4412). That the owner's
+  first device online revokes an expired link comes with stage 2's revoking. A record the server no longer lists
+  is dropped when the window lists the note's links (`forgetEndedLinks`), unless it was made in the last ten
+  minutes: a link just made on another device may not have reached the list yet.
+
 ## Later
 
 - **Taking links into an account - optional, no version** (the user, 2026-12-06: only an addition). Someone

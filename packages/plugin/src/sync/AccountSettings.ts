@@ -44,6 +44,39 @@ const EPOCH_KEY = 'epoch:'
 /** The epoch a member's access to a room began - 0 for a share with history (audit 5, M1). */
 const SINCE_KEY = 'since:'
 const LINK_ASKED_KEY = 'linkAsked:'
+/** `shareLink:<linkId>`: a link this account made to a note or folder (1.1, `docs/PHASE9.md`). */
+const SHARE_LINK_KEY = 'shareLink:'
+
+/**
+ * A link this account made. Only a link recorded here is sealed a room's keys or given a writer's certificate - the
+ * server listing one is not enough (invariant 32) -, and the secret is kept so the link can be copied again (Q4).
+ */
+export interface ShareLinkRecord {
+  linkId: string
+  room: string
+  role: ShareRole
+  made: number
+  /** null: never. The server refuses the link from then on. */
+  expires: number | null
+  /** What the owner calls it in the share dialog; empty for none. */
+  label: string
+  /** The link's secret, base64url: the part after the `#`. */
+  secret: string
+  /** Its public sealing key, raw, base64: every key of the room is sealed to it. */
+  publicKey: string
+  /** Its public signing key, raw, base64: a writer's certificate names it. */
+  signingKey: string
+}
+
+function shareLinkRecord(value: unknown): ShareLinkRecord | null {
+  if (!value || typeof value !== 'object') return null
+  const link = value as Partial<ShareLinkRecord>
+  const texts = [link.linkId, link.room, link.label, link.secret, link.publicKey, link.signingKey]
+  if (!texts.every((text) => typeof text === 'string')) return null
+  if (link.role !== 'read' && link.role !== 'write') return null
+  if (typeof link.made !== 'number' || (link.expires !== null && typeof link.expires !== 'number')) return null
+  return link as ShareLinkRecord
+}
 
 /** Someone this account shares with. Their keys are pinned when the contact is made. */
 export interface Contact {
@@ -345,6 +378,26 @@ export class AccountSettings {
 
   markLinkAsked(note: string, target: string): void {
     this.doc.transact(() => this.map.set(`${LINK_ASKED_KEY}${note}|${target}`, Date.now()), 'local')
+  }
+
+  /** The links this account made, to one room when named, the newest first. */
+  shareLinks(room?: string): ShareLinkRecord[] {
+    const found: ShareLinkRecord[] = []
+    this.map.forEach((value, key) => {
+      if (!key.startsWith(SHARE_LINK_KEY)) return
+      const link = shareLinkRecord(value)
+      if (link && link.linkId === key.slice(SHARE_LINK_KEY.length) && (room === undefined || link.room === room)) found.push(link)
+    })
+    return found.sort((a, b) => b.made - a.made)
+  }
+
+  shareLink(linkId: string): ShareLinkRecord | null {
+    const link = shareLinkRecord(this.map.get(`${SHARE_LINK_KEY}${linkId}`))
+    return link && link.linkId === linkId ? link : null
+  }
+
+  setShareLink(linkId: string, link: ShareLinkRecord | null): void {
+    this.put(`${SHARE_LINK_KEY}${linkId}`, link)
   }
 
   /** What a backup server reads for its route, as it writes it down too. */

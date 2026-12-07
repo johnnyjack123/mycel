@@ -49,7 +49,8 @@ of your network", applies to this container just as well.
 
 Behind a reverse proxy with TLS, devices are given `wss://<your domain>`. The proxy
 must pass WebSocket upgrades on `/vault/` and on `/relay` (backup servers) to port
-1234; plain `ws://` on the port itself is what the server speaks.
+1234 - and on `/link/` with `MYCEL_LINKS=on` (a browser opening a link); plain `ws://` on the port itself is what the
+server speaks.
 
 To build the image yourself instead: `docker build -t mycel-server .` in the
 repository root, and point `image:` in `docker-compose.yml` at that name.
@@ -105,6 +106,9 @@ A template sits in `docs/server.env`:
 | `MYCEL_MAX_FILE_MB` | `100` | The largest attachment taken. Larger files stay on their device. |
 | `MYCEL_QUOTA_MB` | none | What one account may store: its attachments and, since 0.9.9, the rooms it owns - every note's log and snapshots, index, settings, folders, each room counted with 4 KB more. Past it a device keeps what it writes and offers it again later. Set it with open registration (the server warns at its start otherwise): a stranger could fill the disk. |
 | `MYCEL_PURGE_GRACE_S` | `600` | How long an attachment's content survives being cleaned up after its last upload. Leave it. |
+| `MYCEL_LINKS` | off | `on`: notes may be shared through a link that anyone opens in a browser, without an account (1.1, being built - for now to read only). The server then serves the page such a link opens at `/s/`. Links need the server reachable from wherever they are opened: the page, its sign-in and its WebSocket. Turned off again, existing links no longer open; their owners can still revoke them. |
+| `MYCEL_PUBLIC_URL` | none | The address guests open links at (`https://notes.example.org`), when it differs from the one the devices use - a device may reach the server by an address of the home network no guest can. Unset, a link names the address the device that made it uses. |
+| `MYCEL_WEB_DIR` | the image's | Where the built page of links lies (`npm run build -w @mycel/web` makes `packages/web/dist`). Leave it. |
 | `PORT` | `1234` | Published port. |
 
 ## Accounts
@@ -174,8 +178,8 @@ it used one built into the sources, which anyone could read). `HOST` defaults to
 
 Put TLS in front of it (a reverse proxy) as soon as it leaves your own network:
 the notes are encrypted either way, but the access token is not. The proxy has to
-pass WebSocket upgrades on `/vault/…` (the devices) and `/relay` (backup servers,
-and devices talking to them). The server pings every connection on both every 30
+pass WebSocket upgrades on `/vault/…` (the devices), `/relay` (backup servers,
+and devices talking to them) and, with links on, `/link/…` (browsers opening a link). The server pings every connection on both every 30
 seconds, so a proxy's idle timeout (nginx's is a minute) closes none of them; before
 0.7.18 it did on `/relay`, and the backup server lost its connection every minute.
 Let the proxy pass

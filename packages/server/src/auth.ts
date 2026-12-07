@@ -89,7 +89,29 @@ export class TokenService {
   }
 
   /**
-   * Whether this server signed the token for a device or a backup server - a
+   * What a link's access key earns its guest (1.1): the link's rooms, for an hour - the page signs in again with the
+   * key it holds. Every use asks again whether the link still stands.
+   */
+  async issueLink(linkId: string): Promise<IssuedToken> {
+    const token = await new SignJWT({ scope: 'link' })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject(linkId)
+      .setIssuer('mycel')
+      .setIssuedAt()
+      .setExpirationTime(`${LINK_SECONDS}s`)
+      .sign(this.key)
+    return { token, expiresIn: LINK_SECONDS }
+  }
+
+  /** The link a guest's token was issued for. Throws for anything else. */
+  async verifyLink(token: string): Promise<string> {
+    const { payload } = await jwtVerify(token, this.key, { issuer: 'mycel' })
+    if (payload.scope !== 'link' || typeof payload.sub !== 'string' || !/^[0-9a-f]{32}$/.test(payload.sub)) throw new Error('not a link token')
+    return payload.sub
+  }
+
+  /**
+   * Whether this server signed the token for a device, a backup server or a link's guest - a
    * look at the signature only, cheap enough to make before a request's body
    * is read. Who may do what is still decided by the route.
    */
@@ -97,7 +119,7 @@ export class TokenService {
     if (token === '') return false
     try {
       const { payload } = await jwtVerify(token, this.key, { issuer: 'mycel' })
-      return payload.scope === 'user' || payload.scope === 'backup'
+      return payload.scope === 'user' || payload.scope === 'backup' || payload.scope === 'link'
     } catch {
       return false
     }
@@ -118,3 +140,4 @@ export interface BackupSession extends TokenSession {
 
 const CHALLENGE_SECONDS = 5 * 60
 const BACKUP_SECONDS = 60 * 60
+const LINK_SECONDS = 60 * 60

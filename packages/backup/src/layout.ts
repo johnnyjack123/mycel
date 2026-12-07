@@ -58,7 +58,8 @@ const SETTINGS = ' settings.json'
 // id), the epoch floors, links asked about, rollbacks (the plugin's
 // `AccountSettings` keys).
 // Notes waiting to be compared and the Time Machine's marks are records, not settings - and the former hold whole note texts (0.9.29).
-const NOT_SETTINGS = /^(contact|code|pending|backup[A-Za-z]*|role|epoch|linkAsked|rollback|review|event):|^recovery$/
+// The links made (1.1) carry their secrets: whoever reads the copy could otherwise open, and later write through, them.
+const NOT_SETTINGS = /^(contact|code|pending|backup[A-Za-z]*|role|epoch|linkAsked|shareLink|rollback|review|event):|^recovery$/
 
 /** The vault's folder name: its name, made a single path segment. */
 export function vaultFolder(name: string): string {

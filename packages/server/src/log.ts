@@ -71,6 +71,29 @@ export interface RoomMeta {
   ties?: Record<string, FolderTie>
   /** The key replacement its owner wrote it anew by, last (`RoomHub.rewrite`). */
   rewrittenBy?: string
+  /**
+   * Its links (1.1, `docs/PHASE9.md`): members without an account, by link id. Kept apart from `members`, whose keys
+   * are accounts everywhere - forks, notices, contacts, the sweep.
+   */
+  links?: Record<string, RoomLink>
+}
+
+/** A link to a room: who holds its secret reads it, or writes in it, through its token. */
+export interface RoomLink {
+  role: ShareRole
+  /** The first frame its guests may read: links start without history (`docs/PHASE9.md`, Q1). */
+  fromSeq: number
+  made: number
+  /** null: never. */
+  expires: number | null
+  /** The hash of its access key, hex; the key itself never reaches the server. */
+  access: string
+  /** Its bundle, sealed under a key the server never sees. */
+  bundle: string
+  /** epoch -> that epoch's key sealed to the link. */
+  keys: Record<string, string>
+  /** The last sign-in, to the hour. */
+  lastUsed?: number
 }
 
 /** A note's place in a shared folder, as the server keeps it. */
