@@ -372,11 +372,13 @@ jobs:
           # Links on (1.1): the web app is in the image, and served under its policy.
           docker run -d --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add SETUID --cap-add SETGID --security-opt no-new-privileges --name smoke-links -p 1236:1234 -e MYCEL_JWT_SECRET=smoke-only-secret-of-at-least-32-characters -e MYCEL_LINKS=on mycel-server:smoke
           for _ in $(seq 1 30); do curl -sf http://localhost:1236/health > /dev/null && break; sleep 1; done
-          page=$(curl -sfi http://localhost:1236/s/)
-          script=$(curl -sfi http://localhost:1236/s/app.js)
-          if ! echo "$page" | grep -qi "content-security-policy: default-src 'none'" || ! echo "$script" | grep -qi 'content-type: text/javascript'; then
+          # Headers only, and no pipe into grep: under pipefail, grep -q leaving the script's 400 KB half written broke
+          # the pipe and failed the step on an image that served everything right (1.0.3).
+          page=$(curl -sf -D - -o /dev/null http://localhost:1236/s/)
+          script=$(curl -sf -D - -o /dev/null http://localhost:1236/s/app.js)
+          if ! grep -qi "content-security-policy: default-src 'none'" <<< "$page" || ! grep -qi 'content-type: text/javascript' <<< "$script"; then
             echo "::error::the web app is not in the image, or not served under its policy"
-            echo "$page" | head -20
+            printf '%s\n%s\n' "$page" "$script"
             docker logs smoke-links
             exit 1
           fi
