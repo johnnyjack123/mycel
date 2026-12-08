@@ -201,6 +201,9 @@ export interface StoredReview {
   merged: string
   device?: string
   deviceId?: string
+  /** When each version last changed (1.0.7). */
+  mineAt?: number
+  theirsAt?: number
 }
 
 function storedReview(value: unknown): StoredReview | null {
@@ -211,7 +214,10 @@ function storedReview(value: unknown): StoredReview | null {
   if (review.kind !== 'no-base' && review.kind !== 'conflict') return null
   if (review.device !== undefined && typeof review.device !== 'string') return null
   if (review.deviceId !== undefined && typeof review.deviceId !== 'string') return null
-  return review as StoredReview
+  // A time that is no time is left out, never the review: it only says when.
+  const { mineAt, theirsAt, ...rest } = review as StoredReview
+  const time = (at: unknown): at is number => typeof at === 'number' && Number.isFinite(at)
+  return { ...rest, ...(time(mineAt) ? { mineAt } : {}), ...(time(theirsAt) ? { theirsAt } : {}) }
 }
 
 // One key per entry, so two devices adding different contacts at once do not

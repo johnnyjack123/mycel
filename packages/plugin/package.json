@@ -1,6 +1,6 @@
 {
   "name": "@mycel/plugin",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "private": true,
   "type": "module",
   "main": "main.js",
@@ -21,6 +21,7 @@
     "test:timemachine": "tsx --tsconfig scripts/tsconfig.json scripts/timemachine-selftest.mts",
     "test:replace": "tsx --tsconfig scripts/tsconfig.json scripts/replace-selftest.mts",
     "test:join": "tsx --tsconfig scripts/tsconfig.json scripts/join-selftest.mts",
+    "test:moves": "tsx --tsconfig scripts/tsconfig.json scripts/moves-selftest.mts",
     "test:link": "tsx --tsconfig scripts/tsconfig.json scripts/link-selftest.mts",
     "test:security": "tsx --tsconfig scripts/tsconfig.json scripts/security-selftest.mts",
     "bench": "tsx --expose-gc --tsconfig scripts/tsconfig.json scripts/bench.mts"

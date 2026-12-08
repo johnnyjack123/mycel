@@ -8,6 +8,74 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.0 - released (2026-12-05)
 
+- **1.0.7** (2026-12-08, branch `feat/moves`; not released) - **moves nobody saw, found and asked about.** Plugin only.
+  Designed with the user (`docs/MOVES.md`, decisions M1 to M8) after they moved a note and connected a vault whose notes
+  lay in other folders than the server's.
+  - **The bug:** a move travels only through Obsidian's rename event. Without the event, the next start saw two
+    unrelated things: a note missing at its old place, which it brought back from the server, and a file at the new
+    place, which it took for a new note. Every device then had the note twice. A file moved like that turned up twice
+    on the other devices, while on this device it stayed missing. The event is missing when:
+    - Mycel was not running: Obsidian closed, *Sync this vault* off, signed out, or started offline and closed before the
+      server answered;
+    - the move was made outside Obsidian while it was closed;
+    - a device new to the vault had its notes in other folders (case c).
+
+    Offline with Mycel running was never affected: the rename waits in the device's own copy of the index.
+  - **Found at every start** (`sync/Moves.ts`), before the store starts. *Gone* is a note or file this device agreed on
+    whose file is missing both where the index has it and where the device last had it. *Fresh* is a file the index does
+    not know and the device has no record of. A gone one and fresh ones of the same name (ignoring case) are a question.
+    For a note, each candidate shows how alike the two are: the share of lines both have, by a line diff against the
+    server's text; below 50 % it is marked *differs a lot*. For a file it shows *identical* (same hash) or *different
+    content*. A gone one with no candidate is asked about as deleted. A path any vault event named since the session
+    began is never asked about, since its event is carried out.
+  - **Held until answered:** the gone note is not pulled back and the gone file not fetched again; the candidates are
+    neither taken in nor uploaded. Everything else syncs. The holds live in memory, and the next start finds the same
+    again.
+  - **The window** (`history/MovesModal.ts`): *Moved or deleted while Mycel was not running?* It shows one card per note
+    or file, with the server's place and its last change, and each candidate with its place, its last change, its
+    percentage and these choices:
+    - *View*: both versions line beside line; both pictures for a picture.
+    - *Moved here - keep this place*: the rename that never came, carried out.
+    - *Moved here - keep the server's place*: the file moved back.
+
+    The content is merged three ways against the base, so a conflict keeps both and goes to *Compare versions*. Under the
+    candidates, *Deleted* (to the trash, restorable) and *Bring it back*. Someone else's shared note offers no *Deleted*,
+    which would leave the share. Every answer is carried out at once and its card says what came of it. With two or more
+    moves that have a single candidate at least half alike, one button answers them all, either place (a choice of mine,
+    for a reorganized vault). *Later* leaves them held, and a notice kept in the notification center, the command *Moved
+    or deleted while Mycel was not running…* and the next start bring the window back.
+  - **Joining** (case c): the joining window lists *Moved, most likely*. Each pair shows both places, both last changes,
+    the percentage and *View*, with a choice of *the same - this vault's place*, *the same - the server's place* or
+    *different*, and buttons for all at once. Nothing is chosen in advance. A choice with pairs left open asks first;
+    those count as different, kept as two as before. A pair said the same becomes one path before the choice is carried
+    out (`Joining.placeMoves`), either by renaming the index entry or by moving the file here, which the chosen mode then
+    treats like any path that differs. A pair moved counts as in common, so a reorganized vault is no longer *almost
+    nothing in common*.
+  - **The last change, everywhere** (M8):
+    - in this window and the joining window: the author's time of the newest change of a note (`DocStore.lastChange`),
+      a file's `updatedAt`, and the file's modification time here;
+    - beside every note or file that differs in the joining window;
+    - in *Compare versions*, whose reviews now record both times (`Review.mineAt`, `theirsAt`); reviews from before have
+      none, and show none.
+  - Verified:
+    - `test:moves` (new, in CI):
+      - a note moved while a device was stopped is asked about with its percentage and kept here, and the other device
+        follows with no copy anywhere;
+      - moved and edited there while edited on the other device: merged three ways;
+      - the server's place with a conflict, which records both times in its review;
+      - deleted, which the other device trashes, and brought back;
+      - two candidates sorted by percentage;
+      - *Later*: nothing pulled or uploaded meanwhile, asked again at the next start;
+      - a rename the session saw is not asked about;
+      - a candidate left over becomes a note of its own;
+      - a picture moved, identical, followed elsewhere;
+      - a device joining with its note in another folder: the pair listed, the plan *related*, kept at this vault's
+        place, and the other devices move it and get its new line.
+    - `test:sync` (jsdom): the window's cards, percentages and marks, no delete for someone else's note, an answer and its
+      confirmation, the button for all, *Later*. Also both versions side by side with what both have folded and the
+      changed words marked, and the joining window's rows, undecided by default and asked about before merging.
+    - All suites, the plugin's typecheck and Obsidian's ESLint rules (no new finding).
+
 - **1.0.6** (2026-12-08, branch `fix/local-files`; not released) - **the files that stay on this device, listed.** Plugin
   only. Asked for by the user. Under This device, *Files that stay on this device* lists every file larger than the
   server takes, with its size, the largest first; with none, it says so and names the limit. Before, only the log and a

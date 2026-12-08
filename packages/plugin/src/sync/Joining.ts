@@ -1,10 +1,11 @@
 import { TFile, type App } from 'obsidian'
 import { contentHash } from '@mycel/shared/crypto'
-import type { AttachmentEntry } from '@mycel/shared'
+import { pathKey, type AttachmentEntry } from '@mycel/shared'
 import type { AttachmentIndex } from './AttachmentIndex.js'
 import type { AttachmentStore } from './AttachmentStore.js'
 import type { BackupStore } from './BackupStore.js'
 import type { DocStore } from './DocStore.js'
+import { matchMoves, nameKey, type Gone, type MoveAnswer, type MoveQuestion } from './Moves.js'
 import { baselessMerge } from './Reconciler.js'
 import type { JoinRecord, StateStore } from './StateStore.js'
 import type { VaultIndex } from './VaultIndex.js'
@@ -84,6 +85,24 @@ export interface JoinPlan {
   clashing: string[]
   /** What the copy made first holds: every file of this vault. */
   backup: { files: number; bytes: number }
+  /**
+   * Notes and files only the server has whose name a note or file only this vault has bears: moved, most likely (case
+   * c of docs/MOVES.md). Only those with a candidate.
+   */
+  moves: MoveQuestion[]
+  /** When each note or file that differs last changed here (its file) and on the server (null: not known) - M8. */
+  times: Record<string, { here: number; there: number | null }>
+}
+
+/** The person's choice, with what they said about each move (by the question's id); a plain choice says nothing of them. */
+export interface JoinDecision {
+  choice: JoinChoice
+  moves: Array<{ id: string; answer: MoveAnswer }>
+}
+
+function parentOf(path: string): string {
+  const slash = path.lastIndexOf('/')
+  return slash < 0 ? '' : path.slice(0, slash)
 }
 
 export type JoinResult =
@@ -112,7 +131,7 @@ export type JoinResult =
 export interface JoinHost {
   /** Called often while comparing, copying, carrying out. */
   progress(stage: JoinStage, done: number, total: number): void
-  ask(plan: JoinPlan): Promise<JoinChoice>
+  ask(plan: JoinPlan): Promise<JoinChoice | JoinDecision>
   finished(result: JoinResult): void
   /** Nothing to compare: the device synced the vault before, or neither side has anything. */
   skipped?(reason: 'before' | 'empty'): void
@@ -210,8 +229,10 @@ export class Joining {
       this.parts.host.skipped?.('empty')
       return true
     }
-    let choice = await this.parts.host.ask(plan)
+    const asked = await this.parts.host.ask(plan)
     if (this.stopped) return false
+    const decision: JoinDecision = typeof asked === 'string' ? { choice: asked, moves: [] } : asked
+    let choice = decision.choice
     if (choice === 'later') {
       log.info('joining the vault: not now')
       this.postponed = true
@@ -238,7 +259,58 @@ export class Joining {
     const started: JoinRecord = { at: Date.now(), choice, done: false, ...(backup ? { backup } : {}) }
     await state.setJoin(vaultId, started)
     this.parts.marked?.({ kind: 'joined', at: started.at, choice })
+    await this.placeMoves(plan, decision.moves)
+    if (this.stopped) return false
     return this.apply(started, plan, false)
+  }
+
+  /**
+   * The moves the person took for the same note or file (M5), after the copy and before the choice: each pair becomes one
+   * path both sides have - the index's entry renamed to this vault's place, or the file here moved to the server's -,
+   * which the choice then treats as any path that differs. A crash after this leaves them so, and the comparison carried
+   * on finds them that way.
+   */
+  private async placeMoves(plan: JoinPlan, moves: JoinDecision['moves']): Promise<void> {
+    const { app, index, attachmentIndex, store } = this.parts
+    // A file here taken for two of the server's: only the first becomes it, or two entries would name one path.
+    const used = new Set<string>()
+    for (const { id, answer } of moves) {
+      if (this.stopped) return
+      const question = plan.moves.find((q) => q.id === id)
+      const candidate = answer.kind === 'moved' ? question?.candidates.find((c) => c.path === answer.to) : undefined
+      if (!question || !candidate || answer.kind !== 'moved') continue
+      if (used.has(pathKey(candidate.path))) {
+        log.warn(`${candidate.path}: taken for two of the server's; ${question.path} stays apart`)
+        continue
+      }
+      used.add(pathKey(candidate.path))
+      const file = app.vault.getAbstractFileByPath(candidate.path)
+      if (!(file instanceof TFile)) continue
+      let path = candidate.path
+      try {
+        if (answer.keep === 'here') {
+          if (question.kind === 'note') index.rename(id, path)
+          else attachmentIndex.rename(id, path)
+        } else {
+          if (vaultHolds(app.vault, question.path)) {
+            log.warn(`${candidate.path}: not moved to ${question.path}, which is taken here`)
+            continue
+          }
+          await store.makeFolder(parentOf(question.path))
+          // Not `fileManager.renameFile`: the server's notes link to it there already.
+          await app.vault.rename(file, question.path)
+          path = question.path
+        }
+      } catch (error) {
+        log.warn(`${candidate.path}: placing it as ${question.path} failed; both kept`, error)
+        continue
+      }
+      const side = question.kind === 'note' ? plan.notes : plan.files
+      side.onlyHere = side.onlyHere.filter((p) => p !== candidate.path)
+      side.onlyThere = side.onlyThere.filter((p) => p !== question.path)
+      ;(candidate.alike === 1 ? side.same : side.different).push(path)
+      log.info(`joining: ${candidate.path} and the server's ${question.path} are one ${question.kind}, at ${path}`)
+    }
   }
 
   /** The device stopped while carrying out a choice: the rest of it, without asking again. */
@@ -444,6 +516,7 @@ export class Joining {
     const notes = side()
     const files = side()
     const merges: JoinMerges = { server: [], here: [], both: [] }
+    const times: JoinPlan['times'] = {}
     const notesBoth: Array<{ file: TFile; docId: string }> = []
     for (const file of notesHere) {
       const docId = notesThere.get(file.path)
@@ -483,6 +556,7 @@ export class Joining {
       try {
         const there = await store.serverText(docId)
         const here = there === null ? null : await app.vault.read(file)
+        if (there !== here) times[file.path] = { here: file.stat.mtime, there: await store.lastChange(docId) }
         if (there === null || here === null) notes.unknown.push(file.path)
         else if (there === here) notes.same.push(file.path)
         else {
@@ -501,6 +575,7 @@ export class Joining {
       try {
         const same = file.stat.size === entry.size && (await contentHash(new Uint8Array(await app.vault.readBinary(file)))) === entry.hash
         ;(same ? files.same : files.different).push(file.path)
+        if (!same) times[file.path] = { here: file.stat.mtime, there: entry.updatedAt }
       } catch (error) {
         log.warn(`${file.path}: comparing it with the server failed`, error)
         files.different.push(file.path)
@@ -511,9 +586,28 @@ export class Joining {
     heldBack.sort()
     clashing.sort()
 
+    // Only the server's of a name only this vault has is read: a vault coming down whole has nothing to match.
+    const names = new Set([...notes.onlyHere, ...files.onlyHere].map(nameKey))
+    const gone: Gone[] = []
+    for (const path of notes.onlyThere) {
+      const docId = notesThere.get(path)
+      if (docId && names.has(nameKey(path))) gone.push({ kind: 'note', id: docId, path, foreign: Boolean(index.entry(docId)?.owner) })
+    }
+    for (const path of files.onlyThere) {
+      const fileId = attachmentIndex.idForPath(path)
+      if (fileId && names.has(nameKey(path))) gone.push({ kind: 'file', id: fileId, path })
+    }
+    const fresh = [...notes.onlyHere, ...files.onlyHere].flatMap((path) => {
+      const file = app.vault.getAbstractFileByPath(path)
+      return file instanceof TFile ? [file] : []
+    })
+    const moves =
+      gone.length === 0 || this.stopped ? [] : (await matchMoves({ app, store, attachmentIndex }, gone, fresh)).filter((q) => q.candidates.length > 0)
+
     const here = notesHere.length + filesHere.length
     const there = notesThere.size + filesThere.size
-    const common = notesBoth.length + filesBoth.length
+    // A pair moved most likely is in common too: a vault reorganized into other folders is still the same vault.
+    const common = notesBoth.length + filesBoth.length + moves.length
     const apart = notes.different.length + notes.unknown.length + notes.onlyHere.length + files.different.length + files.onlyHere.length
     const kind: JoinKind =
       here === 0 && there === 0
@@ -535,7 +629,9 @@ export class Joining {
       files,
       heldBack,
       clashing,
-      backup: { files: everything.length, bytes: everything.reduce((sum, file) => sum + file.stat.size, 0) }
+      backup: { files: everything.length, bytes: everything.reduce((sum, file) => sum + file.stat.size, 0) },
+      moves,
+      times
     }
   }
 

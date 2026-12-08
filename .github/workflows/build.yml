@@ -148,7 +148,7 @@ jobs:
           - group: suites
             suites: >-
               test:rooms test:security test:sync test:recovery test:account test:rollback test:timemachine
-              test:replace test:join test:link test:socket test:vault test:folders
+              test:replace test:join test:moves test:link test:socket test:vault test:folders
 
     env:
       MYCEL_RESTIC: restic

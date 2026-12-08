@@ -735,5 +735,144 @@ check(
   undone.close()
 }
 
+/// --- Moves nobody saw (1.0.7, docs/MOVES.md): the window, both versions side by side, the joining window's rows ---
+{
+  const obsidian = await import('obsidian')
+  obsidian.installDomHelpers()
+  const { Modal } = obsidian
+  const { MovesModal, MoveCompareModal } = await import('../src/history/MovesModal.js')
+  const { JoinModal } = await import('../src/history/JoinModal.js')
+  type Question = import('../src/sync/Moves.js').MoveQuestion
+  type Answer = import('../src/sync/Moves.js').MoveAnswer
+  const button = (root: HTMLElement, text: string): HTMLButtonElement | undefined =>
+    Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((each) => each.textContent?.trim() === text)
+  const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20))
+  const at = Date.UTC(2026, 11, 1, 9, 30)
+  const questions: Question[] = [
+    {
+      kind: 'note',
+      id: 'n1',
+      path: 'Projects/Plan.md',
+      changedAt: at,
+      foreign: false,
+      candidates: [
+        { path: 'Archive/Plan.md', alike: 0.873, changedAt: at, size: 120 },
+        { path: 'Old/Plan.md', alike: 0.2, changedAt: at, size: 40 }
+      ]
+    },
+    { kind: 'note', id: 'n2', path: 'Shared/Theirs.md', changedAt: null, foreign: true, candidates: [] },
+    { kind: 'file', id: 'f1', path: 'img/a.png', changedAt: at, foreign: false, candidates: [{ path: 'pics/a.png', alike: 1, changedAt: at, size: 9 }] },
+    { kind: 'note', id: 'n3', path: 'Notes/Idea.md', changedAt: at, foreign: false, candidates: [{ path: 'Inbox/Idea.md', alike: 1, changedAt: at, size: 5 }] }
+  ]
+  const answers: Array<{ id: string; answer: Answer }> = []
+  let open = [...questions]
+  const moves = {
+    get waiting() {
+      return [...open]
+    },
+    async answer(question: Question, answer: Answer) {
+      answers.push({ id: question.id, answer })
+      open = open.filter((q) => q !== question)
+      return { ok: true, text: `done ${answer.kind}` }
+    },
+    async texts() {
+      return { here: 'a\nb\nc\nd\ne\nf\ng\nh\nchanged here\n', there: 'a\nb\nc\nd\ne\nf\ng\nh\nchanged there\n' }
+    },
+    async bytes() {
+      return { here: null, there: null }
+    }
+  }
+  let closedWith: number | null = null
+  const modal = new MovesModal({} as never, moves as never, (left) => {
+    closedWith = left
+  })
+  modal.open()
+  const cards = Array.from(modal.contentEl.querySelectorAll<HTMLElement>('.mycel-moves-card'))
+  check(cards.length === 4 && modal.titleEl.textContent === 'Moved or deleted while Mycel was not running?', 'one card per note or file gone, titled for moves and deletes alike', [cards.length, modal.titleEl.textContent])
+  const first = cards[0]
+  const rows = Array.from(first.querySelectorAll<HTMLElement>('.mycel-moves-candidate'))
+  check(
+    rows.length === 2 && rows[0].textContent?.includes('87 % alike') === true && rows[1].querySelector('.mycel-moves-low')?.textContent === 'differs a lot',
+    'every candidate with its percentage, one below half marked as differing a lot',
+    rows.map((row) => row.textContent)
+  )
+  check(button(cards[1], 'Deleted') === undefined && button(cards[1], 'Bring it back') !== undefined, "someone else's note offers no delete, which would leave the share, only bringing it back")
+  check(button(cards[0], 'Deleted') !== undefined && cards[2].textContent?.includes('identical') === true, 'an own note can be deleted; a file of the same content reads identical')
+  // Two with one candidate at least half alike: answered at once, the rest left for a click each.
+  const bulk = button(modal.contentEl, "All: keep this device's places")
+  check(bulk !== undefined, 'with two certain ones, one button answers them all')
+  button(rows[0], 'Moved here - keep this place')?.click()
+  await settled()
+  check(
+    answers[0]?.id === 'n1' && JSON.stringify(answers[0].answer) === JSON.stringify({ kind: 'moved', to: 'Archive/Plan.md', keep: 'here' }),
+    'a candidate taken keeps its place here',
+    answers[0]
+  )
+  const answered = modal.contentEl.querySelectorAll('.mycel-moves-card')[0]
+  check(answered.querySelector('.mycel-moves-outcome.is-ok')?.textContent === 'done moved' && answered.querySelector('.mycel-moves-candidate') === null, 'the card then says what was done, and offers nothing more')
+  bulk?.click()
+  await settled()
+  check(
+    answers.map((a) => a.id).join() === 'n1,f1,n3' && answers.slice(1).every((a) => a.answer.kind === 'moved' && a.answer.keep === 'here'),
+    'the button for all takes each certain one with its own file',
+    answers.map((a) => a.id)
+  )
+  button(modal.contentEl, 'Later')?.click()
+  check(closedWith === 1 && Modal.open.length === 0, 'Later closes it with the one still open told', closedWith)
+
+  // Both versions line beside line, what both have folded beyond a few lines, the line that differs marked.
+  const compare = new MoveCompareModal({} as never, {
+    kind: 'note',
+    there: { path: 'Projects/Plan.md', changedAt: at },
+    here: { path: 'Archive/Plan.md', changedAt: at, size: 10 },
+    alike: 0.873,
+    texts: moves.texts,
+    bytes: moves.bytes
+  })
+  compare.open()
+  await settled()
+  check(compare.contentEl.querySelector('.mycel-compare-fold')?.textContent === '4 lines alike', 'eight lines alike fold to the first and last two', compare.contentEl.querySelector('.mycel-compare-fold')?.textContent)
+  const marks = Array.from(compare.contentEl.querySelectorAll('.mycel-compare-line .mycel-merge-changed')).map((el) => el.textContent)
+  check(marks.join() === 'here,there', 'the line that differs, paired, with the word that changed marked on each side', marks)
+  check(compare.contentEl.querySelector('.mycel-compare-alike')?.textContent === '87 % alike', 'with how alike the two are on top')
+  compare.close()
+
+  // The joining window: a row per pair, nothing chosen in advance; undecided counts as different, after asking.
+  const plan = {
+    kind: 'related',
+    notes: { same: ['A.md'], different: [], unknown: [], onlyHere: ['Archive/Plan.md'], onlyThere: ['Projects/Plan.md'] },
+    files: { same: [], different: [], unknown: [], onlyHere: [], onlyThere: [] },
+    merges: { server: [], here: [], both: [] },
+    heldBack: [],
+    clashing: [],
+    backup: { files: 0, bytes: 0 },
+    moves: [questions[0], questions[3]],
+    times: {}
+  }
+  const join = new JoinModal({} as never, { vaultName: 'Vault', backupFolder: 'backups', retentionDays: () => 7, again: () => undefined }, () => undefined)
+  const decided = join.ask(plan as never)
+  const selects = Array.from(join.contentEl.querySelectorAll<HTMLSelectElement>('.mycel-join-move select'))
+  check(selects.length === 2 && selects.every((select) => select.value === ''), 'each pair has its choice, undecided until the person says', selects.map((select) => select.value))
+  check(
+    Array.from(selects[0].options).map((option) => option.value).join() === ',0:here,0:server,1:here,1:server,different',
+    'a pair with two candidates names each, at either place',
+    Array.from(selects[0].options).map((option) => option.textContent)
+  )
+  selects[0].value = '0:server'
+  selects[0].dispatchEvent(new window.Event('change'))
+  button(join.contentEl, 'Merge')?.click()
+  await settled()
+  const asked = Modal.open[Modal.open.length - 1]
+  check(asked !== join && asked?.contentEl.textContent?.includes('One pair') === true, 'a pair left undecided is asked about before merging')
+  if (asked && asked !== join) button(asked.contentEl, 'Go on')?.click()
+  const decision = await decided
+  check(
+    decision.choice === 'merge' && JSON.stringify(decision.moves) === JSON.stringify([{ id: 'n1', answer: { kind: 'moved', to: 'Archive/Plan.md', keep: 'server' } }]),
+    "the choice carries the pair said the same, at the server's place; the undecided one is left as two",
+    decision
+  )
+  join.close()
+}
+
 console.log(failures.length === 0 ? '\nALL PASS' : `\n${failures.length} FAILED: ${failures.join(', ')}`)
 process.exit(failures.length === 0 ? 0 : 1)

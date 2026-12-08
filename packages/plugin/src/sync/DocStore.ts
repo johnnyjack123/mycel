@@ -176,6 +176,15 @@ export class DocStore {
   private readonly aside = new Set<string>()
   /** Paths this device is moving to the trash for a delete made elsewhere: their delete event is no delete made here. */
   private readonly trashing = new Set<string>()
+  /**
+   * What a move nobody saw waits on until the person answered (`Moves`, docs/MOVES.md): notes gone from their place,
+   * never pulled back meanwhile, and files of their name here by `pathKey`, never taken in - either would make the note
+   * twice on every device.
+   */
+  private readonly heldMoves = new Set<string>()
+  private readonly heldMovePaths = new Set<string>()
+  /** Per note, the author's time of the newest change its document took since it was opened - for the windows. */
+  private readonly lastChanged = new Map<string, number>()
   private readonly readyListeners = new Set<() => void>()
   private readonly openedListeners = new Set<(docId: string, handle: DocHandle) => void>()
   private readonly leaveListeners = new Set<(docId: string) => void>()
@@ -594,6 +603,8 @@ export class DocStore {
       }
       handle.ytext.observe((_event, transaction) => {
         if (this.editorOwned.has(docId)) this.hold(docId, handle.text())
+        const at = transaction.origin === this.socket ? this.socket.applyingAuthorTs : Date.now()
+        if (at !== null) this.lastChanged.set(docId, Math.max(this.lastChanged.get(docId) ?? 0, at))
         if (transaction.origin === SYNC_ORIGIN) return
         this.noteChangeTime(docId, transaction.origin === this.socket ? this.socket.applyingAuthorTs : null)
         this.scheduleWrite(docId)
@@ -802,6 +813,85 @@ export class DocStore {
     })
   }
 
+  /** When a note last changed, by its author's clock: since it was opened, else the newest change this device kept; null: not known. */
+  async lastChange(docId: string): Promise<number | null> {
+    const seen = this.lastChanged.get(docId)
+    if (seen !== undefined) return seen
+    const entries = await this.history.entries(docRoom(docId)).catch(() => [])
+    return entries.at(-1)?.authorTs ?? null
+  }
+
+  /** A folder and those above it, for a place a note is put at. */
+  makeFolder(path: string): Promise<void> {
+    return this.ensureFolder(path)
+  }
+
+  // --- moves nobody saw (`Moves`, docs/MOVES.md) ------------------------------------
+
+  holdMoves(docIds: string[], paths: string[]): void {
+    for (const docId of docIds) this.heldMoves.add(docId)
+    for (const path of paths) this.heldMovePaths.add(pathKey(path))
+  }
+
+  releaseMoves(docIds: string[], paths: string[]): void {
+    for (const docId of docIds) this.heldMoves.delete(docId)
+    for (const path of paths) this.heldMovePaths.delete(pathKey(path))
+  }
+
+  /**
+   * A move Obsidian never reported, confirmed by the person. `here` carries out the rename event that never came;
+   * `server` moves the file back to where the index has the note. Then file and note are reconciled - three ways against
+   * the base this device agreed on, so what was written on both sides stays. False when the note or the place is no
+   * longer as asked.
+   */
+  async takeMove(docId: string, file: TFile, keep: 'here' | 'server'): Promise<boolean> {
+    const from = this.index.pathFor(docId)
+    if (!this.ready || !from || this.index.entry(docId)?.deletedAt || !this.exists(file) || vaultHolds(this.app.vault, from)) return false
+    const at = file.path
+    if (keep === 'here' && this.index.pathTaken(at)) return false
+    this.releaseMoves([docId], [at])
+    if (keep === 'here') {
+      await this.onRename(file, from)
+    } else {
+      const moved = await this.withLock(docId, async () => {
+        if (this.stopped || vaultHolds(this.app.vault, from) || !this.exists(file)) return false
+        await this.ensureFolder(parentOf(from))
+        // Not `fileManager.renameFile`: nothing rewrote the links when the file moved, so nothing needs rewriting back.
+        await this.app.vault.rename(file, from)
+        const known = this.state.get(docId)
+        if (known) this.state.set(docId, { ...known, path: from })
+        return true
+      })
+      if (!moved) return false
+    }
+    log.info(`${at}: the note of ${from}, moved while Mycel was not running; kept at ${keep === 'here' ? at : from}`)
+    await this.syncFile(file)
+    return true
+  }
+
+  /**
+   * A note deleted while Mycel was not running, confirmed by the person: the delete event that never came - a tombstone,
+   * restorable from the trash -, the text this device holds backed up first (invariant 2).
+   */
+  async deleteUnseen(docId: string): Promise<boolean> {
+    const path = this.index.pathFor(docId)
+    if (!this.ready || !path || this.index.entry(docId)?.deletedAt || vaultHolds(this.app.vault, path)) return false
+    const text = await this.serverText(docId).catch(() => null)
+    if (text) await this.backups.write(path, 'remote', text)
+    this.heldMoves.delete(docId)
+    await this.onDelete(path)
+    return Boolean(this.index.entry(docId)?.deletedAt)
+  }
+
+  /** A note gone here, brought back from the server as a start did before 1.0.7. */
+  async bringBack(docId: string): Promise<boolean> {
+    const path = this.index.pathFor(docId)
+    if (!this.ready || !path || this.index.entry(docId)?.deletedAt) return false
+    this.heldMoves.delete(docId)
+    await this.withLock(docId, () => this.pull(docId))
+    return this.app.vault.getAbstractFileByPath(path) instanceof TFile
+  }
+
   private forget(docId: string): void {
     this.state.forget(docId)
     this.agreed.delete(docId)
@@ -943,7 +1033,7 @@ export class DocStore {
    * through here, and every branch that can delete takes a backup first.
    */
   async syncFile(file: TFile, found = false): Promise<void> {
-    if (!this.tracks(file) || this.aside.has(file.path)) return
+    if (!this.tracks(file) || this.aside.has(file.path) || this.heldMovePaths.has(pathKey(file.path))) return
     const path = file.path
     const known = this.index.docIdForPath(path)
     let created = false
@@ -1107,6 +1197,8 @@ export class DocStore {
     base: string | null,
     outcome: ReconcileOutcome
   ): Promise<void> {
+    // Before anything is written: when each version last changed, for "Compare versions" (M8).
+    const times = { mine: file.stat.mtime, theirs: this.lastChanged.get(docId) ?? null }
     if (outcome.kind === 'agree') log.debug(`${file.path}: file and note agree`)
     else {
       const detail = outcome.kind === 'merge' ? ` (${outcome.additiveOnly ? 'no common base, union' : `${outcome.conflicts} conflict(s)`})` : ''
@@ -1143,7 +1235,7 @@ export class DocStore {
         // Without a base, this device's version was only a part of the other
         // one - nothing of it was lost, but the other side's lines came in
         // unasked. Worth a look like any merge of two unrelated versions.
-        if (base === null && local.length > 0) this.review(docId, file.path, 'no-base', local, remote, remote, before)
+        if (base === null && local.length > 0) this.review(docId, file.path, 'no-base', local, remote, remote, before, times)
         return
       }
 
@@ -1156,7 +1248,7 @@ export class DocStore {
         await this.recordAgreement(docId, file, outcome.text)
         this.announceMerge(file, outcome)
         if (outcome.additiveOnly || outcome.conflicts > 0) {
-          this.review(docId, file.path, outcome.additiveOnly ? 'no-base' : 'conflict', local, remote, outcome.text, before)
+          this.review(docId, file.path, outcome.additiveOnly ? 'no-base' : 'conflict', local, remote, outcome.text, before, times)
         }
         return
       }
@@ -1212,7 +1304,7 @@ export class DocStore {
         // As `applyOutcome` for a file: without a base, the editor's version was only a part of the
         // other one, whose lines came in unasked. Left out here, a note open while its device joined
         // was the one such note not listed to look at (0.9.31).
-        if (base === null && local.length > 0) this.review(docId, path, 'no-base', local, remote, remote, Date.now())
+        if (base === null && local.length > 0) this.review(docId, path, 'no-base', local, remote, remote, Date.now(), { mine: Date.now(), theirs: this.lastChanged.get(docId) ?? null })
         return remote
       case 'merge':
         await this.backups.captureBoth(path, local, remote)
@@ -1220,7 +1312,7 @@ export class DocStore {
         if (file) this.announceMerge(file, outcome)
         if (outcome.additiveOnly || outcome.conflicts > 0) {
           // The caller writes it into editor and document after this.
-          this.review(docId, path, outcome.additiveOnly ? 'no-base' : 'conflict', local, remote, outcome.text, Date.now())
+          this.review(docId, path, outcome.additiveOnly ? 'no-base' : 'conflict', local, remote, outcome.text, Date.now(), { mine: Date.now(), theirs: this.lastChanged.get(docId) ?? null })
         }
         return outcome.text
     }
@@ -1232,12 +1324,25 @@ export class DocStore {
     return () => this.reviewListeners.delete(listener)
   }
 
-  /** `at`: taken before the merge was written - the Time Machine marks the moment before it (0.9.29). */
-  private review(docId: string, path: string, kind: ReviewKind, mine: string, theirs: string, merged: string, at: number): void {
+  /**
+   * `at`: taken before the merge was written - the Time Machine marks the moment before it (0.9.29). `times`: when each
+   * version last changed, shown above it (1.0.7).
+   */
+  private review(
+    docId: string,
+    path: string,
+    kind: ReviewKind,
+    mine: string,
+    theirs: string,
+    merged: string,
+    at: number,
+    times: { mine: number | null; theirs: number | null }
+  ): void {
     if (mine === theirs) return
     // An error: not that anything failed, but someone has to look at it.
     log.error(`${path}: two versions kept (${kind}); choose with "Compare versions"`)
-    for (const listener of this.reviewListeners) listener({ docId, path, at, kind, mine, theirs, merged })
+    const when = { ...(times.mine === null ? {} : { mineAt: times.mine }), ...(times.theirs === null ? {} : { theirsAt: times.theirs }) }
+    for (const listener of this.reviewListeners) listener({ docId, path, at, kind, mine, theirs, merged, ...when })
   }
 
   /**
@@ -1547,9 +1652,10 @@ export class DocStore {
     const missing = this.index
       .live()
       .filter(
-        ({ entry }) =>
+        ({ docId, entry }) =>
           entry.path.endsWith('.md') &&
           !this.isExcluded(entry.path) &&
+          !this.heldMoves.has(docId) &&
           !this.app.vault.getAbstractFileByPath(entry.path)
       )
     await this.pool(missing, ({ docId }) => this.withLock(docId, () => this.pull(docId)))
@@ -1557,7 +1663,7 @@ export class DocStore {
 
   private async pull(docId: string): Promise<void> {
     const path = this.index.pathFor(docId)
-    if (!path || this.stopped || this.app.vault.getAbstractFileByPath(path) || this.clashes(docId, path)) return
+    if (!path || this.stopped || this.heldMoves.has(docId) || this.app.vault.getAbstractFileByPath(path) || this.clashes(docId, path)) return
     const handle = await this.handleFor(docId)
     const remoteKnown = await handle.whenRemoteReady(this.options.syncTimeoutMs)
     // Unknown, not empty. The next index change or reconnect tries again.

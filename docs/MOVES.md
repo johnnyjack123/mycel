@@ -1,0 +1,189 @@
+# Moves nobody saw (1.0.7)
+
+Decided with the user on 2026-12-08, after they moved a note and connected a vault whose notes lay in other folders than
+the server's: the two copies went apart on their devices.
+
+## The problem
+
+A note is a document id, not a path (invariant 5), and a move travels as a rename of its index entry. Mycel learns about
+the move only from Obsidian's rename event (`DocStore.onRename`, `AttachmentStore.onRename`). Without that event, the next
+start sees two things that have nothing to do with each other:
+
+- **At the old place**, the index has a note whose file is missing. `pullMissing` brings it back from the server.
+- **At the new place**, there is a file the index does not know. The scan makes a new note of it and uploads it.
+
+The note then exists twice, on every device. A file (attachment) moved like that turns up twice on the other devices. On
+this device the old one stays missing, because a file this device had is fetched again only when its entry changes.
+
+**When the event is missing:**
+
+- **(a) Mycel was not running.** Obsidian was closed, *Sync this vault* was off, or the device was signed out. The same
+  happens when Obsidian started offline and was closed before the server ever answered. A rename made then waits in
+  memory until the vault index arrives (`early`), and is lost when Obsidian closes.
+- **(b) The move happened outside Obsidian** (a file manager, git, another sync tool) while Obsidian was closed.
+  - While Obsidian is open, it reports such a move as a delete and a create. The note is then deleted and made anew,
+    with its history left behind on the deleted one, which stays restorable from the trash. No copy is left twice, so
+    this case is not covered here.
+- **(c) A device new to the vault** (`Joining`, invariant 34) whose notes lie in other folders than the server's. The
+  comparison lists them as *only here* and *only on the server*.
+
+Offline with Mycel running is fine. The rename goes into the device's own copy of the index, which survives a restart
+(IndexedDB) and is sent once the server answers.
+
+## Decisions (the user)
+
+- **M1. Always asked.** Every move nobody saw is asked about: at every start of a device that synced before, and in the
+  joining window of a device new to the vault. Not only at the first connection.
+- **M2. By name.** A candidate is a file with the same name and extension, ignoring case, in another folder. A note both
+  renamed and moved is not looked for yet (the user: by name covers most cases; not to over-engineer).
+- **M3. Content as a percentage.** The share of lines the two versions have in common, from a line diff, not letter by
+  letter: two versions of one note may differ and still be the same note.
+  - Every candidate is shown with its percentage, sorted by it. Below 50 % it is marked *differs a lot*.
+  - No cosine similarity and no embeddings. Matched by name, the pairs to compare are few, and a line diff of each is
+    cheap. Matching by content alone would compare every note with every other, which would want word vectors and an
+    index. That is left for later, if names turn out not to be enough.
+- **M4. The person decides, every time.** Nothing is chosen in advance, a unique name included. A window shows both
+  versions side by side.
+- **M5. The place, then the content.**
+  - Once a move is confirmed, the person chooses which place stays: this device's or the server's.
+  - The content is merged:
+    - A device that synced before has a base (the text both last agreed on), so the merge is three ways, as any edit
+      made here.
+    - Without a base (joining), the merge goes as joining merges.
+    - What does not merge cleanly goes to *Compare versions*.
+- **M6. Files.** The same content is *identical*. Other content is *different content*, with a preview for pictures. The
+  person decides either way.
+- **M7. Probably deleted.** A note or file missing here with no candidate is offered as deleted (to the trash,
+  restorable) or brought back.
+- **M8. The last change, everywhere.** Both sides show when they last changed: in this window, in the joining window,
+  and in *Compare versions*.
+
+## How it works
+
+### Finding them (`sync/Moves.ts`)
+
+The search reads the vault index, the device's records (`StateStore`) and the vault. It changes nothing.
+
+- **Gone here:** a live index entry (a note or a file) that this device agreed on: it has a record of it, with the path
+  where it last had it. The file is missing both at the index's path and at that recorded path. Excluded paths are
+  skipped.
+- **New here:** a file in the vault that the index does not know at its path and this device has no record of.
+- **The match:** a *gone* entry and *new* files with the same name (`pathKey` of the last segment). Each new file can be
+  the candidate of several gone entries; once it is taken for one, it drops out of the others.
+- **Not unseen:** a path named by any vault event since the session was built - a rename, delete or create - had its
+  event, which is carried out (or waits in `early` for the index). Such a path is never taken for an unseen move: a
+  rename made while the index was on its way would otherwise be asked about.
+- **The percentage for notes:** `listDiff` over the lines of both texts, `2 × common / (lines here + lines there)`. "There"
+  is the note's document as the server has it (`serverText`, which opens the note and catches it up); if that is not
+  known in time, the percentage is left out ("not compared"), never guessed.
+- **For files:** "identical" when the content hash equals the entry's hash, otherwise "different content".
+
+**When it runs:**
+
+- At every start, in `SyncSession.start`, once the index arrived and the joining decided. That is before the store
+  starts, so nothing found is pulled or uploaded first.
+- A device new to the vault finds nothing then: it has no records. Its joining window asks instead (below).
+
+### Holding
+
+What waits for the person is held. The gone note is not pulled back (`DocStore.pullMissing`, `pull`); a gone file is
+not fetched again (`followOne`). The new file is not taken in (`DocStore.syncFile`, `AttachmentStore.syncLocal`).
+Everything else syncs.
+
+- Holds live in memory. A start finds the same things again, because nothing about them changed.
+- *Later* (closing the window) leaves them held until the next start, which asks again. A notice with a button, kept in
+  the notification center, opens the window again.
+- An answer checks first that its premise still holds: the new file is still there, and the entry is still gone. If not,
+  the answer says so and does nothing.
+
+### The window (`history/MovesModal.ts`)
+
+The window opens over everything at the start. It is titled *Moved or deleted while Mycel was not running?* and says
+that nothing of these syncs until decided, and everything else syncs as usual. It shows one card per gone note or file:
+
+- **The card's header:** the server's place and the time of the last change there. For a note, that is the author's time
+  of its newest change; for a file, the time its entry was written.
+- **Each candidate:** its place here, its last change here (the file's modification time) and its percentage. It has
+  *View*, *Moved here - keep this place* and *Moved here - keep the server's place*.
+- **Under the candidates:** *Deleted* (to the trash, restorable) and *Bring it back*.
+- **After an answer:** each answer is carried out at once (`busy`), and the card then says what was done (memory:
+  every action confirms when it is done). Candidates no answer took become notes or files of their own.
+- **Someone else's note** (shared with this account) offers no *Deleted*: deleting it here would leave the share. It can
+  be brought back, and deleted then on purpose.
+- **Many at once** (a reorganized vault): with two or more moves that have a single candidate at least half alike (a
+  file: identical), *All: keep this device's places* and *All: keep the server's places* answer those, each with its own
+  file. The rest is left for a click each. This is not choosing in advance (M4): the person presses it.
+
+*View* opens both versions side by side, read only.
+
+- For a note: line beside line (`alignVersions`), what differs marked, the percentage and both places and times on top.
+- For a picture: both images.
+- For any other file: name, size, time, and whether the content is the same.
+
+### Carrying it out
+
+- **Moved, this device's place** (`DocStore.takeMove`, `AttachmentStore.takeMove`): first the rename event that never
+  came, carried out as it would have been (`onRename(file, the index's path)`): the index entry renamed, the record's
+  path moved along, the rename told to whoever listens (shared folders). Then the file and the note are reconciled:
+  - A note: three ways against the base, so what was written on both sides stays, and a conflict keeps both and goes to
+    *Compare versions*.
+  - A file: by its base hash (invariant 24). Changed on both sides, it is kept twice.
+- **Moved, the server's place:** the file is moved back to the index's path (`vault.rename`, invariant 22 - links stay as
+  they are), the record's path moved, then reconciled the same way. If another file took the place meanwhile, nothing
+  is done and the card says so.
+- **Deleted:** the delete event that never came (`onDelete(the index's path)`). The note gets a tombstone and is
+  restorable from the trash; the text this device held is backed up first. A file's content stays on the server as a
+  version.
+- **Brought back:** the hold goes, and the note is pulled (`pull`) or the file fetched again (`pull(fileId, true)`).
+- A text is backed up before anything replaces it, as everywhere (invariant 2).
+
+### Joining (case c)
+
+`Joining.compare` matches *only here* with *only on the server* by name, the same way, into `JoinPlan.moves`, with the
+percentage (the server's text is read for these notes; a file's hash is compared).
+
+The window shows them before its choices: *Moved, most likely*, one row each with both places, both times, the
+percentage, *View*, and a choice of:
+
+- *Same - keep this vault's place*;
+- *Same - keep the server's place*;
+- *Different*.
+
+For all of them at once: the same three. Choosing *Merge*, *Take the server's* or *Overwrite* with rows left open asks
+first, and those rows count as *different*: kept as two, as before.
+
+Carried out after the copy of the vault and before the choice:
+
+- *this vault's place*: the index entry is renamed to the path here;
+- *the server's place*: the file here is moved to the server's path.
+
+Either way the two become one path both have, and the chosen mode treats it like any path that differs: merged (without
+a base, invariant 3), taken from the server, or overwriting it. *Deleted* and *Bring it back* are not offered there: a
+new device has no record of anything.
+
+### The last change
+
+- **A note on the server:** the author's time of the newest change applied to its document, kept in memory as frames
+  arrive (`DocStore.lastChange`). If no frame arrived since it was opened, it is the newest in the device's own history
+  (`History.entries`), or unknown.
+- **A file on the server:** its entry's `updatedAt`.
+- **Here:** the file's modification time.
+- **Shown in:** this window; the joining window, beside every note or file that differs and every move; *Compare
+  versions*, whose reviews record both times when they are made (`Review.mineAt`, `theirsAt`). Reviews from before
+  1.0.7 have none, and show none.
+
+## Tests
+
+`test:moves` (in-process server, the harness's devices):
+
+- a note moved while a device was stopped: asked, the percentage, kept here; the other device follows the rename, with
+  no duplicate anywhere;
+- moved and edited while stopped, edited on the other device meanwhile: merged three ways;
+- the server's place: the file moves back;
+- deleted while stopped: *Deleted* leaves a tombstone, and the other device trashes it; *Bring it back* creates it again;
+- two candidates of one name, sorted;
+- a candidate left as different becomes a note of its own;
+- *Later*: nothing pulled, nothing uploaded, asked again at the next start;
+- a rename made before the index arrived is not asked about;
+- a picture moved: identical, kept here, followed elsewhere;
+- joining: a vault whose note lies in another folder - the pair listed with its percentage, each place.

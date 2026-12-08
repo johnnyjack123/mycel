@@ -53,6 +53,8 @@ type SessionT = InstanceType<typeof SyncSession>
 type DocStoreT = NonNullable<SessionT['store']>
 type Unlocked = Awaited<ReturnType<InstanceType<typeof Session>['login']>>
 type ViewT = InstanceType<typeof FakeMarkdownView>
+type MoveQuestionT = import('../src/sync/Moves.js').MoveQuestion
+type MoveAnswerT = import('../src/sync/Moves.js').MoveAnswer
 
 export const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -267,6 +269,16 @@ export class Device {
   renewing: Promise<void> = Promise.resolve()
   /** What the person chooses when this device meets the vault on the server for the first time; merging is what every device did before 0.9.19. */
   joinAnswer: import('../src/sync/Joining.js').JoinChoice = 'merge'
+  /** And what they say about each move the joining window lists (1.0.7); null leaves it open - kept as two. */
+  joinMoveAnswer: (question: MoveQuestionT) => MoveAnswerT | null = () => null
+  /** Every time a start found notes or files moved or deleted while the sync was stopped: what it asked (1.0.7). */
+  readonly moveQuestions: MoveQuestionT[][] = []
+  /** What the person answers to each; null leaves it open ("Later"). */
+  moveAnswer: (question: MoveQuestionT) => MoveAnswerT | null = () => null
+  /** Each answer carried out, oldest first. */
+  readonly moveOutcomes: Array<{ question: MoveQuestionT; answer: MoveAnswerT; ok: boolean; text: string }> = []
+  /** The answers to the last questions, carried out; the tests wait for it. */
+  movesSettled: Promise<void> = Promise.resolve()
   /** Every comparison this device was shown, oldest first. */
   readonly joinPlans: Array<import('../src/sync/Joining.js').JoinPlan> = []
   /** And what came of each choice. */
@@ -447,10 +459,28 @@ export class Device {
         progress: () => undefined,
         ask: async (plan) => {
           this.joinPlans.push(plan)
-          return this.joinAnswer
+          const moves = plan.moves.flatMap((question) => {
+            const answer = this.joinMoveAnswer(question)
+            return answer ? [{ id: question.id, answer }] : []
+          })
+          return { choice: this.joinAnswer, moves }
         },
         finished: (result) => {
           this.joinResults.push(result)
+        }
+      },
+      // What main.ts's window does: each answer carried out as the person gives it.
+      moves: {
+        found: (questions, moves) => {
+          this.moveQuestions.push(questions)
+          this.movesSettled = (async () => {
+            for (const question of questions) {
+              const answer = this.moveAnswer(question)
+              if (!answer) continue
+              const outcome = await moves.answer(question, answer)
+              this.moveOutcomes.push({ question, answer, ...outcome })
+            }
+          })()
         }
       },
       askLinkedNote: (question) => {

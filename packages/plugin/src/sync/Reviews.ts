@@ -432,6 +432,9 @@ export interface Review {
   device?: string
   /** That device's id: "this device" means it only there. */
   deviceId?: string
+  /** When this device's version last changed - its file -, and the other version - its newest change; absent before 1.0.7 (M8). */
+  mineAt?: number
+  theirsAt?: number
 }
 
 /** What the two versions are called where the review is shown: "this device" only where they met. */
@@ -585,10 +588,14 @@ export class ReviewStore {
     await this.list()
     const deviceId = this.device?.id
     const earlier = this.all().find((candidate) => candidate.docId === review.docId && (candidate.deviceId === undefined || candidate.deviceId === deviceId))
+    const { mineAt, ...rest } = review
+    // An earlier review's version of this device stays - and its time with it.
+    const mineTime = earlier ? earlier.mineAt : mineAt
     const next: Review = {
-      ...review,
+      ...rest,
       id: earlier?.id ?? `${review.at.toString(36)}-${review.docId.slice(0, 8)}${deviceId ? `-${deviceId.slice(0, 4)}` : ''}`,
       mine: earlier?.mine ?? review.mine,
+      ...(mineTime === undefined ? {} : { mineAt: mineTime }),
       ...(this.device ? { device: this.device.name, deviceId: this.device.id } : {})
     }
     if (this.fitsShared(next)) {

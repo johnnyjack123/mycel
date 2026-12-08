@@ -153,7 +153,39 @@ export class Modal {
   onClose(): void {}
 }
 
-class ButtonComponent {
+export class DropdownComponent {
+  readonly selectEl: HTMLSelectElement
+
+  constructor(parent: HTMLElement) {
+    this.selectEl = document.createElement('select')
+    this.selectEl.className = 'dropdown'
+    parent.appendChild(this.selectEl)
+  }
+
+  addOption(value: string, display: string): this {
+    const option = document.createElement('option')
+    option.value = value
+    option.textContent = display
+    this.selectEl.appendChild(option)
+    return this
+  }
+
+  getValue(): string {
+    return this.selectEl.value
+  }
+
+  setValue(value: string): this {
+    this.selectEl.value = value
+    return this
+  }
+
+  onChange(run: (value: string) => unknown): this {
+    this.selectEl.addEventListener('change', () => void run(this.selectEl.value))
+    return this
+  }
+}
+
+export class ButtonComponent {
   readonly buttonEl: HTMLButtonElement
 
   constructor(parent: HTMLElement) {

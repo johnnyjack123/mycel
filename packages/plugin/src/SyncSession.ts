@@ -30,6 +30,7 @@ import { LocalCursor, type LocalStore, type OpenLocalStore } from './sync/DocHan
 import { DocStore, type DocStoreOptions } from './sync/DocStore.js'
 import type { HistoryStore } from './sync/History.js'
 import { Joining, type JoinHost } from './sync/Joining.js'
+import { Moves, type MovesHost } from './sync/Moves.js'
 import { Recovery, type RecoveryChoice } from './sync/Recovery.js'
 import { ReviewStore, type Review } from './sync/Reviews.js'
 import { StateStore } from './sync/StateStore.js'
@@ -118,6 +119,8 @@ export interface SyncHost {
   // What the person is asked.
   /** A device meeting this vault on the server for the first time: the comparison, the choice, the outcome. */
   readonly joining: JoinHost
+  /** Notes and files moved or deleted while Mycel was not running here, found at a start (docs/MOVES.md). */
+  readonly moves?: MovesHost
   askRecovery(notes: string[]): Promise<RecoveryChoice | null>
   unknownMembers(accounts: string[], place: MemberPlace): void
   readonly folderPrompts: FolderPrompts
@@ -191,6 +194,8 @@ export class SyncSession {
   compactor: Compactor | null = null
   trash: Trash | null = null
   joining: Joining | null = null
+  /** Moves made while Mycel was not running here, found at the start (docs/MOVES.md). */
+  moves: Moves | null = null
   /** Whether the store started - the index arrived and the vault was scanned. */
   started = false
   starting = false
@@ -444,6 +449,7 @@ export class SyncSession {
       leaving: (path) => this.leave(path),
       marked: (event) => accountSettings.addEvent(event)
     })
+    this.moves = new Moves({ app, index, attachmentIndex, store, attachments, state, host: host.moves ?? null })
 
     // Editors bind as soon as the index is there, not after the whole vault
     // has been scanned: an open note is settled on its own, first.
@@ -498,7 +504,17 @@ export class SyncSession {
     if (!(await this.untilLimits())) return 'stopped'
     if (!(await joining.decide())) return this.closed ? 'stopped' : 'waiting'
     if (this.closed) return 'stopped'
-    return (await store.start()) ? 'started' : this.closed ? 'stopped' : 'unreachable'
+    // Before the store starts, which would pull a note moved while Mycel was not running back to its old place and take
+    // the moved file for a new note: what such moves wait on is held, and asked about once the store runs.
+    const moves = this.moves
+    const found = moves ? await moves.find().catch((error: unknown) => {
+      log.error('looking for notes moved while Mycel was not running failed', error)
+      return []
+    }) : []
+    if (this.closed) return 'stopped'
+    if (!(await store.start())) return this.closed ? 'stopped' : 'unreachable'
+    moves?.ask(found)
+    return 'started'
   }
 
   /**
@@ -594,11 +610,14 @@ export class SyncSession {
 
   created(file: TAbstractFile): void {
     if (!(file instanceof TFile)) return
+    // Its event is carried out: never taken for where a note went unseen (`Moves`). A change of a file is no such sign.
+    this.moves?.saw(file.path)
     void this.store?.onCreate(file)
     this.attachments?.onCreate(file)
   }
 
   deleted(file: TAbstractFile): void {
+    this.moves?.saw(file.path)
     if (file instanceof TFile) {
       // Only this vault had it, and the person chose the server's state: no delete for anyone.
       if (this.left(file.path)) return
@@ -612,6 +631,8 @@ export class SyncSession {
   }
 
   renamed(file: TAbstractFile, oldPath: string): void {
+    this.moves?.saw(oldPath)
+    this.moves?.saw(file.path)
     if (file instanceof TFolder) {
       // A shared folder's place follows; its notes' own events come apart.
       this.folders?.onFolderRenamed(oldPath, file.path)
@@ -722,6 +743,7 @@ export class SyncSession {
     this.closed = true
     this.joining?.stop()
     this.joining = null
+    this.moves = null
     for (const timer of this.leaving.values()) window.clearTimeout(timer)
     this.leaving.clear()
     if (this.indexTimer !== null) {
