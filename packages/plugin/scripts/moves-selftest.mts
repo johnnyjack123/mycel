@@ -69,7 +69,12 @@ try {
   const B = new Device(name, false, {})
   devices.push(B)
   check(await B.boot(), 'the second device starts')
-  check(await eventually(() => has(B, 'Projects/Plan.md') && has(B, 'pic.png') && has(B, 'Topics/Same.md'), 15_000), 'and has every note and file')
+  // Their texts, not only the files: a note pulled before its first frame arrived is created empty, and an edit written
+  // over that empty file is merged against an empty base - both sides kept, as any merge would (CI, 2026-12-08).
+  check(
+    await eventually(() => textOf(B, 'Projects/Plan.md') === PLAN && has(B, 'pic.png') && textOf(B, 'Topics/Same.md') === 'same\nname\nhere\n', 15_000),
+    'and has every note and file'
+  )
   const planId = A.index?.docIdForPath('Projects/Plan.md')
   const picId = A.attachmentIndex?.idForPath('pic.png')
   check(A.moveQuestions.length === 0 && B.moveQuestions.length === 0, 'nothing moved: nobody is asked')
@@ -100,6 +105,7 @@ try {
 
   // --- moved and edited while stopped, edited on the other device meanwhile -----------------------------------
   await A.shutdown()
+  check(await eventually(() => textOf(B, 'Archive/Plan.md') === PLAN && B.store?.noteState(B.vault.getAbstractFileByPath('Archive/Plan.md') as never) === 'synced', 15_000), 'the other device agrees on the text first')
   const onB = B.vault.getAbstractFileByPath('Archive/Plan.md')
   await B.vault.modify(onB as never, `${PLAN}fourth step, from the other device\n`)
   check(await eventually(() => B.store?.noteState(onB as never) === 'synced', 15_000), 'the other device sends its edit')
