@@ -65,6 +65,13 @@ export interface SecretStore {
   save(key: string, value: string | null): void
 }
 
+/**
+ * What checking a recovery code found (`Session.checkRecoveryCode`): `valid` opens this account's keys as they are;
+ * `unknown` the server does not know - replaced, spent, deleted, or mistyped; `other-account` opens another account;
+ * `other-keys` this account, but not the keys it uses now.
+ */
+export type RecoveryCheck = 'valid' | 'not-a-code' | 'unknown' | 'other-account' | 'other-keys'
+
 /** A signed-in device, in memory. */
 export interface Unlocked {
   accountId: string
@@ -337,6 +344,35 @@ export class Session {
     const { code, record } = await this.newRecovery(privateKey, unlocked.accountSecret)
     const bundle = await this.api.setRecovery({ loginKey, recovery: record })
     return { unlocked: this.withBundle(unlocked, bundle), code }
+  }
+
+  /**
+   * Whether a recovery code still opens this account, without spending it (1.0.5): only the first step of a recovery,
+   * which hands out the second wrapping and changes nothing (`/auth/recover`), and its keys opened here and compared
+   * with the account's own. The server paces and counts it as it does that step - a code it does not know counts
+   * against the address like a wrong password -, and learns no more than a recovery begun would tell it.
+   */
+  async checkRecoveryCode(unlocked: Unlocked, code: string): Promise<RecoveryCheck> {
+    const secret = await decodeRecoveryCode(code)
+    if (!secret) return 'not-a-code'
+    const keys = await recoveryKeys(secret)
+    let found: Awaited<ReturnType<ConnectApi['recover']>>
+    try {
+      found = await this.api.recover({ recoveryKey: toBase64(keys.recoveryKey) })
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) return 'unknown'
+      throw error
+    }
+    if (found.accountId !== unlocked.accountId) return 'other-account'
+    try {
+      const privateKey = await unwrapSecret(keys.wrapKey, found.wrappedPrivateKey, RECOVERY_PRIVATE_KEY)
+      const accountSecret = await unwrapSecret(keys.wrapKey, found.wrappedAccountSecret, RECOVERY_ACCOUNT_SECRET)
+      const own = await unwrapSecret(unlocked.masterKey, unlocked.bundle.wrappedPrivateKey, PRIVATE_KEY)
+      // A recovery would hand back exactly these: anything else, and recovering lost the keys the account uses now.
+      return toHex(privateKey) === toHex(own) && toHex(accountSecret) === toHex(unlocked.accountSecret) ? 'valid' : 'other-keys'
+    } catch {
+      return 'other-keys'
+    }
   }
 
   async deleteRecoveryCode(unlocked: Unlocked, password: string): Promise<Unlocked> {

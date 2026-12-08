@@ -38,7 +38,7 @@ import { hashWasmArgon2id } from './account/argon2'
 import type { KeyRing } from './account/KeyRing'
 import { KeyReplacement, KeyReplacementError } from './account/KeyReplacement'
 import { PasswordModal } from './account/PasswordModal'
-import { PasswordPromptModal, RecoveryCodeModal } from './account/RecoveryModals'
+import { PasswordPromptModal, RecoveryCheckModal, RecoveryCodeModal } from './account/RecoveryModals'
 import { TotpSetupModal, askKeepTotp, askTotpCode } from './account/TotpModals'
 import { Session, VaultDeletedError, type DeletedVaultInfo, type OpenVault, type SecretStore, type Unlocked } from './account/Session'
 import { DeleteVaultModal, VaultDeletedModal } from './account/VaultDeleteModals'
@@ -347,8 +347,6 @@ export default class MycelPlugin extends Plugin {
   }
   /** What the stopped store knew of the texts its editors held, for the next store of the same vault. */
   private readonly carried = new CarriedTexts()
-  /** What the server takes, from its config; 0 until it answered. */
-  private maxFileBytes = 0
   /** Notes and folders whose unknown members are being asked about right now. */
   private readonly unknownMembersShown = new Set<string>()
   private readonly folderMarks = new FolderMarks()
@@ -798,7 +796,6 @@ export default class MycelPlugin extends Plugin {
     return {
       excludeGlobs: this.shared().excludeGlobs,
       downloadLimitBytes: limit < 0 ? null : Math.round(limit * MB),
-      maxFileBytes: this.maxFileBytes,
       settleMs: ATTACHMENT_SETTLE_MS,
       rescanMs: ATTACHMENT_RESCAN_MS,
       minVersionAgeMs: ATTACHMENT_MIN_VERSION_AGE_MS
@@ -1433,6 +1430,15 @@ export default class MycelPlugin extends Plugin {
         new RecoveryCodeModal(this.app, made.code, replacing ? 'The code before this one no longer works.' : 'Your account now has a recovery code.').open()
       }
     ).open()
+  }
+
+  openCheckRecoveryCode(): void {
+    new RecoveryCheckModal(this.app, async (code) => {
+      if (!this.unlocked) throw new Error('Sign in first.')
+      const found = await this.session.checkRecoveryCode(this.unlocked, code)
+      log.info(`a recovery code was checked: ${found}`)
+      return found
+    }).open()
   }
 
   openDeleteRecoveryCode(): void {
@@ -2182,14 +2188,11 @@ export default class MycelPlugin extends Plugin {
     this.renderStatus()
   }
 
-  /** Attachments need to know how large a file the server takes. */
+  /** After the notes started - by then the session knows how large a file the server takes (`SyncSession.loadLimits`). */
   private async startAttachments(): Promise<void> {
     const attachments = this.attachments
     if (!attachments || attachments.isReady) return
     try {
-      const config = await this.api.config()
-      this.maxFileBytes = config.maxFileBytes
-      attachments.setOptions(this.attachmentOptions())
       await attachments.start()
       this.sharedFiles?.start()
     } catch (error) {
@@ -2630,6 +2633,11 @@ export default class MycelPlugin extends Plugin {
   }
 
   /** What this account stores in attachments, as the server reports it; null while unknown. */
+  /** The largest file the server takes, once it said; larger ones stay on the device they are on. */
+  fileLimit(): number | null {
+    return this.attachments?.maxFileBytes ?? null
+  }
+
   async attachmentUsage(): Promise<BlobUsageResponse | null> {
     if (!this.unlocked || !this.attachments?.isReady) return null
     try {

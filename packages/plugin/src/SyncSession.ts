@@ -41,6 +41,9 @@ import { log } from './log.js'
 const DAY_MS = 24 * 60 * 60 * 1000
 /** How long a file the join moved to the trash has its delete event taken for that. */
 const LEAVING_MS = 60_000
+/** Asking the server for its limits again after a failure: from this wait, doubled each time up to the next. */
+const LIMITS_RETRY_MS = 1_000
+const LIMITS_RETRY_MAX_MS = 30_000
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms))
@@ -463,6 +466,8 @@ export class SyncSession {
         host.settingsChanged(remote)
       }),
       socket.onStatus((status) => {
+        // A limit raised on the server holds from the next connection on - a restart of the server is one.
+        if (status === 'connected') void this.loadLimits()
         // Told while this device was away, an owner's vault deleted or taken back is asked about on every connection.
         if (status === 'connected') void this.sharing?.checkOwnerVaults()
         // A link whose time ran out while this device was away is revoked by the first of the account's devices online.
@@ -489,9 +494,39 @@ export class SyncSession {
     if (this.closed || !store || !joining) return 'stopped'
     if (!(await store.openIndex())) return this.closed ? 'stopped' : 'unreachable'
     if (this.closed) return 'stopped'
+    // The comparison counts only files the server takes (audit 2, L7), so it waits for the server to say which.
+    if (!(await this.untilLimits())) return 'stopped'
     if (!(await joining.decide())) return this.closed ? 'stopped' : 'waiting'
     if (this.closed) return 'stopped'
     return (await store.start()) ? 'started' : this.closed ? 'stopped' : 'unreachable'
+  }
+
+  /**
+   * What the server says it takes - the largest file -, for the attachments: asked before anything counts files and
+   * again on every connection. Whether it answered.
+   */
+  async loadLimits(): Promise<boolean> {
+    try {
+      const config = await this.host.api.config()
+      if (this.closed) return false
+      this.attachments?.setMaxFileBytes(config.maxFileBytes)
+      return true
+    } catch (error) {
+      log.warn('asking the server for its limits failed; asked again', error)
+      return false
+    }
+  }
+
+  /**
+   * The limits, however long the server takes to answer, or false once the session stopped. Its index came a moment
+   * ago, so the server is there: handed back as unreachable, the start was tried again at once, and again.
+   */
+  private async untilLimits(): Promise<boolean> {
+    for (let wait = LIMITS_RETRY_MS; !this.closed; wait = Math.min(wait * 2, LIMITS_RETRY_MAX_MS)) {
+      if (await this.loadLimits()) return true
+      await delay(wait)
+    }
+    return false
   }
 
   /** Whether the person was asked how this device joins the vault, and chose to wait. */
