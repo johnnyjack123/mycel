@@ -465,6 +465,9 @@ someone's notes. Treat them as rules, not preferences.
   a new name and password; using it spends it and signs out every other device.
   Making, replacing or deleting one needs the current password, never a token
   alone: a planted code would let its holder replace the account's keys.
+  *Check a code…* (1.0.5, `Session.checkRecoveryCode`) runs only the first step
+  of a recovery, which changes nothing, and compares the keys it opens with the
+  account's own: nothing is spent.
 - ***Replace all keys*** (0.9.6, `docs/PHASE8.md` S2; `account/KeyReplacement.ts`): after
   a suspected theft, the password, account secret, identity, signing key, every vault
   key and the recovery code are replaced on the server in one step (`POST
@@ -661,6 +664,11 @@ and the server holds immutable blobs of its versions:
   (`fetchFor`, on `file-open`).
 - Every start and reconnect sends one `have` for all held files and uploads
   what the server lost. At most 64 MB of file content is in memory at once.
+- The largest file the server takes (`MYCEL_MAX_FILE_MB`) is asked for by the
+  session before the joining comparison and on every connection
+  (`SyncSession.loadLimits`); the store holds it, null until then, and decides
+  nothing about a file meanwhile. Asked for only once the attachments started, it
+  was 0 while a new device compared, and its window counted no file (1.0.5).
 - An event always means "read it"; a scan every minute catches what raised no
   event. A view that saves what it held right after another device's version
   was written into it (within 5 s, file open in a leaf) is not taken as an
@@ -1120,11 +1128,11 @@ npm run test:load      # the built bundle imports, onload/start/unload run, a di
 npm run test:rooms     # accounts, access, epochs, sharing, compaction, restart, a vault deleted and cleared — in-process
 npm run test:sync      # the editor binding in real CodeMirror, jsdom, in-process relay; the merge window in jsdom, lines dragged in it too
 npm run test:recovery  # a server that lost its data, one restored from a backup, cleaning up blobs — in-process server
-npm run test:account   # the account with real devices: signing the other devices out, the recovery code, 2FA, a vault deleted on the server — in-process server
+npm run test:account   # the account with real devices: signing the other devices out, the recovery code (and checking one without spending it), 2FA, a vault deleted on the server — in-process server
 npm run test:rollback  # rolling a vault or folder back from the history, the gate, undoing it, swaps on other devices, the Time Machine's timeline — in-process server
 npm run test:timemachine # the past in one device's files, put back byte for byte (after a crash too, and at once while a read from the server hangs), a plugin folder whose folders refuse to go, the vault lock and the device taking it, a restore under it keeping what was written after it, a lock ended while a device was away, the editor read-only with its bar, a synced file's time, the notices, a mark's moment not shown twice beside a tick alike — in-process server
 npm run test:replace   # every key of an account replaced: the vaults and files written anew, the other device, a contact marked unconfirmed on both sides and confirming again with a code made for them, a replacement carried on by another device, then the vault deleted: the contact told, and after its week (`RunningServer.sweep`) keeping every note with what it wrote while unconfirmed — in-process server
-npm run test:join      # a device meeting a vault on the server for the first time: what the comparison finds and what merging will make of it, the copy of the vault, "Not now", the server's version, merging, overwriting the server with this vault, the explorer's marks, a note open in an editor while joining, notes to compare on every device, carrying on after a restart, disconnecting a vault and meeting it again, the local history giving way to its deletion (fake-indexeddb), one Obsidian vault per vault of the server — in-process server
+npm run test:join      # a device meeting a vault on the server for the first time: what the comparison finds and what merging will make of it, the copy of the vault, "Not now", the server's version, merging, overwriting the server with this vault, the explorer's marks, a note open in an editor while joining, notes to compare on every device, carrying on after a restart, disconnecting a vault and meeting it again, the local history giving way to its deletion (fake-indexeddb), one Obsidian vault per vault of the server, the server's file limit known before the comparison and raised while a device is connected — in-process servers
 npm run test:security  # every attack of the audit (docs/AUDIT.md): the server attacked over HTTP and WebSocket, the plugin's paths, links, folders and gate, the backup task — in-process servers
 npm run test:audit2    # every attack of the second audit (docs/AUDIT2.md), a script each, one after another — servers of their own; MYCEL_RESTIC for the backup server's
 npm run test:audit3    # every attack of the third audit (docs/AUDIT3.md), the same way (scripts/test-audit.mjs <N> runs any audit's)

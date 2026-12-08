@@ -592,6 +592,7 @@ export class MycelSettingTab extends PluginSettingTab {
       .setDesc(
         `Made on ${new Date(recovery.createdAt).toLocaleDateString()}. It opens this account on its own if you forget your password or name - keep it apart from both.`
       )
+      .addButton((button) => button.setButtonText('Check a code…').onClick(() => this.plugin.openCheckRecoveryCode()))
       .addButton((button) => button.setButtonText('Make a new one…').onClick(() => this.plugin.openMakeRecoveryCode()))
       .addButton((button) =>
         button
@@ -1468,8 +1469,14 @@ export class MycelSettingTab extends PluginSettingTab {
       // Since 0.9.9 the quota covers the notes' history too.
       const notes = answer.roomBytes === undefined ? '' : `; notes and their history ${mb(answer.roomBytes)}`
       const used = answer.bytes + (answer.roomBytes ?? 0)
+      const limit = this.plugin.fileLimit()
+      // Otherwise found only in the log: a video that never synced, and no way to tell why or where it is set.
+      const largest =
+        limit === null
+          ? ''
+          : ` Files up to ${Math.round(limit / 1024 / 1024)} MB sync; a larger one stays on the device it is on. The server sets this limit (MYCEL_MAX_FILE_MB).`
       usage.setDesc(
-        `${mb(answer.bytes)}, encrypted, including earlier versions and deleted files${notes}${answer.quotaBytes === null ? '' : `. ${mb(used)} of ${mb(answer.quotaBytes)} this server allows your account`}.`
+        `${mb(answer.bytes)}, encrypted, including earlier versions and deleted files${notes}${answer.quotaBytes === null ? '' : `. ${mb(used)} of ${mb(answer.quotaBytes)} this server allows your account`}.${largest}`
       )
     })
 

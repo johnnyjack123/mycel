@@ -122,6 +122,16 @@ try {
     ),
     'a code the server does not know is refused'
   )
+  // Checked without being spent (1.0.5): the first step of a recovery alone, the keys opened and compared on the device.
+  check((await A1.checkRecoveryCode(firstCode)) === 'valid', 'a signed-in device checks the code: it works')
+  check((await A1.checkRecoveryCode(firstCode)) === 'valid', 'and checked again it still works: checking spent nothing')
+  check((await A1.checkRecoveryCode(typo)) === 'not-a-code', 'checking a code with a typo says so')
+  check((await A1.checkRecoveryCode(unknown)) === 'unknown', 'checking a code the server does not know says so')
+  const other = new Device(`otto${run}`, true)
+  devices.push(other)
+  check(await other.boot(), 'another account starts')
+  check((await A1.checkRecoveryCode(other.recoveryCode as string)) === 'other-account', "checking another account's code says it is another account's")
+  await other.shutdown()
   await A3.recover(firstCode, newName, RECOVERED)
   check(typeof A3.recoveryCode === 'string' && A3.recoveryCode !== firstCode, 'the code alone sets a new name and password, and a new code comes back')
   check(await A3.boot(), 'the device that recovered opens the vault')
@@ -137,6 +147,8 @@ try {
     ),
     'the code used is spent'
   )
+  check((await A3.checkRecoveryCode(firstCode)) === 'unknown', 'and checking it says it no longer works')
+  check((await A3.checkRecoveryCode(A3.recoveryCode as string)) === 'valid', 'while the new one does')
   check(await A2.boot().then(() => false, () => true), 'the old name and password no longer sign in')
   A1.username = newName
   A1.password = RECOVERED
@@ -150,6 +162,7 @@ try {
   await A1.makeRecoveryCode()
   check(typeof A1.recoveryCode === 'string' && A1.recoveryCode !== before && A1.hasRecoveryCode === true, 'with it, one is made')
   check(await new Device('', false).recover(before, newName, RECOVERED).then(() => false, () => true), 'and the one before stops working at once')
+  check((await A1.checkRecoveryCode(before)) === 'unknown' && (await A1.checkRecoveryCode(A1.recoveryCode as string)) === 'valid', 'as checking them says')
   check(await A1.deleteRecoveryCode('not the password at all').then(() => false, () => true), 'deleting it needs the password too')
   await A1.deleteRecoveryCode()
   check(A1.hasRecoveryCode === false, 'and leaves the account without one')

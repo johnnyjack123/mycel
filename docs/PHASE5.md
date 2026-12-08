@@ -150,6 +150,20 @@ Making a code checks its wrappings open again too, not only a recovery. A server
 from before 0.6 shows up as a bundle without `recovery`: the settings then say the
 server needs an update, and registration simply shows no code.
 
+*Checking a code (1.0.5, asked for by the user):* whether a code still works,
+without spending it. *Check a code…* beside the recovery code in Account runs only
+the first step above - `POST /auth/recover`, which hands out the second wrapping and
+changes nothing - and opens it on the device. The account id and the keys it opens
+are then compared with the signed-in account's own. It answers:
+- it works;
+- the server does not know it (replaced, used, deleted, or mistyped);
+- not a recovery code;
+- another account's;
+- this account's, but not the keys it uses now.
+
+No route was added. The server learns nothing a recovery begun would not tell it,
+and paces and counts the check as it does that step.
+
 ## Two-factor sign-in *(step 3, built 0.6.2)*
 
 - **TOTP** (RFC 6238): HMAC-SHA1, six digits, 30 seconds, one step either side

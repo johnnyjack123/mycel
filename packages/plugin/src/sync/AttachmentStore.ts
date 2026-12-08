@@ -31,8 +31,6 @@ export interface AttachmentOptions {
   excludeGlobs: string[]
   /** Larger files come only when a note needs them; null fetches everything. */
   downloadLimitBytes: number | null
-  /** What the server takes; larger files stay on this device. */
-  maxFileBytes: number
   /** How long a file must stay unchanged before it is taken in: programs write in pieces. */
   settleMs: number
   /** How often the vault is compared against what was last agreed, for changes no event reported. */
@@ -222,6 +220,21 @@ export class AttachmentStore {
 
   setOptions(options: AttachmentOptions): void {
     this.options = options
+  }
+
+  /**
+   * The largest file the server takes, as it said; null until it did. Not one of the host's options: the session asks
+   * the server for it before anything counts files (`SyncSession.loadLimits`) - known only once the attachments
+   * started, every file seemed larger, and a device new to the vault counted none of its pictures (1.0.5).
+   */
+  private fileLimit: number | null = null
+
+  get maxFileBytes(): number | null {
+    return this.fileLimit
+  }
+
+  setMaxFileBytes(bytes: number): void {
+    this.fileLimit = bytes
   }
 
   get isReady(): boolean {
@@ -539,7 +552,9 @@ export class AttachmentStore {
       return
     }
     if (!changed && this.looksUnchanged(file, fileId)) return
-    if (file.stat.size > this.options.maxFileBytes) {
+    // Not known yet: nothing is decided about the file, and the next scan takes it in.
+    if (this.fileLimit === null) return
+    if (file.stat.size > this.fileLimit) {
       if (!this.tooLarge.has(path)) log.warn(`${path}: ${file.stat.size} bytes, larger than the server takes; it stays on this device`)
       this.tooLarge.add(path)
       return
@@ -1027,7 +1042,8 @@ export class AttachmentStore {
 
   /** Whether a file of this size stays on this device: larger than the server takes. */
   staysLocal(size: number): boolean {
-    return size > this.options.maxFileBytes
+    if (this.fileLimit === null) throw new Error("the server's file limit is not known yet")
+    return size > this.fileLimit
   }
 
   /** Whether this device leaves a file of this size on the server rather than download it: above its limit (10 MB on a phone). */

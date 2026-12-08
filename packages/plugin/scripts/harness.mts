@@ -229,7 +229,6 @@ export class Device {
   downloadLimit: number | null = null
   /** Files shown in a view that is not a Markdown editor, such as a canvas. */
   readonly openFiles = new Set<string>()
-  private maxFileBytes = 0
   /** What the person answers when a note is moved into a shared folder; null leaves the window open. */
   moveInAnswer: 'share' | 'back' | null = 'share'
   /** Whether that answer shares the notes it links to as well. */
@@ -332,8 +331,8 @@ export class Device {
     const app = gateApp(plain as never, PLUGIN_DIR) as unknown as typeof plain
     // As main.ts: the account id, which a signed caret must name.
     const user = { id: unlocked.accountId, name: this.username, ...userColor(this.username) }
-    // What main.ts's `startAttachments` asks the server, before the store that needs it.
-    this.maxFileBytes = (await this.api.config()).maxFileBytes ?? 0
+    // The server's limits are the session's to ask for, as in the plugin: asked here before it, every test passed
+    // while a device new to a vault counted none of its files (1.0.5).
     // What main.ts's `renewShares` does, without its notice.
     const renew = async (account: string): Promise<void> => {
       try {
@@ -583,6 +582,12 @@ export class Device {
     this.recoveryCode = made.code
   }
 
+  /** What *Check a code…* in the settings finds. */
+  async checkRecoveryCode(code: string): Promise<import('../src/account/Session.js').RecoveryCheck> {
+    if (!this.unlocked) throw new Error('not signed in')
+    return this.session.checkRecoveryCode(this.unlocked, code)
+  }
+
   async deleteRecoveryCode(password = this.password): Promise<void> {
     if (!this.unlocked) throw new Error('not signed in')
     this.unlocked = await this.session.deleteRecoveryCode(this.unlocked, password)
@@ -827,7 +832,6 @@ export class Device {
     return {
       excludeGlobs: [],
       downloadLimitBytes: this.downloadLimit,
-      maxFileBytes: this.maxFileBytes,
       settleMs: 100,
       rescanMs: 1_000,
       // Versions here live for seconds; all of them count.

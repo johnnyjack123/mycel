@@ -578,6 +578,70 @@ try {
     )
     await A9.shutdown()
   }
+
+  // --- the server's file limit (1.0.5) ---------------------------------------------
+  // Known only once the attachments started, the limit was 0 while a device new to the vault compared: every file
+  // seemed larger than the server takes, and the window said "0 files". A larger file is still no file of the vault on
+  // the server's side (audit 2, L7), and a limit raised on the server holds from the next connection on.
+  {
+    const limitRoot = mkdtempSync(join(tmpdir(), 'oc-join-limit-'))
+    const limited = (mb: number, port = 0): ReturnType<typeof startServer> =>
+      startServer(
+        loadConfig({
+          HOST: '127.0.0.1',
+          PORT: String(port),
+          MYCEL_DATA_DIR: limitRoot,
+          MYCEL_REGISTRATION: 'open',
+          MYCEL_JWT_SECRET: 'join-selftest-secret-of-32-characters!',
+          MYCEL_MAX_FILE_MB: String(mb)
+        }),
+        { logger: false, paceMs: 0 }
+      )
+    let small: Awaited<ReturnType<typeof startServer>> | null = await limited(1)
+    let raised: Awaited<ReturnType<typeof startServer>> | null = null
+    try {
+      useServer(`ws://127.0.0.1:${small.port}`)
+      const VIDEO = new Uint8Array(1536 * 1024).fill(5)
+      const L1 = new Device(`li${run}`, true, { 'Note.md': 'a note\n', 'pic.png': PIC, 'video.mp4': VIDEO })
+      devices.push(L1)
+      check(await L1.boot(), 'a device new to a vault on a server that takes files up to 1 MB starts')
+      const plan = L1.joinPlans[0]
+      check(
+        plan?.kind === 'upload' && plan.notes.onlyHere.join() === 'Note.md' && plan.files.onlyHere.join() === 'pic.png' && plan.backup.files === 3,
+        'its window counts its note and its picture - only the video, larger than the server takes, is left out - and copies all three first',
+        plan && { kind: plan.kind, notes: plan.notes, files: plan.files, backup: plan.backup }
+      )
+      check(L1.attachments?.maxFileBytes === 1024 * 1024, 'the session asked the server for the limit before it compared', L1.attachments?.maxFileBytes)
+      const onServer = (path: string): boolean => Boolean(L1.attachmentIndex?.live().some(({ entry }) => entry.path === path))
+      check(await eventually(() => onServer('pic.png')), 'the picture goes up')
+      const video = L1.vault.getAbstractFileByPath('video.mp4')
+      check(
+        await eventually(() => video !== null && L1.attachments?.fileState(video as never) === 'local'),
+        'the video stays on the device, its cloud saying so',
+        video && L1.attachments?.fileState(video as never)
+      )
+      check(!onServer('video.mp4'), 'and it is not on the server')
+
+      // The operator raises the limit and restarts the server; the device reconnects by itself.
+      const port = small.port
+      await small.close()
+      small = null
+      raised = await limited(3, port)
+      check(
+        await eventually(() => L1.attachments?.maxFileBytes === 3 * 1024 * 1024, 30_000),
+        'on the next connection the device knows the raised limit, without a restart',
+        L1.attachments?.maxFileBytes
+      )
+      check(await eventually(() => onServer('video.mp4'), 30_000), 'and the video goes up, the next scan taking it in')
+      check(video !== null && L1.attachments?.fileState(video as never) !== 'local', 'its cloud no longer says it stays here', video && L1.attachments?.fileState(video as never))
+      await L1.shutdown()
+    } finally {
+      await small?.close()
+      await raised?.close()
+      rmSync(limitRoot, { recursive: true, force: true })
+      useServer(`ws://127.0.0.1:${server.port}`)
+    }
+  }
 } catch (error) {
   check(false, 'the self-test ran to the end', error instanceof Error ? error.stack : String(error))
 } finally {

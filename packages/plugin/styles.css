@@ -1004,6 +1004,24 @@ body.mycel-tm-active .workspace-tabs.mycel-tm-beside-strip > .workspace-tab-cont
   word-break: break-word;
 }
 
+/* What checking a recovery code found: green when it works, orange for everything else. */
+.mycel-recovery-check-fine,
+.mycel-recovery-check-problem {
+  padding: 0.5em 0.75em;
+  border-radius: var(--radius-m);
+  border-left: 3px solid;
+}
+
+.mycel-recovery-check-fine {
+  border-left-color: var(--color-green);
+  background-color: rgba(var(--color-green-rgb), 0.1);
+}
+
+.mycel-recovery-check-problem {
+  border-left-color: var(--color-orange);
+  background-color: rgba(var(--color-orange-rgb), 0.1);
+}
+
 /* Putting a note together from its two versions, as git's merge tools do: this device's
    version, the result, the other version - both versions whole, line beside line, one
    grid row per line, so a long line wraps and its row grows on all three sides alike. */

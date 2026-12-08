@@ -103,7 +103,7 @@ A template sits in `docs/server.env`:
 | `MYCEL_REGISTRATION` | `invite` | `invite`: accounts only with a code from `invite`. `open`: anyone who reaches the server can create one. |
 | `MYCEL_TOKEN_TTL` | `2592000` | Seconds a device stays signed in without being used. |
 | `MYCEL_LOG_UPDATES` | `false` | A log line per document frame. |
-| `MYCEL_MAX_FILE_MB` | `100` | The largest attachment taken. Larger files stay on their device. |
+| `MYCEL_MAX_FILE_MB` | `100` | The largest attachment taken. Larger files stay on their device. Raised later (restart the server), the devices learn it on their next connection and upload what stayed behind. The plugin shows it under All devices. |
 | `MYCEL_QUOTA_MB` | none | What one account may store: its attachments and, since 0.9.9, the rooms it owns - every note's log and snapshots, index, settings, folders, each room counted with 4 KB more. Past it a device keeps what it writes and offers it again later. Set it with open registration (the server warns at its start otherwise): a stranger could fill the disk. |
 | `MYCEL_PURGE_GRACE_S` | `600` | How long an attachment's content survives being cleaned up after its last upload. Leave it. |
 | `MYCEL_LINKS` | off | `on`: notes may be shared through a link that anyone opens in a browser, without an account (1.1, being built - for now to read only). The server then serves the page such a link opens at `/s/`. Links need the server reachable from wherever they are opened: the page, its sign-in and its WebSocket. Turned off again, existing links no longer open; their owners can still revoke them. |

@@ -8,6 +8,44 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.0 - released (2026-12-05)
 
+- **1.0.5** (2026-12-08, branch `fix/file-limit`; not released) - **a new device's files counted, the server's file limit
+  shown, and a recovery code checked without spending it.** Plugin only.
+  - **"Upload this vault? … 0 files"** (found by the user, installing on a new vault with pictures). The window of a device
+    new to a vault leaves out files larger than the server takes (audit 2, L7). The plugin learned that limit only once
+    the attachments started, after the window, so until then it was 0 and every file seemed too large. Not only the
+    count was wrong: the comparison held no file at all, so *Take the server's version* and *Overwrite the server* did
+    nothing for files. Files the server had under the same name were then kept twice where they differed. Nothing was
+    lost: the files went up once the attachments started.
+    - **Fix:** the session asks the server for its limits before the comparison (`SyncSession.loadLimits`), retrying
+      until it answers, and again on every connection. A limit raised on the server therefore holds from the device's
+      next connection on, without restarting Obsidian.
+    - The attachment store keeps the limit itself, null until the server said it: unknown, nothing is uploaded and the
+      comparison refuses to count.
+    - The tests' harness had asked for the limit before the session, which is why every suite passed. It now leaves that
+      to the session, as the plugin does.
+  - **The limit is shown** under All devices, "Attachments on the server": files up to so many MB sync, set on the server
+    by `MYCEL_MAX_FILE_MB`. Before, a video that never synced said so only in the log.
+  - **Check a recovery code** (asked for by the user): *Check a code…* beside the recovery code in Account. It runs only
+    the first step of a recovery, which hands out the second wrapping and changes nothing, opens the keys on the device
+    and compares them with the account's own. The answer is one of:
+    - it works;
+    - the server does not know it (replaced, used, deleted, or mistyped);
+    - not a recovery code;
+    - another account's;
+    - this account's, but not its current keys.
+
+    The code is not spent, and the server learns nothing a recovery begun would not tell it. It paces and counts the
+    check like that step: a code it does not know counts against the address like a wrong password.
+  - Verified:
+    - `test:join` (a server of its own taking files up to 1 MB): the window counts a new device's note and picture and
+      leaves out a 1.5 MB video, whose cloud says it stays on the device; the server restarted with 3 MB, the device
+      knows the new limit on its next connection, and the video goes up without a restart. Checked by putting the bug
+      back (the limit asked for only after the comparison): 15 checks fail, among them those of the earlier cases of
+      taking the server's version and overwriting the server, which now go through the session as the plugin does.
+    - `test:account`: a code checked works twice in a row (nothing spent), a typo, an unknown code and another account's
+      code say so, the code used in a recovery no longer works while the new one does, and a code replaced in the
+      settings no longer works.
+
 - **1.0.4** (2026-12-07, branch `feat/link-edit`; not released) - **editing a note through a link: 1.1, stage 2**
   (`docs/PHASE9.md`). Plugin and page; the server is as in 1.0.3.
   - **Links that may edit.** *Share via link…* offers *Can edit* beside *Read only*. Every epoch's key sealed to such a
