@@ -8,6 +8,17 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.0 - released (2026-12-05)
 
+- **1.0.6** (2026-12-08, branch `fix/local-files`; not released) - **the files that stay on this device, listed.** Plugin
+  only. Asked for by the user. Under This device, *Files that stay on this device* lists every file larger than the
+  server takes, with its size, the largest first; with none, it says so and names the limit. Before, only the log and a
+  file's own cloud ("local") said which they were. Only the device itself knows its own, so the list is per device; the
+  limit under All devices points to it.
+  - A file renamed or deleted while too large left its old path in the set behind the list and the cloud; both are
+    dropped now, and the list drops whatever is gone, excluded or within the limit since.
+  - Verified: `test:join` - the 1.5 MB video on a server taking 1 MB is listed with its size, moved into a folder it is
+    listed under its new name alone, and once the server takes 3 MB and it went up the list is empty. All suites, the
+    plugin's typecheck and Obsidian's ESLint rules (no new finding).
+
 - **1.0.5** (2026-12-08, branch `fix/file-limit`; not released) - **a new device's files counted, the server's file limit
   shown, and a recovery code checked without spending it.** Plugin only.
   - **"Upload this vault? … 0 files"** (found by the user, installing on a new vault with pictures). The window of a device

@@ -793,6 +793,8 @@ export class AttachmentStore {
     }
     // Moved out of another's way by `followRenames`, which keeps the state itself.
     if (this.aside.has(file.path)) return
+    // Too large under its old name, it is read again under the new one.
+    this.tooLarge.delete(oldPath)
     // The new path first, for the reason notes look it up first: a rename this
     // device applied for another one arrives here too.
     const fileId = this.index.idForPath(file.path) ?? this.index.idForPath(oldPath)
@@ -815,6 +817,7 @@ export class AttachmentStore {
     const timer = this.settling.get(path)
     if (timer !== undefined) window.clearTimeout(timer)
     this.settling.delete(path)
+    this.tooLarge.delete(path)
     // This device carrying out a delete made elsewhere. Brought back on another
     // device meanwhile, the entry at this path is live again - and taking this
     // event for a delete made here deleted it once more, for everyone in its
@@ -1044,6 +1047,26 @@ export class AttachmentStore {
   staysLocal(size: number): boolean {
     if (this.fileLimit === null) throw new Error("the server's file limit is not known yet")
     return size > this.fileLimit
+  }
+
+  /**
+   * The files that stay on this device because the server takes none so large, the largest first - for the settings:
+   * otherwise only the log and the file's cloud told which they are. Only this device knows its own.
+   */
+  keptHere(): Array<{ path: string; size: number }> {
+    const limit = this.fileLimit
+    if (limit === null) return []
+    const kept: Array<{ path: string; size: number }> = []
+    for (const path of [...this.tooLarge]) {
+      const file = this.app.vault.getAbstractFileByPath(path)
+      // Gone, excluded or small enough since - the server's limit raised -: the next scan takes it in.
+      if (!(file instanceof TFile) || !this.tracks(file) || file.stat.size <= limit) {
+        this.tooLarge.delete(path)
+        continue
+      }
+      kept.push({ path, size: file.stat.size })
+    }
+    return kept.sort((a, b) => b.size - a.size || a.path.localeCompare(b.path))
   }
 
   /** Whether this device leaves a file of this size on the server rather than download it: above its limit (10 MB on a phone). */

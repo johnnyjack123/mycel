@@ -668,7 +668,9 @@ and the server holds immutable blobs of its versions:
   session before the joining comparison and on every connection
   (`SyncSession.loadLimits`); the store holds it, null until then, and decides
   nothing about a file meanwhile. Asked for only once the attachments started, it
-  was 0 while a new device compared, and its window counted no file (1.0.5).
+  was 0 while a new device compared, and its window counted no file (1.0.5). The
+  files larger than it are listed under This device with their sizes
+  (`AttachmentStore.keptHere`, 1.0.6) - only the device itself knows its own.
 - An event always means "read it"; a scan every minute catches what raised no
   event. A view that saves what it held right after another device's version
   was written into it (within 5 s, file open in a leaf) is not taken as an
@@ -1132,7 +1134,7 @@ npm run test:account   # the account with real devices: signing the other device
 npm run test:rollback  # rolling a vault or folder back from the history, the gate, undoing it, swaps on other devices, the Time Machine's timeline — in-process server
 npm run test:timemachine # the past in one device's files, put back byte for byte (after a crash too, and at once while a read from the server hangs), a plugin folder whose folders refuse to go, the vault lock and the device taking it, a restore under it keeping what was written after it, a lock ended while a device was away, the editor read-only with its bar, a synced file's time, the notices, a mark's moment not shown twice beside a tick alike — in-process server
 npm run test:replace   # every key of an account replaced: the vaults and files written anew, the other device, a contact marked unconfirmed on both sides and confirming again with a code made for them, a replacement carried on by another device, then the vault deleted: the contact told, and after its week (`RunningServer.sweep`) keeping every note with what it wrote while unconfirmed — in-process server
-npm run test:join      # a device meeting a vault on the server for the first time: what the comparison finds and what merging will make of it, the copy of the vault, "Not now", the server's version, merging, overwriting the server with this vault, the explorer's marks, a note open in an editor while joining, notes to compare on every device, carrying on after a restart, disconnecting a vault and meeting it again, the local history giving way to its deletion (fake-indexeddb), one Obsidian vault per vault of the server, the server's file limit known before the comparison and raised while a device is connected — in-process servers
+npm run test:join      # a device meeting a vault on the server for the first time: what the comparison finds and what merging will make of it, the copy of the vault, "Not now", the server's version, merging, overwriting the server with this vault, the explorer's marks, a note open in an editor while joining, notes to compare on every device, carrying on after a restart, disconnecting a vault and meeting it again, the local history giving way to its deletion (fake-indexeddb), one Obsidian vault per vault of the server, the server's file limit known before the comparison and raised while a device is connected, the files kept on the device listed — in-process servers
 npm run test:security  # every attack of the audit (docs/AUDIT.md): the server attacked over HTTP and WebSocket, the plugin's paths, links, folders and gate, the backup task — in-process servers
 npm run test:audit2    # every attack of the second audit (docs/AUDIT2.md), a script each, one after another — servers of their own; MYCEL_RESTIC for the backup server's
 npm run test:audit3    # every attack of the third audit (docs/AUDIT3.md), the same way (scripts/test-audit.mjs <N> runs any audit's)
@@ -1203,7 +1205,7 @@ the server and the log in the settings; since 1.0.0 remote carets and selections
 tooltip beside its bar, now drawn from the stylesheet; since 1.0.1 the file explorer's marks from a constructed stylesheet
 (`RuleSheet`, `document.adoptedStyleSheets`); since 1.0.3 *Share via link…* and its QR code, and the link's page on a
 phone and behind a reverse proxy (in a headless Edge on the laptop it was looked at); since 1.0.4 a guest's caret in Obsidian's
-editor, and the page asking before it closes; since 0.9.45 the window asking about a contact's new keys, and the notice of a note
+editor, and the page asking before it closes; since 1.0.6 the list of files that stay on the device in the settings; since 0.9.45 the window asking about a contact's new keys, and the notice of a note
 moved into a folder that waits; since 0.9.41 a contact's mark and *New friend code* in Contacts, the orange
 cloud and share mark, Obsidian's window firing `online` and `offline`, and a connection's liveness over a real network
 gone, a laptop asleep and a phone in the background (in `test:socket` a proxy swallows everything instead).
