@@ -203,12 +203,22 @@ export class AttachmentStore {
   private readonly aside = new Set<string>()
   /** Paths this device is moving to the trash for a delete made elsewhere: their delete event is no delete made here. */
   private readonly trashing = new Set<string>()
+  /**
+   * What a move nobody saw waits on until the person answered (`Moves`, docs/MOVES.md): files gone from their place,
+   * never fetched again meanwhile, and files of their name here by `pathKey`, never taken in.
+   */
+  private readonly heldMoves = new Set<string>()
+  private readonly heldMovePaths = new Set<string>()
   private applying: Promise<void> = Promise.resolve()
   private scanning: Promise<void> | null = null
   private retryTimer: number | null = null
   private rescanTimer: number | null = null
   private ready = false
   private stopped = false
+  private markStarted: () => void = () => undefined
+  private readonly started = new Promise<void>((resolve) => {
+    this.markStarted = resolve
+  })
 
   constructor(
     private readonly app: App,
@@ -415,6 +425,7 @@ export class AttachmentStore {
   async start(): Promise<void> {
     if (this.stopped || this.ready) return
     this.ready = true
+    this.markStarted()
     for (const replay of this.early.splice(0)) await replay()
     // Deletes before the scan, which would otherwise take a file another
     // device deleted for one that is new here.
@@ -535,7 +546,7 @@ export class AttachmentStore {
    * its content changed, so it is read whatever its stat says.
    */
   async syncLocal(file: TFile, changed = false): Promise<void> {
-    if (!this.tracks(file) || this.aside.has(file.path)) return
+    if (!this.tracks(file) || this.aside.has(file.path) || this.heldMovePaths.has(pathKey(file.path))) return
     const path = file.path
     const fileId = this.index.idForPath(path) ?? this.state.attachmentAt(path) ?? (await this.index.nextId(path))
     const bytes = Math.max(file.stat.size, this.index.entry(fileId)?.size ?? 0)
@@ -1022,6 +1033,8 @@ export class AttachmentStore {
     if (!entry || entry.deletedAt || !known || this.stopped) return
     let file = this.app.vault.getAbstractFileByPath(known.path)
     if (!(file instanceof TFile)) {
+      // Asked about: moved or deleted while Mycel was not running (`Moves`).
+      if (this.heldMoves.has(fileId)) return
       // Gone here without this device noticing - deleted while Obsidian was
       // closed. Like a note, it is fetched again rather than deleted everywhere.
       this.state.forgetAttachment(fileId)
@@ -1067,6 +1080,79 @@ export class AttachmentStore {
       kept.push({ path, size: file.stat.size })
     }
     return kept.sort((a, b) => b.size - a.size || a.path.localeCompare(b.path))
+  }
+
+  // --- moves nobody saw (`Moves`, docs/MOVES.md) ------------------------------------
+
+  /** Resolves once the store started: a move is carried out only then. */
+  whenStarted(): Promise<void> {
+    return this.started
+  }
+
+  holdMoves(fileIds: string[], paths: string[]): void {
+    for (const fileId of fileIds) this.heldMoves.add(fileId)
+    for (const path of paths) this.heldMovePaths.add(pathKey(path))
+  }
+
+  releaseMoves(fileIds: string[], paths: string[]): void {
+    for (const fileId of fileIds) this.heldMoves.delete(fileId)
+    for (const path of paths) this.heldMovePaths.delete(pathKey(path))
+  }
+
+  /** A file's content as the server has it, for a picture shown beside the one here. */
+  async serverBytes(fileId: string): Promise<Uint8Array | null> {
+    const entry = this.index.entry(fileId)
+    return entry && !entry.deletedAt ? this.download(entry.hash) : null
+  }
+
+  /**
+   * A move Obsidian never reported, confirmed by the person: `here` carries out the rename event that never came,
+   * `server` moves the file back to where the index has it. Then the file is taken in against its base (invariant 24):
+   * changed here and elsewhere, both are kept. False when the entry or the place is no longer as asked.
+   */
+  async takeMove(fileId: string, file: TFile, keep: 'here' | 'server'): Promise<boolean> {
+    const entry = this.index.entry(fileId)
+    if (!this.isReady || !entry || entry.deletedAt || !this.exists(file) || vaultHolds(this.app.vault, entry.path)) return false
+    const at = file.path
+    const from = entry.path
+    if (keep === 'here' && this.index.pathTaken(at)) return false
+    this.releaseMoves([fileId], [at])
+    if (keep === 'here') {
+      await this.onRename(file, from)
+    } else {
+      const moved = await this.withLock(fileId, async () => {
+        if (this.stopped || vaultHolds(this.app.vault, from) || !this.exists(file)) return false
+        await this.ensureFolder(parentOf(from))
+        // Not `fileManager.renameFile`: links travel inside the notes (invariant 22).
+        await this.app.vault.rename(file, from)
+        const known = this.state.attachment(fileId)
+        if (known) this.state.setAttachment(fileId, { ...known, path: from })
+        return true
+      })
+      if (!moved) return false
+    }
+    log.info(`${at}: the file of ${from}, moved while Mycel was not running; kept at ${keep === 'here' ? at : from}`)
+    await this.syncLocal(file, true)
+    return true
+  }
+
+  /** A file deleted while Mycel was not running, confirmed by the person: the delete event that never came. Its content stays a version, restorable. */
+  async deleteUnseen(fileId: string): Promise<boolean> {
+    const entry = this.index.entry(fileId)
+    if (!this.isReady || !entry || entry.deletedAt || vaultHolds(this.app.vault, entry.path)) return false
+    this.heldMoves.delete(fileId)
+    await this.onDelete(entry.path)
+    return Boolean(this.index.entry(fileId)?.deletedAt)
+  }
+
+  /** A file gone here, fetched again from the server. */
+  async bringBack(fileId: string): Promise<boolean> {
+    const entry = this.index.entry(fileId)
+    if (!this.isReady || !entry || entry.deletedAt) return false
+    this.heldMoves.delete(fileId)
+    this.state.forgetAttachment(fileId)
+    await this.guarded(fileId, entry.size, () => this.pull(fileId, true))
+    return this.app.vault.getAbstractFileByPath(entry.path) instanceof TFile
   }
 
   /** Whether this device leaves a file of this size on the server rather than download it: above its limit (10 MB on a phone). */

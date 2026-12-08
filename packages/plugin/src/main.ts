@@ -85,7 +85,9 @@ import { DisconnectModal } from './DisconnectModal'
 import { VaultClaims, claimKey, memoryClaimStorage, type ClaimHolder, type ClaimStorage } from './sync/VaultClaims'
 import { RecoveryModal } from './history/RecoveryModal'
 import { JoinModal } from './history/JoinModal'
+import { MovesModal, compareSource } from './history/MovesModal'
 import type { JoinHost } from './sync/Joining'
+import type { Moves, MovesHost } from './sync/Moves'
 import type { Trash } from './sync/Trash'
 import { TrashModal } from './history/TrashModal'
 import { Rollback, pruneRollbackCopies } from './sync/Rollback'
@@ -265,6 +267,8 @@ export default class MycelPlugin extends Plugin {
   private copyWaits: CopyWaitsModal | null = null
   /** The window a device new to the vault on the server is asked in, from comparing to done. */
   private joinModal: JoinModal | null = null
+  /** The window asking about moves made while Mycel was not running here, while it is open (docs/MOVES.md). */
+  private movesModal: MovesModal | null = null
   /** The setup guide while it is open: the question above waits for it. */
   private wizard: SetupWizard | null = null
   /** The Time Machine: the past in the files, the sync stopped meanwhile (`docs/TIMEMACHINE.md`). */
@@ -465,6 +469,13 @@ export default class MycelPlugin extends Plugin {
     )
     this.register(notices.handle('share-linked-note', async (data) => this.shareLinkedNote(data)))
     this.register(notices.handle('join-vault', async () => this.joinAgain()))
+    this.register(
+      notices.handle('moves', async () => {
+        const moves = this.sync?.moves
+        if (moves && moves.waiting.length > 0) this.showMoves(moves)
+        else new Notice('Mycel: nothing moved or deleted waits for you any more.')
+      })
+    )
     this.register(notices.handle('disconnect-finish', async () => this.finishDisconnect()))
     this.register(notices.handle('vault-deleted', async () => this.showDeleted()))
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => this.noteMenu(menu, file)))
@@ -538,6 +549,16 @@ export default class MycelPlugin extends Plugin {
       checkCallback: (checking) => {
         if (!this.sync?.joinWaiting) return false
         if (!checking) this.joinAgain()
+        return true
+      }
+    })
+    this.addCommand({
+      id: 'moves',
+      name: 'Moved or deleted while Mycel was not running…',
+      checkCallback: (checking) => {
+        const moves = this.sync?.moves
+        if (!moves || moves.waiting.length === 0) return false
+        if (!checking) this.showMoves(moves)
         return true
       }
     })
@@ -1999,6 +2020,7 @@ export default class MycelPlugin extends Plugin {
       },
       folderNews: (news) => this.showFolderNews(news),
       joining: this.joinHost(),
+      moves: this.movesHost(),
       askLinkedNote: (question) => this.askLinkedNote(question),
       contactConfirmed: (account) => void this.renewShares(account),
       contactReplaced: (account) => {
@@ -2067,7 +2089,11 @@ export default class MycelPlugin extends Plugin {
           vaultName: this.vaultName(),
           backupFolder: `${this.pluginDir()}/backups`,
           retentionDays: () => this.shared().backupRetentionDays,
-          again: () => this.joinAgain()
+          again: () => this.joinAgain(),
+          compare: (question, candidate) => {
+            const moves = this.sync?.moves
+            return moves ? compareSource(moves, question, candidate) : null
+          }
         },
         () => {
           if (this.joinModal === made) this.joinModal = null
@@ -2098,6 +2124,31 @@ export default class MycelPlugin extends Plugin {
         else if (result.backup) new Notice(`Mycel: this vault is connected. The copy of it from before is in ${result.backup}.`, 10_000)
       }
     }
+  }
+
+  private movesHost(): MovesHost {
+    return { found: (_questions, moves) => this.showMoves(moves) }
+  }
+
+  /** The window about moves nobody saw: opened, or brought up to date if it is open already. */
+  private showMoves(moves: Moves): void {
+    if (this.movesModal) {
+      this.movesModal.refresh()
+      return
+    }
+    const made: MovesModal = new MovesModal(this.app, moves, (open) => {
+      if (this.movesModal !== made) return
+      this.movesModal = null
+      if (open === 0) return
+      // Kept in the notification center, whose button opens the window again for as long as anything waits.
+      noticeWithAction(
+        `Mycel: ${open === 1 ? 'a note or file moved or deleted while Mycel was not running waits' : `${open} notes and files moved or deleted while Mycel was not running wait`} for you to decide. Until then nothing of ${open === 1 ? 'it' : 'them'} syncs.`,
+        0,
+        { label: 'Decide…', kind: 'moves', data: null, again: true }
+      )
+    })
+    this.movesModal = made
+    made.open()
   }
 
   /** "Compare this vault with the server…": the question a device new to the vault put off. */
@@ -2660,6 +2711,10 @@ export default class MycelPlugin extends Plugin {
     // Closed while asking, it decides nothing: the next start asks again.
     this.joinModal?.close()
     this.joinModal = null
+    // Its questions belong to the session going; the next start finds them again.
+    const movesModal = this.movesModal
+    this.movesModal = null
+    movesModal?.close()
     this.backupServers.closeSessions()
     // Editors first: releasing them hands their files back to the store,
     // which must still be there to take them.

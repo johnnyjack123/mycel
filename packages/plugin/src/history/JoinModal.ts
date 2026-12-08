@@ -1,6 +1,9 @@
-import { App, Modal, Setting, setIcon } from 'obsidian'
-import type { JoinChoice, JoinPlan, JoinResult, JoinSide, JoinStage } from '../sync/Joining'
+import { App, ButtonComponent, DropdownComponent, Modal, Setting, setIcon } from 'obsidian'
+import type { JoinChoice, JoinDecision, JoinPlan, JoinResult, JoinSide, JoinStage } from '../sync/Joining'
+import { ALIKE_LOW, type MoveCandidate, type MoveQuestion } from '../sync/Moves.js'
+import { MoveCompareModal, single, type CompareSource } from './MovesModal.js'
 import { ConfirmModal } from './TimeMachineModals.js'
+import { alikeText, changedText } from './when.js'
 
 /** What the window says about where things are. */
 export interface JoinModalInfo {
@@ -11,7 +14,12 @@ export interface JoinModalInfo {
   retentionDays(): number
   /** "Try again" after a copy that failed. */
   again(): void
+  /** Both sides of a move, for "View"; null while the sync that would read them is not there. */
+  compare?(question: MoveQuestion, candidate: MoveCandidate): CompareSource | null
 }
+
+/** What was said about a move: the same as one of its candidates (by index), keeping a place, or different. */
+type MoveSaid = { same: number; keep: 'here' | 'server' } | 'different'
 
 /** Paths listed per group; a vault of thousands lists the first ones. */
 const LISTED_MAX = 300
@@ -41,9 +49,13 @@ export class JoinModal extends Modal {
   private plan: JoinPlan | null = null
   private result: JoinResult | null = null
   private stage: { stage: JoinStage; done: number; total: number } | null = null
-  private resolve: ((choice: JoinChoice) => void) | null = null
+  private resolve: ((choice: JoinDecision) => void) | null = null
   /** What was chosen here, for the words while it is carried out. */
   private chosen: JoinChoice | null = null
+  /** What was said about each move so far, by its question's id; nothing said is undecided (M4). */
+  private readonly said = new Map<string, MoveSaid>()
+  /** The dropdown of each move, set again by the buttons for all of them. */
+  private readonly moveDropdowns = new Map<string, DropdownComponent>()
   private shown = false
   /** Closed by the person while nothing was asked: not opened again for progress alone. */
   private dismissed = false
@@ -70,10 +82,11 @@ export class JoinModal extends Modal {
     else this.render()
   }
 
-  ask(plan: JoinPlan): Promise<JoinChoice> {
+  ask(plan: JoinPlan): Promise<JoinDecision> {
     this.plan = plan
     this.result = null
     this.dismissed = false
+    this.said.clear()
     return new Promise((resolve) => {
       this.resolve = resolve
       if (this.shown) this.render()
@@ -101,7 +114,7 @@ export class JoinModal extends Modal {
     if (this.resolve) {
       const resolve = this.resolve
       this.resolve = null
-      resolve('later')
+      resolve({ choice: 'later', moves: [] })
       this.gone()
     } else if (this.result) {
       this.gone()
@@ -110,12 +123,33 @@ export class JoinModal extends Modal {
     }
   }
 
+  /** A choice that carries the moves along: asked first when some were left undecided, which then count as different. */
+  private async choose(choice: Exclude<JoinChoice, 'later'>): Promise<void> {
+    const open = (this.plan?.moves ?? []).filter((q) => !this.said.has(q.id)).length
+    if (open > 0) {
+      const sure = await new ConfirmModal(
+        this.app,
+        'Some moves are not decided',
+        `${open === 1 ? 'One pair under "Moved, most likely" is' : `${open} pairs under "Moved, most likely" are`} not decided yet. ${open === 1 ? 'It counts' : 'They count'} as different: both kept, each at its own place, as two notes or files.`,
+        'Go on'
+      ).ask()
+      if (!sure) return
+    }
+    this.pick(choice)
+  }
+
   private pick(choice: JoinChoice): void {
     const resolve = this.resolve
     if (!resolve) return
     this.resolve = null
     this.chosen = choice
-    resolve(choice)
+    const moves: JoinDecision['moves'] = []
+    for (const question of this.plan?.moves ?? []) {
+      const said = this.said.get(question.id)
+      const candidate = said && said !== 'different' ? question.candidates[said.same] : undefined
+      if (said && said !== 'different' && candidate) moves.push({ id: question.id, answer: { kind: 'moved', to: candidate.path, keep: said.keep } })
+    }
+    resolve({ choice, moves: choice === 'later' ? [] : moves })
     if (choice === 'later') {
       this.result = null
       this.close()
@@ -228,6 +262,7 @@ export class JoinModal extends Modal {
     }
 
     if (plan.kind === 'same' || plan.kind === 'related' || plan.kind === 'unrelated') this.table(contentEl, plan)
+    if (plan.moves.length > 0) this.moves(contentEl, plan.moves)
     if (plan.kind === 'related' || plan.kind === 'unrelated') this.summary(contentEl, plan)
     this.lists(contentEl, plan)
 
@@ -254,7 +289,7 @@ export class JoinModal extends Modal {
           button
             .setButtonText('Merge')
             .setCta()
-            .onClick(() => this.pick('merge'))
+            .onClick(() => void this.choose('merge'))
         )
       new Setting(choices)
         .setName("Take the server's version")
@@ -267,7 +302,7 @@ export class JoinModal extends Modal {
           button
             .setButtonText("Take the server's")
             .setWarning()
-            .onClick(() => this.pick('server'))
+            .onClick(() => void this.choose('server'))
         )
       this.overwriteChoice(choices, plan)
     } else {
@@ -276,7 +311,7 @@ export class JoinModal extends Modal {
         button
           .setButtonText(label)
           .setCta()
-          .onClick(() => this.pick('merge'))
+          .onClick(() => void this.choose('merge'))
       )
       // The same state, but the server has more: what it has besides may be what went wrong.
       if (plan.kind === 'same' && plan.notes.onlyThere.length + plan.files.onlyThere.length > 0) this.overwriteChoice(choices, plan)
@@ -321,7 +356,81 @@ export class JoinModal extends Modal {
       `${what ? `${what.charAt(0).toUpperCase()}${what.slice(1)}. ` : ''}This changes the vault for all your devices, not only this one. A copy of this vault is made first, and what the server had stays restorable from the trash and the Time Machine.`,
       'Overwrite the server'
     ).ask()
-    if (sure) this.pick('here')
+    if (sure) await this.choose('here')
+  }
+
+  /**
+   * Notes and files only one side has, of a name the other side has elsewhere (docs/MOVES.md, case c): one row each, said
+   * the same - at whose place - or different. Nothing is chosen for the person (M4); undecided counts as different.
+   */
+  private moves(containerEl: HTMLElement, questions: MoveQuestion[]): void {
+    this.moveDropdowns.clear()
+    const box = containerEl.createDiv({ cls: 'mycel-join-moves' })
+    box.createDiv({ cls: 'mycel-join-summary-title', text: `Moved, most likely (${questions.length})` })
+    box.createEl('p', {
+      cls: 'setting-item-description',
+      text: 'These lie in another folder here than on the server, under the same name - moved on one side, most likely. The same: they become one note or file, at the place you choose, and the choice below treats it as any that differs - merging keeps the text of both. Different: both are kept, each at its place. Undecided counts as different.'
+    })
+    const sure = questions.filter((q) => single(q) !== null)
+    if (sure.length > 1) {
+      const all = (keep: 'here' | 'server'): void => {
+        for (const question of sure) this.setSaid(question, { same: 0, keep })
+      }
+      new Setting(box)
+        .setName(`${sure.length} with one of their name, at least half alike`)
+        .addButton((button) => button.setButtonText("All the same: this vault's places").onClick(() => all('here')))
+        .addButton((button) => button.setButtonText("All the same: the server's places").onClick(() => all('server')))
+        .addButton((button) =>
+          button.setButtonText('All different').onClick(() => {
+            for (const question of questions) this.setSaid(question, 'different')
+          })
+        )
+    }
+    const list = box.createDiv({ cls: 'mycel-join-moves-list' })
+    for (const question of questions.slice(0, LISTED_MAX)) {
+      const row = list.createDiv({ cls: 'mycel-join-move' })
+      const there = row.createDiv({ cls: 'mycel-join-move-side' })
+      there.createSpan({ cls: 'mycel-join-move-label', text: 'Server' })
+      there.createSpan({ cls: 'mycel-join-move-path', text: question.path })
+      there.createSpan({ cls: 'mycel-join-move-meta', text: changedText(question.changedAt) })
+      question.candidates.forEach((candidate) => {
+        const here = row.createDiv({ cls: 'mycel-join-move-side' })
+        here.createSpan({ cls: 'mycel-join-move-label', text: 'Here' })
+        here.createSpan({ cls: 'mycel-join-move-path', text: candidate.path })
+        const meta = here.createSpan({ cls: 'mycel-join-move-meta', text: `${changedText(candidate.changedAt)} · ${alikeText(candidate.alike, question.kind)}` })
+        if (candidate.alike !== null && candidate.alike < ALIKE_LOW) meta.createSpan({ cls: 'mycel-moves-low', text: question.kind === 'note' ? 'differs a lot' : 'other content' })
+        const source = this.info.compare?.(question, candidate) ?? null
+        if (source) new ButtonComponent(here).setButtonText('View').onClick(() => new MoveCompareModal(this.app, source).open())
+      })
+      const several = question.candidates.length > 1
+      const dropdown = new DropdownComponent(row.createDiv({ cls: 'mycel-join-move-choice' }))
+      dropdown.addOption('', 'Not decided')
+      question.candidates.forEach((candidate, at) => {
+        const which = several ? ` as ${candidate.path}` : ''
+        dropdown.addOption(`${at}:here`, `The same${which} - keep this vault's place`)
+        dropdown.addOption(`${at}:server`, `The same${which} - keep the server's place`)
+      })
+      dropdown.addOption('different', 'Different - keep both')
+      const said = this.said.get(question.id)
+      dropdown.setValue(said === undefined ? '' : said === 'different' ? 'different' : `${said.same}:${said.keep}`)
+      dropdown.onChange((value) => {
+        if (value === '') this.said.delete(question.id)
+        else if (value === 'different') this.said.set(question.id, 'different')
+        else {
+          const [at, keep] = value.split(':')
+          this.said.set(question.id, { same: Number(at), keep: keep === 'server' ? 'server' : 'here' })
+        }
+      })
+      this.moveDropdowns.set(question.id, dropdown)
+    }
+    if (questions.length > LISTED_MAX) {
+      box.createEl('p', { cls: 'setting-item-description', text: `And ${questions.length - LISTED_MAX} more, which count as different unless set by the buttons above.` })
+    }
+  }
+
+  private setSaid(question: MoveQuestion, said: MoveSaid): void {
+    this.said.set(question.id, said)
+    this.moveDropdowns.get(question.id)?.setValue(said === 'different' ? 'different' : `${said.same}:${said.keep}`)
   }
 
   private table(containerEl: HTMLElement, plan: JoinPlan): void {
@@ -405,7 +514,12 @@ export class JoinModal extends Modal {
       const details = containerEl.createEl('details', { cls: 'mycel-join-list' })
       details.createEl('summary', { text: `${label} (${paths.length})` })
       const list = details.createEl('ul')
-      for (const path of paths.slice(0, LISTED_MAX)) list.createEl('li', { text: path })
+      for (const path of paths.slice(0, LISTED_MAX)) {
+        const item = list.createEl('li', { text: path })
+        // Both last changes, for whatever differs (M8).
+        const times = plan.times[path]
+        if (times) item.createSpan({ cls: 'mycel-join-times', text: `here ${changedText(times.here)} · server ${changedText(times.there)}` })
+      }
       if (paths.length > LISTED_MAX) list.createEl('li', { text: `and ${paths.length - LISTED_MAX} more` })
     }
     if (plan.kind === 'upload' || plan.kind === 'download') return

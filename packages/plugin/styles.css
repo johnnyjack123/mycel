@@ -1760,3 +1760,251 @@ button.mycel-merge-grip:hover {
 .mycel-deleted-card .setting-item {
   border-top: 0;
 }
+
+/* Moves nobody saw (docs/MOVES.md): one card per note or file gone from its place here. */
+.mycel-moves-modal {
+  width: min(52em, 95vw);
+}
+
+.mycel-moves-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75em;
+  margin: 0.75em 0;
+}
+
+.mycel-moves-card {
+  padding: 0.6em 0.8em;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+}
+
+.mycel-moves-head {
+  display: flex;
+  gap: 0.4em;
+  align-items: center;
+  font-weight: var(--font-semibold);
+}
+
+.mycel-moves-icon {
+  display: inline-flex;
+  flex: none;
+}
+
+.mycel-moves-icon svg {
+  width: 1em;
+  height: 1em;
+}
+
+.mycel-moves-path {
+  overflow-wrap: anywhere;
+}
+
+.mycel-moves-meta {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mycel-moves-text {
+  margin: 0.5em 0 0.3em;
+}
+
+.mycel-moves-candidate {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em 0.8em;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0.3em 0;
+  padding: 0.4em 0.6em;
+  border-radius: var(--radius-s);
+  background: var(--background-primary);
+}
+
+.mycel-moves-candidate-what {
+  flex: 1 1 14em;
+  min-width: 0;
+}
+
+.mycel-moves-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em;
+  align-items: center;
+}
+
+.mycel-moves-alike {
+  font-weight: var(--font-semibold);
+}
+
+.mycel-moves-low {
+  margin-left: 0.5em;
+  padding: 0 0.4em;
+  border-radius: var(--radius-s);
+  background: rgba(var(--color-orange-rgb), 0.15);
+  color: var(--text-warning);
+}
+
+.mycel-moves-outcome {
+  margin-top: 0.4em;
+  padding-left: 0.6em;
+  border-left: 3px solid var(--background-modifier-border);
+}
+
+.mycel-moves-outcome.is-ok {
+  border-left-color: var(--color-green);
+}
+
+.mycel-moves-outcome.is-failed {
+  border-left-color: var(--text-error);
+  color: var(--text-error);
+}
+
+.mycel-moves-done {
+  font-weight: var(--font-semibold);
+}
+
+/* Both versions of a move side by side, read only. */
+.mycel-compare-modal {
+  width: min(70em, 95vw);
+}
+
+.mycel-compare-alike {
+  font-weight: var(--font-semibold);
+}
+
+.mycel-compare-head,
+.mycel-compare-pictures,
+.mycel-compare-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 0.75em;
+}
+
+.mycel-compare-head {
+  margin-bottom: 0.5em;
+}
+
+.mycel-compare-label {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mycel-compare-path {
+  overflow-wrap: anywhere;
+}
+
+.mycel-compare-time {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mycel-compare-body {
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.mycel-compare-line {
+  min-height: 1.5em;
+  padding: 0 0.4em;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-small);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mycel-compare-line.is-same {
+  color: var(--text-muted);
+}
+
+.mycel-compare-line.is-here:not(.is-same):not(.is-gap) {
+  background-color: rgba(var(--color-blue-rgb), 0.07);
+  border-left: 3px solid rgba(var(--color-blue-rgb), 0.6);
+}
+
+.mycel-compare-line.is-there:not(.is-same):not(.is-gap) {
+  background-color: rgba(var(--color-purple-rgb), 0.07);
+  border-left: 3px solid rgba(var(--color-purple-rgb), 0.6);
+}
+
+.mycel-compare-line.is-here .mycel-merge-changed {
+  background-color: rgba(var(--color-blue-rgb), 0.25);
+  border-radius: 2px;
+}
+
+.mycel-compare-line.is-there .mycel-merge-changed {
+  background-color: rgba(var(--color-purple-rgb), 0.25);
+  border-radius: 2px;
+}
+
+.mycel-compare-fold {
+  grid-column: 1 / -1;
+  margin: 0.2em 0;
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+  text-align: center;
+}
+
+.mycel-compare-text {
+  max-height: 50vh;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.mycel-compare-pictures img {
+  max-width: 100%;
+  max-height: 50vh;
+  object-fit: contain;
+}
+
+/* The joining window: notes and files moved on one side, most likely. */
+.mycel-join-moves {
+  margin: 0 0 1em;
+  padding: 0.6em 0.8em;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+}
+
+.mycel-join-moves-list {
+  max-height: 22em;
+  overflow-y: auto;
+}
+
+.mycel-join-move {
+  padding: 0.4em 0;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.mycel-join-move-side {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2em 0.6em;
+  align-items: center;
+  font-size: var(--font-ui-small);
+}
+
+.mycel-join-move-label {
+  min-width: 3.5em;
+  color: var(--text-muted);
+}
+
+.mycel-join-move-path {
+  overflow-wrap: anywhere;
+}
+
+.mycel-join-move-meta,
+.mycel-join-times,
+.mycel-merge-time {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mycel-join-times {
+  margin-left: 0.6em;
+}
+
+.mycel-join-move-choice {
+  margin-top: 0.3em;
+}

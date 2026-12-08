@@ -4,6 +4,7 @@ import { busy } from '../busy.js'
 import { lineChanges, lineText, type Row, type SameRun } from '../sync/align.js'
 import { MergeDraft, versionNames, type Place, type Review, type Side } from '../sync/Reviews.js'
 import { ConfirmModal } from './TimeMachineModals.js'
+import { changedText } from './when.js'
 
 /** Lines both versions have shown around a passage before the rest of the run folds away. */
 const CONTEXT_LINES = 3
@@ -37,7 +38,7 @@ function plural(n: number, one: string, many: string): string {
 }
 
 /** A text with its changed ranges marked. */
-function marked(el: HTMLElement, text: string, ranges: Array<[number, number]>): void {
+export function marked(el: HTMLElement, text: string, ranges: Array<[number, number]>): void {
   let at = 0
   for (const [from, to] of ranges) {
     if (from > at) el.appendText(text.slice(at, from))
@@ -184,9 +185,14 @@ export class ReviewModal extends Modal {
     this.passages.length = 0
     this.refreshPlaced()
     const head = list.createDiv({ cls: 'mycel-merge-head' })
-    head.createDiv({ cls: 'is-mine', text: this.names.mine })
+    const side = (cls: string, name: string, at: number | undefined): void => {
+      const cell = head.createDiv({ cls, text: name })
+      // Reviews from before 1.0.7 recorded no times, and show none (M8).
+      if (at !== undefined) cell.createDiv({ cls: 'mycel-merge-time', text: changedText(at) })
+    }
+    side('is-mine', this.names.mine, this.review.mineAt)
     head.createDiv({ cls: 'is-result', text: 'The note will say' })
-    head.createDiv({ cls: 'is-theirs', text: this.names.theirs })
+    side('is-theirs', this.names.theirs, this.review.theirsAt)
     const runs = this.draft.runs
     let index = 0
     runs.forEach((run, at) => {

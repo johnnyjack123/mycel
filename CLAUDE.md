@@ -32,7 +32,8 @@ running it in **`docs/BACKUP.md`**; sharing a folder and the small fixes of 0.8 
 second round, 0.8.13, U1 to U5, V1 to V6, W1 to W3) in **`docs/TIMEMACHINE.md`**.
 A new milestone gets its design document written with the user before it is built: 0.9's
 is **`docs/PHASE8.md`** (decided 2026-11-03, built from 0.9.0 to 0.9.18); 1.1's, sharing a note or folder through a link
-opened in a browser, **`docs/PHASE9.md`** (decided 2026-12-06). **1.0.0 is released**
+opened in a browser, **`docs/PHASE9.md`** (decided 2026-12-06); moves made while Mycel was not running, found and asked
+about (1.0.7, decisions M1 to M8), **`docs/MOVES.md`**. **1.0.0 is released**
 (2026-12-05, tagged `1.0.0`; the user: bugs found from now on are fixed as they come). What the user finds on their
 devices becomes the next patch; `docs/PROGRESS.md` says what is still to try. The README is for users - what Obsidian's
 community directory shows, with the warnings and the disclosures its policies require (a server and an account needed,
@@ -604,6 +605,20 @@ to a file this device agreed on and that is unchanged since — an edit here win
 over a delete there and revives the note. Renames and deletes that happen before
 the index arrives are queued and replayed.
 
+**Moves nobody saw** (1.0.7, `sync/Moves.ts`, `docs/MOVES.md`): a move travels only as Obsidian's rename event, and one
+made while Mycel was not running (Obsidian closed, the sync paused, a file manager) left the note at its old place in the
+index, where the start pulled it back, and a file at the new place the scan took for a new note - twice on every device.
+At every start, before the store starts, a note or file this device agreed on whose file is missing at both the index's
+path and its recorded one is matched by name (`nameKey`) with files nobody knows; a note's candidates with the share of
+lines both have (`alikeLines`), a file's by hash. What was found is **held** - the note never pulled (`pullMissing`, `pull`),
+the file never fetched (`followOne`), the candidates never taken in (`syncFile`, `syncLocal`) - until the person answered
+in `history/MovesModal.ts`: moved (this device's place: the rename that never came; the server's: the file moved back,
+then reconciled three ways), deleted (the delete that never came), or brought back. Holds live in memory; a start finds
+the same again. A path any vault event named since the session was built is never taken for an unseen move (`saw`). A
+device new to the vault gets the same matching in its joining window (`JoinPlan.moves`, `Joining.placeMoves`). A note's
+last change on the server (`DocStore.lastChange`) is shown there, in the joining window and in "Compare versions"
+(`Review.mineAt`, `theirsAt`).
+
 A merge without a base (typically two existing vaults meeting for the first
 time - since 0.9.19 only once the person chose to merge them, invariant 34), a base-less adopt that pulled the other side's lines in, and a merge that
 kept conflicts - both sides one after the other, never in `<<<<<<<` markers (0.9.29) - are
@@ -1128,13 +1143,14 @@ covered, and all of it must stay green.
 npm run test:merge     # merge/reconcile/identity and the crypto — no server, no DOM
 npm run test:load      # the built bundle imports, onload/start/unload run, a disconnect carried on at the start, a deleted vault's kept session at the start, Obsidian stubbed; current and versioned
 npm run test:rooms     # accounts, access, epochs, sharing, compaction, restart, a vault deleted and cleared — in-process
-npm run test:sync      # the editor binding in real CodeMirror, jsdom, in-process relay; the merge window in jsdom, lines dragged in it too
+npm run test:sync      # the editor binding in real CodeMirror, jsdom, in-process relay; the merge window in jsdom, lines dragged in it too; the moves window, both versions side by side, the joining window's moved pairs
 npm run test:recovery  # a server that lost its data, one restored from a backup, cleaning up blobs — in-process server
 npm run test:account   # the account with real devices: signing the other devices out, the recovery code (and checking one without spending it), 2FA, a vault deleted on the server — in-process server
 npm run test:rollback  # rolling a vault or folder back from the history, the gate, undoing it, swaps on other devices, the Time Machine's timeline — in-process server
 npm run test:timemachine # the past in one device's files, put back byte for byte (after a crash too, and at once while a read from the server hangs), a plugin folder whose folders refuse to go, the vault lock and the device taking it, a restore under it keeping what was written after it, a lock ended while a device was away, the editor read-only with its bar, a synced file's time, the notices, a mark's moment not shown twice beside a tick alike — in-process server
 npm run test:replace   # every key of an account replaced: the vaults and files written anew, the other device, a contact marked unconfirmed on both sides and confirming again with a code made for them, a replacement carried on by another device, then the vault deleted: the contact told, and after its week (`RunningServer.sweep`) keeping every note with what it wrote while unconfirmed — in-process server
 npm run test:join      # a device meeting a vault on the server for the first time: what the comparison finds and what merging will make of it, the copy of the vault, "Not now", the server's version, merging, overwriting the server with this vault, the explorer's marks, a note open in an editor while joining, notes to compare on every device, carrying on after a restart, disconnecting a vault and meeting it again, the local history giving way to its deletion (fake-indexeddb), one Obsidian vault per vault of the server, the server's file limit known before the comparison and raised while a device is connected, the files kept on the device listed — in-process servers
+npm run test:moves     # notes and files moved or deleted while a device was stopped: found by name with how alike, held, kept here or at the server's place (merged three ways), deleted, brought back, "Later", a picture moved, a device joining with its note elsewhere — in-process server
 npm run test:security  # every attack of the audit (docs/AUDIT.md): the server attacked over HTTP and WebSocket, the plugin's paths, links, folders and gate, the backup task — in-process servers
 npm run test:audit2    # every attack of the second audit (docs/AUDIT2.md), a script each, one after another — servers of their own; MYCEL_RESTIC for the backup server's
 npm run test:audit3    # every attack of the third audit (docs/AUDIT3.md), the same way (scripts/test-audit.mjs <N> runs any audit's)
@@ -1205,7 +1221,9 @@ the server and the log in the settings; since 1.0.0 remote carets and selections
 tooltip beside its bar, now drawn from the stylesheet; since 1.0.1 the file explorer's marks from a constructed stylesheet
 (`RuleSheet`, `document.adoptedStyleSheets`); since 1.0.3 *Share via link…* and its QR code, and the link's page on a
 phone and behind a reverse proxy (in a headless Edge on the laptop it was looked at); since 1.0.4 a guest's caret in Obsidian's
-editor, and the page asking before it closes; since 1.0.6 the list of files that stay on the device in the settings; since 0.9.45 the window asking about a contact's new keys, and the notice of a note
+editor, and the page asking before it closes; since 1.0.6 the list of files that stay on the device in the settings; since 1.0.7 the window of moves nobody saw, its *View*
+of two notes or pictures, the joining window's moved pairs, and the times in "Compare versions" (their workings are tested in
+jsdom, `test:sync`); since 0.9.45 the window asking about a contact's new keys, and the notice of a note
 moved into a folder that waits; since 0.9.41 a contact's mark and *New friend code* in Contacts, the orange
 cloud and share mark, Obsidian's window firing `online` and `offline`, and a connection's liveness over a real network
 gone, a laptop asleep and a phone in the background (in `test:socket` a proxy swallows everything instead).
