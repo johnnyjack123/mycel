@@ -2632,12 +2632,17 @@ export default class MycelPlugin extends Plugin {
     new FileVersionsModal(this.app, this.attachments, target, this.shared().historyRetentionDays).open()
   }
 
-  /** What this account stores in attachments, as the server reports it; null while unknown. */
   /** The largest file the server takes, once it said; larger ones stay on the device they are on. */
   fileLimit(): number | null {
     return this.attachments?.maxFileBytes ?? null
   }
 
+  /** The files that stay on this device, too large for the server; null while the attachments do not sync. */
+  filesKeptHere(): Array<{ path: string; size: number }> | null {
+    return this.attachments?.isReady ? this.attachments.keptHere() : null
+  }
+
+  /** What this account stores in attachments, as the server reports it; null while unknown. */
   async attachmentUsage(): Promise<BlobUsageResponse | null> {
     if (!this.unlocked || !this.attachments?.isReady) return null
     try {

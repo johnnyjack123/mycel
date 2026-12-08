@@ -2,7 +2,7 @@
 
 _Last updated: 2026-12-08 · **1.0.0 is released** (tagged `1.0.0`), 1.0.1 for the community directory's review. 0.9 - hardening and the security audits - was
 built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found from
-now on are fixed as they come (the user). Current version: **1.0.5** on `main`; released: **1.0.1**. A release is made from a
+now on are fixed as they come (the user). Current version: **1.0.6** on `main`; released: **1.0.1**. A release is made from a
 minor version alone (the user, 2026-12-06): the next is 1.1.0, after its audit._
 
 ## Where we are
@@ -80,6 +80,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.3 | 12-06 | 1.1, stage 1 (`docs/PHASE9.md`): a note shared through a link and read in a browser without an account - *Share via link…*, the server's links behind `MYCEL_LINKS=on`, the page in `packages/web`. |
 | 1.0.4 | 12-07 | 1.1, stage 2: a link that may edit - typing on the page, signed with the owner's certificate; the guest's name and carets both ways; the links in "Who has access"; an expired link revoked by the owner's devices. |
 | 1.0.5 | 12-08 | A new device's files counted in its first window (the server's file limit asked for before the comparison, and on every connection), the limit shown in the settings, and *Check a code…* for a recovery code, which spends nothing. |
+| 1.0.6 | 12-08 | The files too large for the server listed under This device, with their sizes. |
 
 **Next:**
 1. The user installs 1.0.0 - the plugin; the sync server needs the image of 0.9.46 or later (it keeps the words of key
@@ -171,6 +172,8 @@ the user runs the new setup and reports back. Each finding or wish was a version
 
 What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newest first. A phone the user tries after
 1.0.0, and the backup server's rarer paths they leave as they are for now (2026-12-01).
+- **1.0.6:** under This device, *Files that stay on this device* lists the video that stayed behind, with its size;
+  renamed, it is listed under its new name.
 - **1.0.5:**
   - A new vault with pictures connected: the window counts them.
   - Under All devices, "Attachments on the server" names the limit. With `MYCEL_MAX_FILE_MB` raised and the server

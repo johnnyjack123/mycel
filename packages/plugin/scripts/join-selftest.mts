@@ -621,6 +621,19 @@ try {
         video && L1.attachments?.fileState(video as never)
       )
       check(!onServer('video.mp4'), 'and it is not on the server')
+      const kept = L1.attachments?.keptHere() ?? []
+      check(
+        kept.length === 1 && kept[0]?.path === 'video.mp4' && kept[0].size === VIDEO.length,
+        'the settings list it, with its size, as a file that stays on this device (1.0.6)',
+        kept
+      )
+      await L1.vault.createFolder('Videos')
+      await L1.vault.rename(video as never, 'Videos/clip.mp4')
+      check(
+        await eventually(() => L1.attachments?.keptHere().map((file) => file.path).join() === 'Videos/clip.mp4'),
+        'moved, it is listed under its new name alone',
+        L1.attachments?.keptHere()
+      )
 
       // The operator raises the limit and restarts the server; the device reconnects by itself.
       const port = small.port
@@ -632,8 +645,9 @@ try {
         'on the next connection the device knows the raised limit, without a restart',
         L1.attachments?.maxFileBytes
       )
-      check(await eventually(() => onServer('video.mp4'), 30_000), 'and the video goes up, the next scan taking it in')
+      check(await eventually(() => onServer('Videos/clip.mp4'), 30_000), 'and the video goes up, the next scan taking it in')
       check(video !== null && L1.attachments?.fileState(video as never) !== 'local', 'its cloud no longer says it stays here', video && L1.attachments?.fileState(video as never))
+      check(L1.attachments?.keptHere().length === 0, 'and the settings list no file as staying here', L1.attachments?.keptHere())
       await L1.shutdown()
     } finally {
       await small?.close()

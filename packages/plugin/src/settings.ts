@@ -1366,6 +1366,7 @@ export class MycelSettingTab extends PluginSettingTab {
             })
         )
       )
+    this.keptHere(containerEl)
 
     new Setting(containerEl)
       .setName('Log')
@@ -1400,6 +1401,29 @@ export class MycelSettingTab extends PluginSettingTab {
           .setWarning()
           .onClick(() => void this.run(() => this.plugin.disconnectVault(), button))
       )
+  }
+
+  /** The files too large for the server, which stay on this device: before 1.0.6 named only in the log. */
+  private keptHere(containerEl: HTMLElement): void {
+    const kept = this.plugin.filesKeptHere()
+    const limit = this.plugin.fileLimit()
+    if (kept === null || limit === null) return
+    const mb = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)} MB`
+    const most = `${Math.round(limit / 1024 / 1024)} MB`
+    new Setting(containerEl)
+      .setName('Files that stay on this device')
+      .setDesc(
+        kept.length === 0
+          ? `None: every file of this vault is ${most} or smaller, the most the server takes.`
+          : `Larger than the ${most} the server takes (MYCEL_MAX_FILE_MB), so they reach none of your other devices. Raised on the server, they upload on the next connection.`
+      )
+    if (kept.length === 0) return
+    const list = containerEl.createEl('ul', { cls: 'mycel-kept-here' })
+    for (const { path, size } of kept) {
+      const item = list.createEl('li')
+      item.createSpan({ cls: 'mycel-kept-here-path', text: path })
+      item.createSpan({ cls: 'mycel-kept-here-size', text: mb(size) })
+    }
   }
 
   private shared(containerEl: HTMLElement): void {
@@ -1474,7 +1498,7 @@ export class MycelSettingTab extends PluginSettingTab {
       const largest =
         limit === null
           ? ''
-          : ` Files up to ${Math.round(limit / 1024 / 1024)} MB sync; a larger one stays on the device it is on. The server sets this limit (MYCEL_MAX_FILE_MB).`
+          : ` Files up to ${Math.round(limit / 1024 / 1024)} MB sync; a larger one stays on the device it is on, listed under This device. The server sets this limit (MYCEL_MAX_FILE_MB).`
       usage.setDesc(
         `${mb(answer.bytes)}, encrypted, including earlier versions and deleted files${notes}${answer.quotaBytes === null ? '' : `. ${mb(used)} of ${mb(answer.quotaBytes)} this server allows your account`}.${largest}`
       )

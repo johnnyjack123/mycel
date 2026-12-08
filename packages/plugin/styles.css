@@ -1022,6 +1022,33 @@ body.mycel-tm-active .workspace-tabs.mycel-tm-beside-strip > .workspace-tab-cont
   background-color: rgba(var(--color-orange-rgb), 0.1);
 }
 
+/* The files too large for the server, under "Files that stay on this device": path left, size right. */
+.mycel-kept-here {
+  list-style: none;
+  margin: 0 0 0.75em;
+  padding: 0;
+  max-height: 16em;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.mycel-kept-here li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+  padding: 0.2em 0;
+  font-size: var(--font-ui-small);
+}
+
+.mycel-kept-here-path {
+  word-break: break-all;
+}
+
+.mycel-kept-here-size {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
 /* Putting a note together from its two versions, as git's merge tools do: this device's
    version, the result, the other version - both versions whole, line beside line, one
    grid row per line, so a long line wraps and its row grows on all three sides alike. */
