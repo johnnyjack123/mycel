@@ -27,6 +27,8 @@ import { deletedStory } from './account/VaultDeleteModals'
 /** What the log box under This device shows at most: enough for two days of an ordinary log, little for the page. */
 const LOG_VIEW_CHARS = 400_000
 const LOG_VIEW_ENTRIES = 2_000
+/** The paths an exclusion's group under This device lists at most: it may cover a folder of thousands. */
+const EXCLUDED_SHOWN = 200
 
 function when(ms: number): string {
   const date = new Date(ms)
@@ -213,6 +215,8 @@ export class MycelSettingTab extends PluginSettingTab {
   private readonly backupsAsked = new Set<string>()
   /** Backup servers whose repository password is shown, until the tab closes. */
   private readonly passwordsShown = new Set<string>()
+  /** The exclusions whose files are unfolded under This device, until the tab closes. */
+  private readonly openExclusions = new Set<string>()
   private busy = false
   /** Between Obsidian opening the tab and closing it: only then is there anything to bring up to date. */
   private shown = false
@@ -359,6 +363,7 @@ export class MycelSettingTab extends PluginSettingTab {
     this.disconnecting = null
     this.backupsAsked.clear()
     this.passwordsShown.clear()
+    this.openExclusions.clear()
     this.forgetPasswords()
   }
 
@@ -1403,26 +1408,50 @@ export class MycelSettingTab extends PluginSettingTab {
       )
   }
 
-  /** The files too large for the server, which stay on this device: before 1.0.6 named only in the log. */
+  /**
+   * What reaches none of the other devices, and why: files too large for the server (1.0.6), notes and files the
+   * account's exclusions keep off the sync (1.0.8). Before, only the log and a file's cloud told.
+   */
   private keptHere(containerEl: HTMLElement): void {
     const kept = this.plugin.filesKeptHere()
     const limit = this.plugin.fileLimit()
-    if (kept === null || limit === null) return
+    const excluded = this.plugin.filesExcluded() ?? []
+    const tooLarge = limit === null ? null : kept
+    if (tooLarge === null && excluded.length === 0) return
     const mb = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)} MB`
-    const most = `${Math.round(limit / 1024 / 1024)} MB`
+    const most = limit === null ? '' : `${Math.round(limit / 1024 / 1024)} MB`
+    const hidden = 'Hidden ones (a name starting with a dot) are no part of the vault in Obsidian: they never sync and are not listed.'
     new Setting(containerEl)
       .setName('Files that stay on this device')
       .setDesc(
-        kept.length === 0
-          ? `None: every file of this vault is ${most} or smaller, the most the server takes.`
-          : `Larger than the ${most} the server takes (MYCEL_MAX_FILE_MB), so they reach none of your other devices. Raised on the server, they upload on the next connection.`
+        excluded.length === 0 && tooLarge?.length === 0
+          ? `None: nothing is excluded, and every file is ${most} or smaller, the most the server takes. ${hidden}`
+          : `They reach none of your other devices. ${hidden}`
       )
-    if (kept.length === 0) return
-    const list = containerEl.createEl('ul', { cls: 'mycel-kept-here' })
-    for (const { path, size } of kept) {
-      const item = list.createEl('li')
-      item.createSpan({ cls: 'mycel-kept-here-path', text: path })
-      item.createSpan({ cls: 'mycel-kept-here-size', text: mb(size) })
+    if (tooLarge && tooLarge.length > 0) {
+      containerEl.createEl('p', {
+        cls: 'setting-item-description',
+        text: `Larger than the ${most} the server takes (MYCEL_MAX_FILE_MB): ${tooLarge.length}. Raised on the server, they upload on the next connection.`
+      })
+      const list = containerEl.createEl('ul', { cls: 'mycel-kept-here' })
+      for (const { path, size } of tooLarge) {
+        const item = list.createEl('li')
+        item.createSpan({ cls: 'mycel-kept-here-path', text: path })
+        item.createSpan({ cls: 'mycel-kept-here-size', text: mb(size) })
+      }
+    }
+    for (const { pattern, paths } of excluded) {
+      // Folded: an exclusion often covers a whole folder. Kept open across a redraw of the tab.
+      const group = containerEl.createEl('details', { cls: 'mycel-kept-here-group' })
+      group.open = this.openExclusions.has(pattern)
+      group.addEventListener('toggle', () => {
+        if (group.open) this.openExclusions.add(pattern)
+        else this.openExclusions.delete(pattern)
+      })
+      group.createEl('summary', { text: `Excluded by "${pattern}" (All devices, Exclude): ${paths.length}` })
+      const list = group.createEl('ul', { cls: 'mycel-kept-here' })
+      for (const path of paths.slice(0, EXCLUDED_SHOWN)) list.createEl('li').createSpan({ cls: 'mycel-kept-here-path', text: path })
+      if (paths.length > EXCLUDED_SHOWN) list.createEl('li', { cls: 'mycel-kept-here-more', text: `and ${paths.length - EXCLUDED_SHOWN} more` })
     }
   }
 

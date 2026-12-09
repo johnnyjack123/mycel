@@ -81,6 +81,7 @@ import type { DocStore, DocStoreOptions, NoteSyncState } from './sync/DocStore'
 import { indexedDbHistory } from './sync/History'
 import { deleteLocalStores } from './sync/LocalStores'
 import { forgetDevice, safetyCopiesSize } from './sync/Disconnect'
+import { excludedBy } from './sync/glob'
 import { DisconnectModal } from './DisconnectModal'
 import { VaultClaims, claimKey, memoryClaimStorage, type ClaimHolder, type ClaimStorage } from './sync/VaultClaims'
 import { RecoveryModal } from './history/RecoveryModal'
@@ -2691,6 +2692,19 @@ export default class MycelPlugin extends Plugin {
   /** The files that stay on this device, too large for the server; null while the attachments do not sync. */
   filesKeptHere(): Array<{ path: string; size: number }> | null {
     return this.attachments?.isReady ? this.attachments.keptHere() : null
+  }
+
+  /**
+   * The notes and files the account's exclusions keep off the sync, by the exclusion that matches; null while those are
+   * not known. Hidden ones Obsidian lists for no plugin, so none of them syncs or is named here.
+   */
+  filesExcluded(): Array<{ pattern: string; paths: string[] }> | null {
+    const shared = this.sharedSettings()
+    if (!shared) return null
+    return excludedBy(
+      this.app.vault.getFiles().map((file) => file.path),
+      shared.excludeGlobs
+    )
   }
 
   /** What this account stores in attachments, as the server reports it; null while unknown. */

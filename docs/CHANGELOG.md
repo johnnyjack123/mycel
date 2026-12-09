@@ -8,6 +8,16 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.0 - released (2026-12-05)
 
+- **1.0.8** (2026-12-09, branch `fix/excluded-list`; not released) - **excluded notes and files listed too.** Plugin only.
+  Asked for by the user after 1.0.6: the list of what stays on this device should name everything that does not sync,
+  not only the files too large for the server.
+  - Under This device, *Files that stay on this device* now also lists every note and file the account's exclusions
+    (All devices, *Exclude*) keep off the sync, folded per exclusion, with how many each covers. A path several match is
+    the first one's (`excludedBy`, `sync/glob.ts`); a group shows at most 200 paths and says how many more. The text
+    adds that hidden files and folders are not part of the vault in Obsidian, so they never sync either.
+  - Verified: `test:merge` - the grouping, in the exclusions' order, empty ones left out. All suites and the plugin's
+    typecheck. The settings tab itself only on a device.
+
 - **1.0.7** (2026-12-08, branch `feat/moves`; not released) - **moves nobody saw, found and asked about.** Plugin only.
   Designed with the user (`docs/MOVES.md`, decisions M1 to M8) after they moved a note and connected a vault whose notes
   lay in other folders than the server's.

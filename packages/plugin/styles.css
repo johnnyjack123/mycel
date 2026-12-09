@@ -1049,6 +1049,21 @@ body.mycel-tm-active .workspace-tabs.mycel-tm-beside-strip > .workspace-tab-cont
   color: var(--text-muted);
 }
 
+.mycel-kept-here-group {
+  margin: 0 0 0.5em;
+}
+
+.mycel-kept-here-group > summary {
+  cursor: pointer;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+  padding: 0.2em 0;
+}
+
+.mycel-kept-here-more {
+  color: var(--text-faint);
+}
+
 /* Putting a note together from its two versions, as git's merge tools do: this device's
    version, the result, the other version - both versions whole, line beside line, one
    grid row per line, so a long line wraps and its row grows on all three sides alike. */
