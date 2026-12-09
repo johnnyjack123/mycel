@@ -285,6 +285,21 @@ check(
   check(matchesGlob('Notes/a.md', 'Notes/*.md'), 'glob: * matches inside a segment')
   check(!matchesGlob('Notes/sub/a.md', 'Notes/*.md'), 'glob: * does not cross a separator')
   check(!matchesGlob('Public/Secret.md', 'Private/**'), 'glob: unrelated paths do not match')
+
+  const { excludedBy } = await import('../src/sync/glob.js')
+  const groups = excludedBy(
+    ['Private/b.md', 'Notes/x.png', 'Private/a.png', 'Public/c.md', 'Notes/y.md'],
+    ['Private/**', '', 'Notes/*', '**/*.md', 'Archive/**']
+  )
+  check(
+    JSON.stringify(groups) ===
+      JSON.stringify([
+        { pattern: 'Private/**', paths: ['Private/a.png', 'Private/b.md'] },
+        { pattern: 'Notes/*', paths: ['Notes/x.png', 'Notes/y.md'] },
+        { pattern: '**/*.md', paths: ['Public/c.md'] }
+      ]),
+    'excluded files: grouped by the first exclusion that matches, in its order, empty ones left out'
+  )
 }
 
 // --- splitLines --------------------------------------------------------------

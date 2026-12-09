@@ -685,7 +685,8 @@ and the server holds immutable blobs of its versions:
   nothing about a file meanwhile. Asked for only once the attachments started, it
   was 0 while a new device compared, and its window counted no file (1.0.5). The
   files larger than it are listed under This device with their sizes
-  (`AttachmentStore.keptHere`, 1.0.6) - only the device itself knows its own.
+  (`AttachmentStore.keptHere`, 1.0.6) - only the device itself knows its own -, and with them every note and file an
+  exclusion keeps off the sync, by the exclusion (`excludedBy`, 1.0.8).
 - An event always means "read it"; a scan every minute catches what raised no
   event. A view that saves what it held right after another device's version
   was written into it (within 5 s, file open in a leaf) is not taken as an
@@ -1221,7 +1222,7 @@ the server and the log in the settings; since 1.0.0 remote carets and selections
 tooltip beside its bar, now drawn from the stylesheet; since 1.0.1 the file explorer's marks from a constructed stylesheet
 (`RuleSheet`, `document.adoptedStyleSheets`); since 1.0.3 *Share via link…* and its QR code, and the link's page on a
 phone and behind a reverse proxy (in a headless Edge on the laptop it was looked at); since 1.0.4 a guest's caret in Obsidian's
-editor, and the page asking before it closes; since 1.0.6 the list of files that stay on the device in the settings; since 1.0.7 the window of moves nobody saw, its *View*
+editor, and the page asking before it closes; since 1.0.6 the list of files that stay on the device in the settings, and since 1.0.8 its exclusions, folded; since 1.0.7 the window of moves nobody saw, its *View*
 of two notes or pictures, the joining window's moved pairs, and the times in "Compare versions" (their workings are tested in
 jsdom, `test:sync`); since 0.9.45 the window asking about a contact's new keys, and the notice of a note
 moved into a folder that waits; since 0.9.41 a contact's mark and *New friend code* in Contacts, the orange

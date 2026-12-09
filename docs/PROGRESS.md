@@ -1,8 +1,8 @@
 # Progress
 
-_Last updated: 2026-12-08 · **1.0.0 is released** (tagged `1.0.0`), 1.0.1 for the community directory's review. 0.9 - hardening and the security audits - was
+_Last updated: 2026-12-09 · **1.0.0 is released** (tagged `1.0.0`), 1.0.1 for the community directory's review. 0.9 - hardening and the security audits - was
 built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found from
-now on are fixed as they come (the user). Current version: **1.0.7** on `main`; released: **1.0.1**. A release is made from a
+now on are fixed as they come (the user). Current version: **1.0.8** on `main`; released: **1.0.1**. A release is made from a
 minor version alone (the user, 2026-12-06): the next is 1.1.0, after its audit._
 
 ## Where we are
@@ -82,6 +82,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.5 | 12-08 | A new device's files counted in its first window (the server's file limit asked for before the comparison, and on every connection), the limit shown in the settings, and *Check a code…* for a recovery code, which spends nothing. |
 | 1.0.6 | 12-08 | The files too large for the server listed under This device, with their sizes. |
 | 1.0.7 | 12-08 | Moves nobody saw (`docs/MOVES.md`): a note or file moved while Mycel was not running found by name at every start, held, and asked about - kept here or at the server's place, deleted, or brought back; pairs in the joining window; both last changes shown everywhere. |
+| 1.0.8 | 12-09 | Excluded notes and files listed under This device too, folded per exclusion. |
 
 **Next:**
 1. The user installs 1.0.0 - the plugin; the sync server needs the image of 0.9.46 or later (it keeps the words of key
@@ -173,6 +174,11 @@ the user runs the new setup and reports back. Each finding or wish was a version
 
 What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newest first. A phone the user tries after
 1.0.0, and the backup server's rarer paths they leave as they are for now (2026-12-01).
+The user tries 1.0.6 to 1.0.8 on a temporary server of the newest image (`edge`) first, never their productive one
+(2026-12-09).
+- **1.0.8:** with an exclusion under All devices (say `Archive/**`), *Files that stay on this device* shows it folded,
+  with its count; unfolded, its notes and files. It stays unfolded when the tab redraws, and the hidden files' sentence
+  reads right.
 - **1.0.7:**
   - With *Sync this vault* off (or Obsidian closed), move a note and a picture into another folder, delete another note,
     then turn the sync on again. The window lists all three: the moved ones with their files, percentage and times, the
