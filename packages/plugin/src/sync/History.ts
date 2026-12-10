@@ -8,6 +8,7 @@
 // version from here.
 
 import { log } from '../log.js'
+import { storageWatch } from './storage.js'
 
 export interface HistoryEntry {
   /** The author's clock when the change was made. */
@@ -113,9 +114,14 @@ export function indexedDbHistory(vaultId: string): HistoryStore {
           db.close()
           if (opened === made) opened = null
         }
+        // Closed by the system, it is the notes' loss too (`storage.ts`).
+        storageWatch.watch(db)
         resolve(db)
       }
-      open.onerror = () => reject(open.error ?? new Error('opening the local history failed'))
+      open.onerror = () => {
+        storageWatch.openFailed(`mycel-history/${vaultId}`, open.error)
+        reject(open.error ?? new Error('opening the local history failed'))
+      }
     })
     opened = made
     return made
@@ -128,14 +134,22 @@ export function indexedDbHistory(vaultId: string): HistoryStore {
       closed = true
       const was = opened
       opened = null
-      void was?.then((db) => db.close()).catch(() => undefined)
+      void was
+        ?.then((db) => {
+          storageWatch.release(db)
+          db.close()
+        })
+        .catch(() => undefined)
     },
     add(room, entry) {
       if (closed) return
       const stored: StoredEntry = { key: `${room}|${entryKey(entry)}`, room, authorTs: entry.authorTs, update: entry.update.slice() }
       void transaction('readwrite')
         .then((store) => request(store.put(stored)))
-        .catch((error) => log.error('keeping a change in the local history failed', error))
+        .catch((error) => {
+          log.error('keeping a change in the local history failed', error)
+          if (!closed) storageWatch.check()
+        })
     },
     async entries(room) {
       const store = await transaction('readonly')

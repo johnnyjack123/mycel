@@ -34,6 +34,7 @@ import { Moves, type MovesHost } from './sync/Moves.js'
 import { Recovery, type RecoveryChoice } from './sync/Recovery.js'
 import { ReviewStore, type Review } from './sync/Reviews.js'
 import { StateStore } from './sync/StateStore.js'
+import type { StorageWatch } from './sync/storage.js'
 import { Trash } from './sync/Trash.js'
 import { VaultIndex } from './sync/VaultIndex.js'
 import { VaultSocket, type Liveness, type SocketStatus } from './sync/VaultSocket.js'
@@ -92,6 +93,10 @@ export interface SyncHost {
   readonly root: string
   readonly openLocal: OpenLocalStore
   history(vaultId: string): HistoryStore
+  /** Watches what `openLocal` and `history` open; a loss is told to `storageLost` (`sync/storage.ts`, 1.0.9). */
+  readonly storage?: StorageWatch
+  /** The system closed this device's databases under the session: build the sync anew, or have Obsidian restarted. */
+  storageLost?(sync: SyncSession, reason: string): void
   /** Outlives the session: Obsidian keeps its editors while the sync stops and starts again. */
   readonly editors: EditorSync
   readonly carried: CarriedTexts
@@ -238,6 +243,15 @@ export class SyncSession {
     const stopped = (): boolean => this.closed || stoppedOutside()
     const { host, keys, vault, unlocked } = this
     const { app, api } = host
+    // Before anything opens a database: a loss meanwhile is this session's too.
+    if (host.storage) {
+      const lost = (reason: string): void => {
+        if (!this.closed) host.storageLost?.(this, reason)
+      }
+      this.unwatchers.push(host.storage.onLost(lost))
+      const already = host.storage.lost
+      if (already !== null) queueMicrotask(() => lost(already))
+    }
     const state = new StateStore(host.adapter, host.root)
     this.state = state
     const backups = new BackupStore(host.adapter, host.root)

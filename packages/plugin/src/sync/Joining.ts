@@ -125,7 +125,15 @@ export type JoinResult =
       /** Carried on after the device stopped while carrying it out. */
       resumed: boolean
     }
-  | { ok: false; problem: string }
+  | {
+      ok: false
+      problem: string
+      /** The choice was recorded before it failed: the next start carries it on. Otherwise nothing was changed. */
+      resumes?: boolean
+    }
+
+/** Carrying out the person's choice failed; the joining window said so already. */
+export class JoinStopped extends Error {}
 
 /** The person, as far as joining goes: the plugin's window, or a test. */
 export interface JoinHost {
@@ -256,12 +264,42 @@ export class Joining {
       if (this.stopped) return false
       log.info(`the vault copied to ${backup} before joining`)
     }
-    const started: JoinRecord = { at: Date.now(), choice, done: false, ...(backup ? { backup } : {}) }
-    await state.setJoin(vaultId, started)
-    this.parts.marked?.({ kind: 'joined', at: started.at, choice })
-    await this.placeMoves(plan, decision.moves)
-    if (this.stopped) return false
-    return this.apply(started, plan, false)
+    const started: JoinRecord = {
+      at: Date.now(),
+      choice,
+      done: false,
+      ...(backup ? { backup } : {}),
+      ...(decision.moves.length > 0 ? { moves: decision.moves } : {})
+    }
+    let recorded = false
+    try {
+      await state.setJoin(vaultId, started)
+      recorded = true
+      // A mark for the Time Machine: failing, it must not stop the join it marks - it did, on an iPad whose databases
+      // the system had closed, and the device never joined (1.0.9).
+      try {
+        this.parts.marked?.({ kind: 'joined', at: started.at, choice })
+      } catch (error) {
+        log.warn('marking the moment before joining failed', error)
+      }
+      await this.placeMoves(plan, decision.moves)
+      if (this.stopped) return false
+      return await this.apply(started, plan, false)
+    } catch (error) {
+      if (this.stopped) return false
+      throw this.interrupted(error, recorded)
+    }
+  }
+
+  /**
+   * Carrying out the choice failed. Said in the window, which was left waiting before (1.0.9): the start fails with it.
+   * Once the choice is recorded the next start carries it on, without asking again.
+   */
+  private interrupted(error: unknown, recorded: boolean): JoinStopped {
+    log.error('carrying out the choice of how this vault joins failed', error)
+    const problem = `Joining stopped: ${message(error)}`
+    this.parts.host.finished({ ok: false, problem, resumes: recorded })
+    return new JoinStopped(problem)
   }
 
   /**
@@ -316,9 +354,17 @@ export class Joining {
   /** The device stopped while carrying out a choice: the rest of it, without asking again. */
   private async carryOn(record: JoinRecord): Promise<boolean> {
     log.info(`carrying on joining the vault (${record.choice}) where the device stopped`)
-    const plan = await this.compare()
-    if (this.stopped) return false
-    return this.apply(record, plan, true)
+    try {
+      const plan = await this.compare()
+      if (this.stopped) return false
+      // The pairs taken for one note or file: those placed before the stop are one path now and no question any more.
+      if (record.moves && record.moves.length > 0) await this.placeMoves(plan, record.moves)
+      if (this.stopped) return false
+      return await this.apply(record, plan, true)
+    } catch (error) {
+      if (this.stopped) return false
+      throw this.interrupted(error, true)
+    }
   }
 
   private async apply(record: JoinRecord, plan: JoinPlan, resumed: boolean): Promise<boolean> {

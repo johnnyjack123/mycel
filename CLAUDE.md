@@ -386,7 +386,8 @@ someone's notes. Treat them as rules, not preferences.
     where nothing changed. Others' shared notes and shared folders are merged as ever, and an
     empty vault never overwrites anything. A device that synced before - by its record
     (`joined.json`) or by anything it agreed on - is never asked (*Disconnect this vault* makes it
-    new again), and one that stopped while carrying out a choice carries it on unasked.
+    new again), and one that stopped while carrying out a choice carries it on unasked - with the pairs moved, most
+    likely, placed as the person said (`JoinRecord.moves`; without them every pair became two notes, 1.0.9).
 35. **A vault deleted on the server is never made anew unasked, its id never taken again, and
     only its record of deletion lets the server clear it** (0.9.24). Deleting moves it from the
     account's `vaults` to `deletedVaults` - every check of access asks `vaults`, and its rooms answer
@@ -798,6 +799,16 @@ people: whoever runs it can read the vaults on it.
 
 ### Around the notes
 
+- **Databases the system closes** (1.0.9, `sync/storage.ts`): iOS ends the process holding every page's IndexedDB when
+  memory runs short while Obsidian is in the background, and every connection is closing from then on - often until
+  Obsidian restarts. Every connection the plugin opens is watched (`storageWatch`): a `close` event, a transaction refused
+  on a connection the plugin did not close (asked after a failed write, in the foreground again, on a reconnect) or a
+  database that does not open is a loss, and the session tells its host (`SyncHost.storageLost`). The plugin stops the
+  sync and starts it anew; when nothing opens (`probeStorage`, also before every start) or it is lost again within two
+  minutes, the sync stays stopped and `StorageModal` says to restart Obsidian. y-indexeddb writes from inside the Yjs
+  transaction, so a write into a closed connection threw out of it - into a device joining, which never joined;
+  `guardWrites` catches it. Nothing is lost meanwhile: a change made here is in its file, one from the server is read
+  again from the last log position kept, and the loss is found at the first write that fails.
 - **The log** (`src/log.ts`): every `log.*` call also goes to a file per day in
   the plugin folder's `logs/`, a week of them; "Copy the log" puts two days on
   the clipboard, errors and warnings gathered first (`withSummary`). Never note
@@ -1150,7 +1161,7 @@ npm run test:account   # the account with real devices: signing the other device
 npm run test:rollback  # rolling a vault or folder back from the history, the gate, undoing it, swaps on other devices, the Time Machine's timeline — in-process server
 npm run test:timemachine # the past in one device's files, put back byte for byte (after a crash too, and at once while a read from the server hangs), a plugin folder whose folders refuse to go, the vault lock and the device taking it, a restore under it keeping what was written after it, a lock ended while a device was away, the editor read-only with its bar, a synced file's time, the notices, a mark's moment not shown twice beside a tick alike — in-process server
 npm run test:replace   # every key of an account replaced: the vaults and files written anew, the other device, a contact marked unconfirmed on both sides and confirming again with a code made for them, a replacement carried on by another device, then the vault deleted: the contact told, and after its week (`RunningServer.sweep`) keeping every note with what it wrote while unconfirmed — in-process server
-npm run test:join      # a device meeting a vault on the server for the first time: what the comparison finds and what merging will make of it, the copy of the vault, "Not now", the server's version, merging, overwriting the server with this vault, the explorer's marks, a note open in an editor while joining, notes to compare on every device, carrying on after a restart, disconnecting a vault and meeting it again, the local history giving way to its deletion (fake-indexeddb), one Obsidian vault per vault of the server, the server's file limit known before the comparison and raised while a device is connected, the files kept on the device listed — in-process servers
+npm run test:join      # a device meeting a vault on the server for the first time: what the comparison finds and what merging will make of it, the copy of the vault, "Not now", the server's version, merging, overwriting the server with this vault, the explorer's marks, a note open in an editor while joining, notes to compare on every device, carrying on after a restart, disconnecting a vault and meeting it again, the local history giving way to its deletion (fake-indexeddb), one Obsidian vault per vault of the server, the server's file limit known before the comparison and raised while a device is connected, the files kept on the device listed, databases the system closed under a device joining and one syncing (fake-indexeddb) — in-process servers
 npm run test:moves     # notes and files moved or deleted while a device was stopped: found by name with how alike, held, kept here or at the server's place (merged three ways), deleted, brought back, "Later", a picture moved, a device joining with its note elsewhere — in-process server
 npm run test:security  # every attack of the audit (docs/AUDIT.md): the server attacked over HTTP and WebSocket, the plugin's paths, links, folders and gate, the backup task — in-process servers
 npm run test:audit2    # every attack of the second audit (docs/AUDIT2.md), a script each, one after another — servers of their own; MYCEL_RESTIC for the backup server's
@@ -1222,7 +1233,9 @@ the server and the log in the settings; since 1.0.0 remote carets and selections
 tooltip beside its bar, now drawn from the stylesheet; since 1.0.1 the file explorer's marks from a constructed stylesheet
 (`RuleSheet`, `document.adoptedStyleSheets`); since 1.0.3 *Share via link…* and its QR code, and the link's page on a
 phone and behind a reverse proxy (in a headless Edge on the laptop it was looked at); since 1.0.4 a guest's caret in Obsidian's
-editor, and the page asking before it closes; since 1.0.6 the list of files that stay on the device in the settings, and since 1.0.8 its exclusions, folded; since 1.0.7 the window of moves nobody saw, its *View*
+editor, and the page asking before it closes; since 1.0.6 the list of files that stay on the device in the settings, and since 1.0.8 its exclusions, folded; since 1.0.9
+WebKit closing the databases under Obsidian in the background (sent a `close` event or not), the sync started anew and its
+notice, and the window *Mycel stopped syncing*; since 1.0.7 the window of moves nobody saw, its *View*
 of two notes or pictures, the joining window's moved pairs, and the times in "Compare versions" (their workings are tested in
 jsdom, `test:sync`); since 0.9.45 the window asking about a contact's new keys, and the notice of a note
 moved into a folder that waits; since 0.9.41 a contact's mark and *New friend code* in Contacts, the orange

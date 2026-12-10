@@ -656,6 +656,203 @@ try {
       useServer(`ws://127.0.0.1:${server.port}`)
     }
   }
+
+  // --- the databases closed by the system (1.0.9) ---------------------------------------
+  {
+    // An iPad left its joining window open for two days; the system closed every IndexedDB connection meanwhile
+    // (WebKit ends the process holding them when memory runs short). The answer then recorded the choice, failed on the
+    // first write into the account's settings, and stopped the start with "see the console": the device never joined.
+    const { indexedDB: fakeIndexedDb, IDBKeyRange: fakeKeyRange, forceCloseDatabase } = await import('fake-indexeddb')
+    const { openIndexedDb } = await import('../src/sync/DocHandle.js')
+    const { storageWatch, probeStorage } = await import('../src/sync/storage.js')
+    const { deleteLocalStores } = await import('../src/sync/LocalStores.js')
+    const globals = globalThis as unknown as Record<string, unknown>
+    const win = globals.window as Record<string, unknown>
+    const saved = { indexedDB: globals.indexedDB, IDBKeyRange: globals.IDBKeyRange, windowIndexedDB: win.indexedDB }
+    // Every connection opened, to close under the plugin as the system does.
+    const opened: IDBDatabase[] = []
+    const realOpen = fakeIndexedDb.open.bind(fakeIndexedDb)
+    fakeIndexedDb.open = ((name: string, version?: number) => {
+      const request = realOpen(name, version)
+      request.addEventListener('success', () => opened.push(request.result))
+      return request
+    }) as typeof fakeIndexedDb.open
+    /** As WebKit does when it says so: each connection closed, a `close` event fired at it. */
+    const closeAll = (): void => {
+      for (const db of opened) forceCloseDatabase(db as never)
+    }
+    /** As WebKit does when it does not say so: each connection closing, and no event. */
+    const closeSilently = (): void => {
+      for (const db of opened) (db as unknown as { _closePending: boolean })._closePending = true
+    }
+    // y-indexeddb leaves promises of its own unawaited, which reject once a connection is gone: in a browser only the
+    // console sees them; here they are collected, and must be nothing but that.
+    const strays: string[] = []
+    const stray = (reason: unknown): void => {
+      strays.push(reason instanceof Error ? `${reason.name}: ${reason.message}` : String(reason))
+    }
+    process.on('unhandledRejection', stray)
+    globals.indexedDB = fakeIndexedDb
+    globals.IDBKeyRange = fakeKeyRange
+    win.indexedDB = fakeIndexedDb
+    const heard: string[] = []
+    const unlisten = storageWatch.onLost((reason) => heard.push(reason))
+    try {
+      storageWatch.reset()
+      const doc = new Y.Doc()
+      const local = openIndexedDb('mycel/v-lost/doc-1', doc)
+      await local.whenSynced
+      doc.getText('t').insert(0, 'kept')
+      check(storageWatch.check() && storageWatch.lost === null, 'a database that works is no loss')
+      closeAll()
+      check(await eventually(() => storageWatch.lost?.includes('closed') === true, 2_000), 'closed by the system, the database is lost to the sync', storageWatch.lost)
+      let threw: unknown = null
+      try {
+        doc.getText('t').insert(4, ' and more')
+      } catch (error) {
+        threw = error
+      }
+      check(threw === null, 'a change made then never throws out of its transaction - into an editor, or a device joining', threw)
+      check(await eventually(() => heard.length === 1, 2_000), 'and the loss is told, once, after the transaction', heard)
+      await local.destroy()
+
+      storageWatch.reset()
+      const silent = new Y.Doc()
+      const silentLocal = openIndexedDb('mycel/v-lost/doc-2', silent)
+      await silentLocal.whenSynced
+      closeSilently()
+      silent.getText('t').insert(0, 'typed')
+      check(storageWatch.lost?.includes('closing') === true, 'without a close event, the first write that fails finds the connection closing', storageWatch.lost)
+      await silentLocal.destroy()
+
+      storageWatch.reset()
+      const deleted = new Y.Doc()
+      const deletedLocal = openIndexedDb('mycel/v-gone/doc-3', deleted)
+      await deletedLocal.whenSynced
+      await deleteLocalStores('v-gone')
+      try {
+        deleted.getText('t').insert(0, 'after')
+      } catch (error) {
+        threw = error
+      }
+      check(threw === null && storageWatch.lost === null, 'a database the plugin deleted itself - a disconnect - is no loss', storageWatch.lost)
+      void deletedLocal.destroy()
+
+      // A database that does not open: WebKit after such a loss, until the page starts anew (bug 309386).
+      const refusing = {
+        open: () => {
+          const request: { error?: Error; onerror?: (event: unknown) => void } = {}
+          setTimeout(() => {
+            request.error = Object.assign(new Error('Connection to Indexed Database server lost. Refresh the page to try again'), { name: 'UnknownError' })
+            request.onerror?.({ target: request })
+          }, 0)
+          return request
+        },
+        deleteDatabase: () => ({})
+      }
+      const hanging = { open: () => ({}), deleteDatabase: () => ({}) }
+      storageWatch.reset()
+      globals.indexedDB = refusing
+      const refused = openIndexedDb('mycel/v-lost/doc-4', new Y.Doc())
+      const outcome = await Promise.race([
+        refused.whenSynced.then(
+          () => 'opened',
+          (error: unknown) => `refused: ${error instanceof Error ? error.message : String(error)}`
+        ),
+        new Promise<string>((resolve) => setTimeout(() => resolve('still waiting'), 2_000))
+      ])
+      globals.indexedDB = fakeIndexedDb
+      check(outcome.startsWith('refused'), 'a database that does not open says so, and nothing waits for it in vain', outcome)
+      check(storageWatch.lost?.includes('opening') === true, 'and that is a loss too', storageWatch.lost)
+      void refused.destroy()
+      check((await probeStorage(fakeIndexedDb, 2_000)) === null, 'the check before a start finds IndexedDB working')
+      check(await eventually(async () => !(await fakeIndexedDb.databases()).some((each) => each.name === 'mycel-probe'), 2_000), 'and leaves nothing of itself behind')
+      const said = await probeStorage(refusing as unknown as IDBFactory, 2_000)
+      check(said?.includes('Connection to Indexed Database server lost') === true, 'finds one that refuses, and says why', said)
+      const waited = await probeStorage(hanging as unknown as IDBFactory, 300)
+      check(waited?.includes('longer than') === true, 'and one that never answers, within its time', waited)
+      storageWatch.reset()
+
+      // The iPad's case: a device new to the vault, its window open while the system closed the databases without a word.
+      const nameS = `js${run}`
+      const S1 = new Device(nameS, true, { 'Plan.md': 'the plan\nstep one\nstep two\n', 'Notes.md': 'notes\n' })
+      devices.push(S1)
+      check(await S1.boot(), 'a vault on the server')
+      check(await (S1.store?.whenAllSent(15_000) ?? false), 'with its notes')
+      const S2 = new Device(nameS, false, { 'Moved/Plan.md': 'the plan\nstep one\nstep two\n', 'Mine.md': 'mine\n' })
+      devices.push(S2)
+      S2.useIndexedDb = true
+      let away = false
+      S2.joinMoveAnswer = (question) => {
+        if (!away) {
+          away = true
+          closeSilently()
+        }
+        return question.candidates[0] ? { kind: 'moved', to: question.candidates[0].path, keep: 'here' } : null
+      }
+      check(!(await S2.boot()), 'the device new to it stops where the first write after the answer fails', S2.lastStart)
+      check(await eventually(() => S2.storageLosses.length === 1 && S2.storageRestart !== null, 5_000), 'the loss is noticed there', S2.storageLosses)
+      check((await S2.storageRestart) === true, 'and the sync, started anew as a restart of Obsidian would, runs', S2.joinResults)
+      const carried = S2.joinResults.at(-1)
+      check(S2.joinPlans.length === 1 && carried?.ok === true && carried.resumed, 'carrying the choice on without asking again', S2.joinResults)
+      check(
+        await eventually(() => S2.vault.text('Moved/Plan.md') === 'the plan\nstep one\nstep two\n' && S2.vault.text('Plan.md') === undefined, 15_000),
+        'the pair taken for one note stays one, at this vault\'s place',
+        S2.vault.getFiles().map((file) => file.path)
+      )
+      check(
+        await eventually(() => S1.vault.text('Moved/Plan.md') === 'the plan\nstep one\nstep two\n' && S1.vault.text('Plan.md') === undefined && S1.vault.text('Mine.md') === 'mine\n', 15_000),
+        'and the vault on the server has it there, and the new device\'s own note'
+      )
+
+      // Running, and the system closes every database - saying so this time.
+      const before = S2.storageLosses.length
+      closeAll()
+      check(await eventually(() => S2.storageLosses.length === before + 1, 5_000), 'a device whose databases are closed while it syncs notices at once', S2.storageLosses)
+      check((await S2.storageRestart) === true, 'and starts the sync anew')
+      await S1.vault.modify(S1.vault.file('Mine.md'), 'mine\nedited on the first device\n')
+      check(await eventually(() => S2.vault.text('Mine.md') === 'mine\nedited on the first device\n', 15_000), 'what another device writes reaches it then', S2.vault.text('Mine.md'))
+      await S2.vault.modify(S2.vault.file('Moved/Plan.md'), 'the plan\nstep one\nstep two\nstep three\n')
+      check(
+        await eventually(() => S1.vault.text('Moved/Plan.md') === 'the plan\nstep one\nstep two\nstep three\n', 15_000),
+        'and what it writes reaches the others',
+        S1.vault.text('Moved/Plan.md')
+      )
+      await S2.shutdown()
+
+      // The record a device leaves when it stops after its answer keeps the pairs: before 1.0.9, carried on without them,
+      // every pair was kept as two notes.
+      const vaultS = S1.keys?.vaultId ?? ''
+      const notesId = S1.index?.docIdForPath('Notes.md') ?? ''
+      const S3 = new Device(nameS, false, { 'Elsewhere/Notes.md': 'notes\n' })
+      devices.push(S3)
+      S3.vault.adapter.files.set(
+        `${PLUGIN_DIR}/joined.json`,
+        JSON.stringify({
+          [vaultS]: { at: Date.now(), choice: 'merge', done: false, moves: [{ id: notesId, answer: { kind: 'moved', to: 'Elsewhere/Notes.md', keep: 'here' } }] }
+        })
+      )
+      check(await S3.boot(), 'a device that stopped after its answer starts')
+      check(S3.joinPlans.length === 0 && S3.joinResults.at(-1)?.ok === true, 'carrying its choice on unasked', S3.joinResults)
+      check(
+        await eventually(() => S3.vault.text('Elsewhere/Notes.md') === 'notes\n' && S3.vault.text('Notes.md') === undefined, 15_000),
+        'with the pair it took for one note placed as one'
+      )
+      check(await eventually(() => S1.vault.text('Elsewhere/Notes.md') === 'notes\n' && S1.vault.text('Notes.md') === undefined, 15_000), 'which the other devices follow')
+      await S3.shutdown()
+      await S1.shutdown()
+      const foreign = strays.filter((each) => !/clos|Indexed Database|InvalidStateError|TransactionInactive|AbortError/i.test(each))
+      check(foreign.length === 0, 'no promise failed unheard but the databases\' own', strays)
+    } finally {
+      unlisten()
+      storageWatch.reset()
+      process.off('unhandledRejection', stray)
+      fakeIndexedDb.open = realOpen
+      globals.indexedDB = saved.indexedDB
+      globals.IDBKeyRange = saved.IDBKeyRange
+      win.indexedDB = saved.windowIndexedDB
+    }
+  }
 } catch (error) {
   check(false, 'the self-test ran to the end', error instanceof Error ? error.stack : String(error))
 } finally {
