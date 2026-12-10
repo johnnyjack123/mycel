@@ -2,7 +2,8 @@
 # The image is built and published by CI on every push to main.
 services:
   mycel:
-    image: ghcr.io/johnnyjack123/mycel-server:latest
+    # latest: the newest release; edge: every change on main as it is made; or a release, such as 1.1 (docs/SERVER.md).
+    image: ghcr.io/johnnyjack123/mycel-server:${MYCEL_TAG:-latest}
     container_name: mycel
     restart: unless-stopped
     # Nothing beyond what the start needs - handing ./data over, then running as PUID:PGID -, and

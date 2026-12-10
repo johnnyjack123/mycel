@@ -69,6 +69,13 @@ curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/main/install/se
 bash install-server.sh
 ```
 
+It asks which version to run: *stable*, the newest release, or *newest* - every change as it is made, not yet released,
+for trying what comes next on a server of its own.
+
+**Bringing `.env` up to date:** run the installer again in the server's folder, with the same two commands. It keeps
+every setting there, asks only about the ones it lacks and which version to run, adds them below the others and restarts
+the server if you like. A release that brings new server settings lists them in its notes under *New server settings*.
+
 By hand instead: take `docker-compose.yml` and `docs/server.env` from this repository, then
 
 ```bash
@@ -93,6 +100,7 @@ docker compose exec mycel mycel user 2fa-off <accountId>  # someone lost their p
 docker compose exec mycel mycel vault remove <vaultId>    # delete one vault: locked at once, restorable for 7 days
 docker compose exec mycel mycel vault restore <vaultId>   # take it back within those 7 days
 docker compose pull && docker compose up -d               # update the server; ./data stays
+bash install-server.sh                                    # a release's new settings into .env, or another version
 docker compose logs -f mycel                              # follow its log
 ```
 
@@ -127,6 +135,8 @@ starts it and makes an invitation:
 curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/main/install/backup.sh -o install-backup.sh
 bash install-backup.sh
 ```
+
+Run again there, it brings the backup server's `.env` up to date as the sync server's installer does.
 
 Then in Obsidian, *Settings → Mycel → Backups*: *Connect a backup server…* with the invitation and your password, and
 set up the backup task - where the repository lies, its password (**write it down**: without it nobody can read the

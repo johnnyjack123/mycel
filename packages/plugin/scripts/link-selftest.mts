@@ -552,6 +552,12 @@ try {
   const fernSession = await LinkSession.open(base, fernKeys, http)
   let fernPage = await OpenFolder.open(fernSession, socketBase, {}, fernStorage)
   await fernPage.synced
+  // The owner's device writes a new note into the folder's document once its events settled, which may be after the
+  // link was made: the page lists it when that arrives.
+  check(
+    await eventually(() => fernPage.noteList().some((item) => item.path === 'Route.md')),
+    "the folder's page lists the note the owner made"
+  )
   const routeId = fernPage.noteList().find((item) => item.path === 'Route.md')?.id as string
   const route = await fernPage.openNote(routeId)
   await route.synced

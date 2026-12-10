@@ -3,9 +3,10 @@
 ## With Docker
 
 CI builds the image once all tests have passed, starts it once as a smoke test and publishes it as
-`ghcr.io/johnnyjack123/mycel-server`, for amd64 and arm64: **`latest`** - what `docker-compose.yml` names - only for a
-release, which is made from a minor version alone (`1.1.0`), also as `1.1.0` and `1.1`; **`edge`** (and `sha-<commit>`)
-for every push to `main`, to try what is being developed - never for a server others rely on.
+`ghcr.io/johnnyjack123/mycel-server`, for amd64 and arm64: **`latest`** only for a release, which is made from a minor
+version alone (`1.1.0`), also as `1.1.0` and `1.1`; **`edge`** (and `sha-<commit>`) for every push to `main`, to try
+what is being developed - never for a server others rely on. `docker-compose.yml` runs the one `MYCEL_TAG` names in
+`.env`, `latest` unless set; the installer asks for it as *stable* or *newest*.
 
 **With the installer**, in the folder the server should live in (it asks for that too):
 
@@ -16,7 +17,15 @@ bash install-server.sh
 
 It downloads `docker-compose.yml`, asks for every setting below one by one, with an explanation and a default - a random
 signing key already filled in -, writes them to a `.env` readable only by you, and starts the server and makes the first
-invite code if you like. Run again, it keeps the `.env` or writes it anew (the old one kept as a copy).
+invite code if you like.
+
+**Run again in the same folder, it brings the `.env` up to date** (1.0.12): it keeps every setting there and asks only
+about those it lacks - the ones a newer version brought -, adds them below the others and asks which version to run;
+then it fetches the image and restarts the server if you like. A setting a hand-made `.env` names in a comment counts as
+there. The `.env` as it was stays beside it as a copy, and so does one written anew, if you choose that instead. A
+release that brings new server settings lists them in its notes, under *New server settings*, read from
+`docs/server.env` and `docs/backup.env` (`scripts/settings.mjs`). In a folder the backup server shares, the `.env` is
+always kept.
 
 **By hand**, you only need two files from this repository, `docker-compose.yml` and
 `docs/server.env`:
@@ -34,7 +43,9 @@ starts as root only long enough to hand it to the user the server runs as -
 Started as another user instead (`user:` in compose), it hands nothing over; the
 server then stops at start if it cannot write the folder, saying so.
 
-Updating: `docker compose pull && docker compose up -d` - `latest` moves only with a release. The data folder stays.
+Updating: `docker compose pull && docker compose up -d` - `latest` moves only with a release, `edge` with every push to
+`main`. The data folder stays. When a release's notes list new server settings, run the installer again instead: it adds
+them and restarts the server. Another version is `MYCEL_TAG` in `.env`, or the installer run again.
 
 **Hardened** (0.9.34): `docker-compose.yml` drops every capability but the five the start
 needs - `CHOWN`, `DAC_OVERRIDE` and `FOWNER` to hand `./data` over, `SETUID` and `SETGID`
@@ -99,6 +110,7 @@ A template sits in `docs/server.env`:
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `MYCEL_TAG` | `latest` | Docker only: the image run. `latest`, the newest release; `edge`, every push to `main`, neither released nor audited - for trying what comes next on a server of its own, its devices on the plugin's `latest-build`; or a release, `1.1` or `1.1.0`. |
 | `MYCEL_JWT_SECRET` | — (required with Docker) | Signs access tokens. `openssl rand -base64 48`. At least 32 characters, or the server does not start (0.9.8): every account holds a token, and a short secret falls to an offline search from it. Unset outside Docker, the server makes a random one and keeps it in its data folder (`jwt-secret`). |
 | `MYCEL_TRUST_PROXY` | none | The reverse proxy's address as the server sees it (`10.0.0.1`), a subnet (`10.0.0.0/24`), a list (`10.0.0.1,10.0.0.2`) or `loopback` for one on the same machine. Its `X-Forwarded-For` then names the client: without it every request seems to come from the proxy, and ten wrong passwords from anyone block everybody's sign-in for 15 minutes. Never set it without a proxy in front: anyone could then write the header. |
 | `MYCEL_REGISTRATION` | `invite` | `invite`: accounts only with a code from `invite`. `open`: anyone who reaches the server can create one. |

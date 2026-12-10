@@ -1260,8 +1260,8 @@ tooltip beside its bar, now drawn from the stylesheet; since 1.0.1 the file expl
 phone and behind a reverse proxy (in a headless Edge on the laptop it was looked at); since 1.0.4 a guest's caret in Obsidian's
 editor, and the page asking before it closes; since 1.0.10 the folder's links in its access window, *Show its pictures*,
 and the page offline on a phone and behind a reverse proxy (the folder's page, and offline with the network switched off,
-were looked at in a headless Edge); since 1.0.11 printing and downloading a note on a phone, and the installer keeping an
-older `.env` (printing and downloading were looked at in a headless Edge); since 1.0.6 the list of files that stay on the device in the settings, and since 1.0.8 its exclusions, folded; since 1.0.9
+were looked at in a headless Edge); since 1.0.11 printing and downloading a note on a phone (looked at in a headless Edge); since 1.0.12 the
+installers with a real Docker (run with a stand-in for `docker` that logs its calls); since 1.0.6 the list of files that stay on the device in the settings, and since 1.0.8 its exclusions, folded; since 1.0.9
 WebKit closing the databases under Obsidian in the background (sent a `close` event or not), the sync started anew and its
 notice, and the window *Mycel stopped syncing*; since 1.0.7 the window of moves nobody saw, its *View*
 of two notes or pictures, the joining window's moved pairs, and the times in "Compare versions" (their workings are tested in
@@ -1344,6 +1344,12 @@ gone, a laptop asleep and a phone in the background (in `test:socket` a proxy sw
   CodeMirror uses a constructed stylesheet; the page's stylesheet is linked there again, and CodeMirror's sheet comes
   after it, so a rule of ours must outweigh CodeMirror's to win. Every file the page loads is in the server's fixed list.
   Look at the page in a headless Edge after changing it (as in `docs/CHANGELOG.md`, 1.0.3): jsdom applies no policy.
+- **A server setting is named in three places** (1.0.12): the installer (`install/server.sh` or `backup.sh`: its
+  `SETTINGS` list and an `ask_`/`write_` pair), the compose file, and `docs/server.env` or `docs/backup.env`.
+  `scripts/settings.mjs check` (build job) fails when one is missing. Run again, an installer asks every installation
+  only about the settings its `.env` lacks; a release's notes list the samples' keys new since the release before
+  (`settings.mjs notes`, the publish job), so a setting missing from its sample would never be announced. The image's
+  tag is a setting too (`MYCEL_TAG`, `MYCEL_BACKUP_TAG`).
 - **Every WebSocket the server accepts has an `error` listener** (`heard` in
   `server.ts`): one without took the whole process down on a single malformed message,
   from anyone (the relay takes backup servers without a token).
