@@ -38,7 +38,8 @@ end-to-end encrypted, through a server you run yourself.
 **Network use.** The plugin connects to the sync server you enter, and to nothing else: to sync your vault, the notes
 shared with you and your contacts, over a WebSocket and HTTPS. If you set up a backup server of your own, it is reached
 through that same sync server. Everything is encrypted on your device before it leaves it - the server stores and
-relays only ciphertext. There is no telemetry, and nothing outside your vault is touched.
+relays only ciphertext. There is no telemetry, and nothing outside your vault is touched. Links, if your server allows
+them, change nothing here: the browser opening one loads its page from your sync server and talks to it alone.
 
 ## What it does
 
@@ -48,6 +49,9 @@ relays only ciphertext. There is no telemetry, and nothing outside your vault is
 - **Shares notes and folders** with contacts, to edit or only to read, with everyone's cursor in Obsidian's own
   editor. Contacts are added with one-time friend codes, so the server cannot slip in a key of its own. When a share
   ends, everyone keeps their copy.
+- **Shares through a link** (since 1.1, when your server allows it): a note or a folder opened in any browser, without
+  an account - to read, or to edit live with everyone else, offline too; printed or downloaded as Markdown from there.
+  A link expires when you choose and can be revoked at any time.
 - **Keeps the past**: the history of every note, a trash for notes and files, and a Time Machine that shows the vault,
   a folder or a note as it was - in your own files, read-only - and restores it.
 - **Backs up** to a backup server of your own, which keeps every version in a [restic](https://restic.net) repository,
@@ -74,8 +78,9 @@ docker compose exec mycel mycel invite     # a code for one new account
 ```
 
 Your devices reach it as `ws://<host>:1234`, or as `wss://<your domain>` behind a reverse proxy with TLS. The proxy
-must pass WebSocket upgrades on `/vault/` and `/relay` and allow request bodies of 64 MB; set `MYCEL_TRUST_PROXY` to
-the proxy's address.
+must pass WebSocket upgrades on `/vault/` and `/relay` (and `/link/` with links on) and allow request bodies of 64 MB;
+set `MYCEL_TRUST_PROXY` to the proxy's address. Sharing through links is off unless the installer, or `MYCEL_LINKS=on`
+in `.env`, turns it on; it needs the server reachable from wherever links are opened.
 
 What you run on the server later, in its folder:
 
@@ -163,6 +168,10 @@ Its folders, a cloud through rclone, and restoring with restic on any computer, 
   written.
 - A forgotten password without the recovery code cannot be recovered. That is the price of the server knowing nothing.
 - Conflicts keep both versions instead of choosing one: duplication can be cleaned up, a lost paragraph cannot.
+- **Links are only as safe as the server serving their page.** The page a link opens comes from your sync server:
+  whoever controls it, its container or the proxy in front could serve one that reads the links opened on it, and what
+  they give - never an account, its other notes or its keys. Whoever has a link is in until it expires or is revoked;
+  a guest's browser keeps what it was given until it is removed there; a guest's name is what they typed.
 
 ## More
 

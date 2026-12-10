@@ -6,11 +6,21 @@ import { pictureType } from '../core/pictures.js'
 // `![alt](pic.png)` with a path in the share. Only from the share's own files - a picture from anywhere else would tell
 // a stranger's server who reads the note, and the page's policy loads none.
 
-/** A picture's address for an `<img>` - a `blob:` one made here -, null when the share has no such file. */
-export type PictureResolver = (target: string) => Promise<string> | null
+/**
+ * A picture's address for an `<img>` - a `blob:` one made here -, null when the share has no such file. Given at once
+ * once it was made: printing draws every line in one go, and a picture still on its way would print as its name.
+ */
+export type PictureResolver = (target: string) => Promise<string> | string | null
 
 const WIKI = /!\[\[([^\]\n]+)\]\]/g
 const MARKDOWN = /!\[[^\]\n]*\]\(<?([^)\s>]+)>?(?:\s+"[^"\n]*")?\)/g
+
+/** Every picture a note embeds, each once. */
+export function picturesIn(text: string): string[] {
+  const found = new Set<string>()
+  for (const line of text.split(/\r?\n/)) if (line.includes('![')) for (const target of embedsIn(line)) found.add(target)
+  return Array.from(found)
+}
 
 /** The pictures a line embeds, as written: the target without its size or heading. */
 export function embedsIn(line: string): string[] {
@@ -50,15 +60,19 @@ class PictureWidget extends WidgetType {
       box.textContent = `${this.target} - not in this share`
       return box
     }
+    const show = (address: string): void => {
+      const image = document.createElement('img')
+      image.alt = this.target
+      image.src = address
+      box.replaceChildren(image)
+    }
+    if (typeof shown === 'string') {
+      show(shown)
+      return box
+    }
     box.textContent = `Loading ${this.target}…`
     shown.then(
-      (address) => {
-        const image = document.createElement('img')
-        image.alt = this.target
-        image.src = address
-        image.decoding = 'async'
-        box.replaceChildren(image)
-      },
+      show,
       (error: unknown) => {
         box.classList.add('mycel-embed-missing')
         box.textContent = `${this.target} - ${error instanceof Error ? error.message : String(error)}`

@@ -8,7 +8,7 @@ import { OpenFolder, OpenShare, type FolderItem, type GuestIdentity, type OpenFo
 import { browserStorage, deleteKept, memoryStorage, readKept, type RoomStorage } from './core/storage.js'
 import { pictureType, type Pictures } from './core/pictures.js'
 import { NoteView } from './view/noteView.js'
-import type { PictureResolver } from './view/embeds.js'
+import { picturesIn, type PictureResolver } from './view/embeds.js'
 
 // The page a link opens (1.1, docs/PHASE9.md). Everything on it is made with the DOM's own methods: nothing of a note,
 // a title or a server's answer is ever read as HTML.
@@ -239,12 +239,20 @@ async function removeShare(vault: GuestVault, link: GuestLink, item: HTMLElement
 /** Pictures turned into addresses an `<img>` may load - `blob:` ones, made once per content and page. */
 class PictureAddresses {
   private readonly made = new Map<string, Promise<string>>()
+  private readonly ready = new Map<string, string>()
 
-  address(pictures: Pictures, source: SharedAttachment, name: string): Promise<string> {
+  /** The address - at once when it was made before, so a print draws the picture rather than its name. */
+  address(pictures: Pictures, source: SharedAttachment, name: string): Promise<string> | string {
     const id = `${source.blob}|${source.hash}`
+    const known = this.ready.get(id)
+    if (known !== undefined) return known
     let found = this.made.get(id)
     if (!found) {
-      found = pictures.content(source).then((data: Bytes) => URL.createObjectURL(new Blob([data], { type: pictureType(name) ?? 'application/octet-stream' })))
+      found = pictures.content(source).then((data: Bytes) => {
+        const address = URL.createObjectURL(new Blob([data], { type: pictureType(name) ?? 'application/octet-stream' }))
+        this.ready.set(id, address)
+        return address
+      })
       this.made.set(id, found)
       found.catch(() => this.made.delete(id))
     }
@@ -253,6 +261,71 @@ class PictureAddresses {
 }
 
 const addresses = new PictureAddresses()
+
+/** A note's name without its folders and `.md`: what its printed copy is called. */
+function noteName(path: string): string {
+  return fileName(path).replace(/\.md$/i, '')
+}
+
+/** What the note shown is called when printed; null prints under the page's own title. */
+let printName: (() => string | null) | null = null
+
+/** The browser names a PDF by the page's title: during a print, it is the note's. Ctrl+P too. */
+function namePrints(): void {
+  let before: string | null = null
+  window.addEventListener('beforeprint', () => {
+    const name = printName?.()
+    if (!name) return
+    // A second print announced before the first ended (a preview redrawn) keeps the page's own title to go back to.
+    if (before === null) before = document.title
+    document.title = name
+  })
+  window.addEventListener('afterprint', () => {
+    if (before !== null) document.title = before
+    before = null
+  })
+}
+
+/** The longest a print waits for the note's pictures before it prints what it has. */
+const PICTURES_WAIT_MS = 15_000
+
+async function decoded(address: string): Promise<void> {
+  const image = new Image()
+  image.src = address
+  await image.decode().catch(() => undefined)
+}
+
+/**
+ * *Download as Markdown* and *Print / save as PDF* for the note shown (L9). A print waits for the note's pictures: the
+ * editor draws every line once printing starts, and a picture still being decrypted then would print as its name.
+ */
+function exportButtons(path: () => string, text: () => string, pictures: PictureResolver | null): HTMLElement[] {
+  const save = button('Download as Markdown', 'mycel-button mycel-export')
+  save.addEventListener('click', () => download(fileName(path()), text()))
+  const toPrint = button('Print / save as PDF', 'mycel-button mycel-export')
+  toPrint.addEventListener('click', () => {
+    const waiting = pictures
+      ? picturesIn(text())
+          .map(pictures)
+          .filter((each): each is Promise<string> => each instanceof Promise)
+      : []
+    // Nothing to wait for: printed at once, while the click still counts as the guest's - some phones ask for that.
+    if (waiting.length === 0) {
+      window.print()
+      return
+    }
+    const label = toPrint.textContent
+    toPrint.disabled = true
+    toPrint.textContent = 'Loading its pictures…'
+    const loaded = Promise.allSettled(waiting.map((each) => each.then(decoded)))
+    void Promise.race([loaded, new Promise((resolve) => window.setTimeout(resolve, PICTURES_WAIT_MS))]).then(() => {
+      toPrint.disabled = false
+      toPrint.textContent = label
+      window.print()
+    })
+  })
+  return [save, toPrint]
+}
 
 /** What a share's page shows above its content, and keeps up to date. */
 interface PageBar {
@@ -430,7 +503,9 @@ async function showNote(root: HTMLElement, session: LinkSession, title: string, 
   let share: OpenShare | null = null
   const page = pageBar(title, mayEdit, () => share?.unsent === true, () => waitingText(share?.persisted ?? false, null))
   const editor = el('div', { cls: 'mycel-editor' })
-  root.replaceChildren(page.bar, page.offline, page.banner, el('main', { cls: 'mycel-note' }, [editor]))
+  const tools = el('div', { cls: 'mycel-note-tools' })
+  root.replaceChildren(page.bar, page.offline, page.banner, el('main', { cls: 'mycel-note' }, [tools, editor]))
+  printName = () => noteName(title)
   let hasEnded = false
   const ended = (why: string): void => {
     if (hasEnded) return
@@ -483,6 +558,7 @@ async function showNote(root: HTMLElement, session: LinkSession, title: string, 
     const source = open.attachment(target)
     return source ? addresses.address(open.pictures, source, target) : null
   }
+  tools.replaceChildren(...exportButtons(() => title, () => open.text.toString(), pictures))
   new NoteView(editor, open.text, { awareness: open.awareness, readOnly: !mayEdit, pictures })
 }
 
@@ -525,6 +601,7 @@ async function showFolder(root: HTMLElement, session: LinkSession, title: string
     () => waitingText(folder?.persisted ?? false, folder ? folder.unsentNotes().length : 0),
     [toggle]
   )
+  page.bar.classList.add('mycel-folder-bar')
   const explorer = el('nav', { cls: 'mycel-explorer', attrs: { 'aria-label': 'Notes and files of the folder' } })
   const pane = el('main', { cls: 'mycel-pane' })
   const layout = el('div', { cls: 'mycel-folder' }, [explorer, pane])
@@ -590,7 +667,8 @@ async function showFolder(root: HTMLElement, session: LinkSession, title: string
   if (!open.known) await open.synced
 
   /** What the pane shows: a note, a picture, or nothing yet. */
-  let shown: { kind: 'note'; id: string; note: OpenFolderNote; view: NoteView | null } | { kind: 'picture' | 'file'; id: string } | null = null
+  let shown: { kind: 'note'; id: string; note: OpenFolderNote; view: NoteView | null; exports: HTMLElement[] } | { kind: 'picture' | 'file'; id: string } | null = null
+  printName = () => (shown?.kind === 'note' ? noteName(open.index.note(shown.id)?.path ?? '') || null : null)
   nameField(page.name, identity, () => {
     if (shown?.kind === 'note') open.introduce(shown.note, identity)
   })
@@ -628,7 +706,13 @@ async function showFolder(root: HTMLElement, session: LinkSession, title: string
       editor.replaceChildren(el('p', { cls: 'mycel-muted', text: `The note does not open: ${errorText(error)}` }))
       return
     }
-    const current = { kind: 'note' as const, id: docId, note, view: null as NoteView | null }
+    const pictures: PictureResolver = (target) => {
+      const notePath = open.index.note(docId)?.path ?? ''
+      const source = open.resolveFile(target, notePath)
+      return source ? addresses.address(open.pictures, source, source.path) : null
+    }
+    const exports = exportButtons(() => open.index.note(docId)?.path ?? 'note.md', () => note.text.toString(), pictures)
+    const current = { kind: 'note' as const, id: docId, note, view: null as NoteView | null, exports }
     shown = current
     drawTree()
     drawHeading(heading, docId)
@@ -636,11 +720,6 @@ async function showFolder(root: HTMLElement, session: LinkSession, title: string
     if (shown !== current) return
     if (mayEdit) open.introduce(note, identity)
     editor.replaceChildren()
-    const pictures: PictureResolver = (target) => {
-      const notePath = open.index.note(docId)?.path ?? ''
-      const source = open.resolveFile(target, notePath)
-      return source ? addresses.address(open.pictures, source, source.path) : null
-    }
     current.view = new NoteView(editor, note.text, { awareness: note.awareness, readOnly: !mayEdit, pictures, path: docId })
   }
 
@@ -658,7 +737,7 @@ async function showFolder(root: HTMLElement, session: LinkSession, title: string
       return
     }
     body.append(el('p', { cls: 'mycel-muted', text: `Loading ${name}…` }))
-    addresses.address(open.pictures, entry, entry.path).then(
+    Promise.resolve(addresses.address(open.pictures, entry, entry.path)).then(
       (address) => {
         if (shown?.id !== item.id) return
         const image = el('img', { attrs: { alt: name, src: address } })
@@ -674,12 +753,13 @@ async function showFolder(root: HTMLElement, session: LinkSession, title: string
   const drawHeading = (heading: HTMLElement, docId: string): void => {
     const path = open.index.note(docId)?.path ?? ''
     const titleEl = el('h2', { cls: 'mycel-pane-title', text: path.replace(/\.md$/i, '') })
+    const exports = shown?.kind === 'note' && shown.id === docId ? shown.exports : []
     if (!editing) {
-      heading.replaceChildren(titleEl)
+      heading.replaceChildren(titleEl, ...exports)
       return
     }
     const rename = button('Rename or move', 'mycel-button mycel-edit')
-    heading.replaceChildren(titleEl, rename)
+    heading.replaceChildren(titleEl, ...exports, rename)
     rename.addEventListener('click', () => {
       const field = el('input', { cls: 'mycel-path', attrs: { type: 'text', 'aria-label': 'New name, with folders separated by /' } })
       field.value = path.replace(/\.md$/i, '')
@@ -799,6 +879,7 @@ async function start(): Promise<void> {
   const root = document.getElementById('app')
   if (!root) return
   keepForOffline()
+  namePrints()
   const vault = await GuestVault.open().catch(() => null)
   const { pathname, hash } = location
   if (pathname === LINK_PAGE || pathname === LINK_PAGE.slice(0, -1)) {

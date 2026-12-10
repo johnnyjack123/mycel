@@ -2,7 +2,7 @@
 
 _Last updated: 2026-12-10 · **1.0.0 is released** (tagged `1.0.0`), 1.0.1 for the community directory's review. 0.9 - hardening and the security audits - was
 built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found from
-now on are fixed as they come (the user). Current version: **1.0.10** on `main`; released: **1.0.1**. A release is made from a
+now on are fixed as they come (the user). Current version: **1.0.11** on `main`; released: **1.0.1**. A release is made from a
 minor version alone (the user, 2026-12-06): the next is 1.1.0, after its audit._
 
 ## Where we are
@@ -84,6 +84,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.7 | 12-08 | Moves nobody saw (`docs/MOVES.md`): a note or file moved while Mycel was not running found by name at every start, held, and asked about - kept here or at the server's place, deleted, or brought back; pairs in the joining window; both last changes shown everywhere. |
 | 1.0.8 | 12-09 | Excluded notes and files listed under This device too, folded per exclusion. |
 | 1.0.9 | 12-10 | Found by the user on an iPad (1.0.1), the cause confirmed with them: the system closed the device's databases while the joining window waited two days, and the device never joined. A lost database is noticed, the sync started anew or a window says to restart Obsidian; a choice carried on keeps its moved pairs; a failed start names its reason. |
+| 1.0.11 | 12-10 | 1.1, stage 5: *Download as Markdown* and *Print / save as PDF* on a link's page, with a print stylesheet; the installer asks about links; the README and `docs/SERVER.md` say what links do and what they cannot protect against. |
 | 1.0.10 | 12-10 | 1.1, stages 3 and 4: a shared folder through a link - made and revoked like a note's, listed in the folder's access window; the page's tree, creating, renaming and moving notes; pictures in notes and folders, read-only; the page offline - rooms kept in the browser, opened without a network, a banner, a server restored, an ended link's unsent changes as Markdown. |
 
 **Next:**
@@ -179,6 +180,12 @@ What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newes
 The user tries 1.0.6 to 1.0.8 on a temporary server of the newest image (`edge`) first, never their productive one
 (2026-12-09). Their productive devices run only the release from the community directory (2026-12-10): 1.0.9 and the
 stages of 1.1 are tried together, before the audit before 1.1.0, so 1.1.0 brings the fixes out soon.
+- **1.0.11:** on a link's page, a note and a folder's note:
+  - *Download as Markdown*: the file is named after the note and holds its text.
+  - *Print / save as PDF*: on a desktop, and on a phone (iOS shares a print as PDF too). The note alone, black on white,
+    its pictures included, and a long note whole; the PDF named after the note.
+  - The installer: run on a scratch folder, links on, then once more keeping that `.env` (nothing asked again). And on a
+    copy of an older `.env` without `MYCEL_LINKS`: it asks about links once and adds the two lines.
 - **1.0.10:** on a server with `MYCEL_LINKS=on`:
   - *Share via link…* in a folder's menu, to edit, with "Preparing the folder: x of y" while it is made. Opened in a
     browser: the tree, a note, its pictures. *New note* with a path like `Days/Sunday`, *Rename or move*, a name taken.
@@ -341,11 +348,12 @@ Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
 
 - **1.1, sharing through a link** (`docs/PHASE9.md`, decided 2026-12-06): stage 1, reading a note through a link, is
   built as 1.0.3 (`feat/link-read`), stage 2, editing, as 1.0.4 (`feat/link-edit`), stages 3 and 4, folders and
-  pictures and offline, as 1.0.10 (`feat/link-folders`). Next comes stage 5, export: printing, *Download as Markdown*,
-  the README, `docs/SERVER.md` and the installer's question.
+  pictures and offline, as 1.0.10 (`feat/link-folders`), stage 5, export, as 1.0.11 (`feat/link-export`). Every stage
+  is built.
 
-  Then the audit before 1.1.0. The user (2026-12-10): stages 3 to 5 built one after the other, then
-  tried by them together with the fixes since 1.0.5, before the audit - which will find things.
+  Next the user tries them together with the fixes since 1.0.5 ("Still to try"), before the audit before 1.1.0 - which
+  will find things (the user, 2026-12-10). Then the audit (`docs/AUDIT-BRIEF.md`, everything since `audit-10`) and the
+  release.
 
 Besides it, every branch on the remote is merged into `main`, except `debug/start-race`. It holds
 only temporary logging from chasing a CI failure of 0.9.6 (CHANGELOG), and it can go. Deleting
@@ -425,6 +433,12 @@ None (2026-12-06).
     the tombstone was not found; `VaultIndex.rename` revives one (`live()`) and is a candidate.
   - The test now holds P1's index frames back until P2 has started, the order of the failing
     log. It passes with that alone (twice locally), so another timing is needed as well.
+  - **Again on 2026-12-10**, in CI on `main` at 1.0.10's merge (the same tree passed on its branch and locally;
+    rerun). A new sign this time: after P2's index arrived with one note and the end was found "forked already",
+    P2 logged "two notes of different people lay here; efda4db8 moved to Shared/Shared (own copy).md" - the old
+    note, still the owner's, and the fork at one path -, then "adopt-local, file 48 chars" for `Shared/Shared.md`
+    and "carries on as 5f04d582, 128 B held here" for the copy. So the fork went on at the copy's path, and the test
+    looked for it at the old one. Still not chased: what keeps the old entry live beside the fork, as above.
 - **Seen only in CI, never locally: `test:backup` "the starting point (#1) does not fit the log
   (epoch from #2, head #1)"** (0.9.2, 0.9.3, three times for 0.9.6/0.9.7).
   - The case: a note created, and its folder shared without history a moment later. The server

@@ -441,6 +441,27 @@ a {
   margin-top: 2rem;
 }
 
+/* Download and print: beside the note's name, or above a note opened on its own. */
+.mycel-pane-head .mycel-button {
+  margin-left: 0;
+}
+
+.mycel-note-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.mycel-note-tools:empty {
+  display: none;
+}
+
+.mycel-note-tools .mycel-button {
+  margin-left: 0;
+}
+
 .mycel-tree,
 .mycel-tree ul {
   list-style: none;
@@ -580,8 +601,91 @@ a {
   .mycel-pane {
     padding: 1rem 1rem 4rem;
   }
+
+  /* The note's name on a line of its own, its buttons below it. */
+  .mycel-pane-title {
+    flex-basis: 100%;
+  }
 }
 
 .mycel-shares .mycel-unsent {
   flex-basis: 100%;
+}
+
+/* Printing, or saving as PDF (L9): the note alone, black on white, its text as text. The editor draws every line for
+   a print by itself. This sheet is linked in the editor's shadow root too, after which CodeMirror's own comes: what must
+   win there says so. */
+@media print {
+  :root {
+    color-scheme: light;
+    --bg: #ffffff;
+    --bg-bar: #ffffff;
+    --text: #000000;
+    --muted: #555555;
+    --border: #cccccc;
+    --accent: #000000;
+    --code-bg: #f1f1f3;
+    --quote: #555555;
+  }
+
+  html,
+  body,
+  #app {
+    height: auto;
+    min-height: 0;
+    display: block;
+    background: #ffffff;
+  }
+
+  .mycel-bar > :not(.mycel-title),
+  .mycel-folder-bar,
+  .mycel-banner,
+  .mycel-explorer,
+  .mycel-note-tools,
+  .mycel-pane-head .mycel-button,
+  .mycel-update,
+  .mycel-overlay,
+  .mycel-loading,
+  .mycel-remote-caret,
+  .cm-cursorLayer,
+  .cm-selectionLayer {
+    display: none !important;
+  }
+
+  .mycel-bar {
+    position: static;
+    display: block;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .mycel-title {
+    margin: 0 0 1rem;
+    font-size: 1.4rem;
+  }
+
+  .mycel-folder {
+    display: block;
+  }
+
+  .mycel-note,
+  .mycel-pane {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .mycel-remote-selection {
+    background: none !important;
+  }
+
+  .mycel-editor .cm-editor .cm-scroller {
+    overflow: visible;
+  }
+
+  .mycel-embed img,
+  .mycel-picture img {
+    break-inside: avoid;
+  }
 }
