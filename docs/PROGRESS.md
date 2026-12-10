@@ -1,8 +1,8 @@
 # Progress
 
-_Last updated: 2026-12-09 · **1.0.0 is released** (tagged `1.0.0`), 1.0.1 for the community directory's review. 0.9 - hardening and the security audits - was
+_Last updated: 2026-12-10 · **1.0.0 is released** (tagged `1.0.0`), 1.0.1 for the community directory's review. 0.9 - hardening and the security audits - was
 built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found from
-now on are fixed as they come (the user). Current version: **1.0.8** on `main`; released: **1.0.1**. A release is made from a
+now on are fixed as they come (the user). Current version: **1.0.9** on `main`; released: **1.0.1**. A release is made from a
 minor version alone (the user, 2026-12-06): the next is 1.1.0, after its audit._
 
 ## Where we are
@@ -83,6 +83,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.6 | 12-08 | The files too large for the server listed under This device, with their sizes. |
 | 1.0.7 | 12-08 | Moves nobody saw (`docs/MOVES.md`): a note or file moved while Mycel was not running found by name at every start, held, and asked about - kept here or at the server's place, deleted, or brought back; pairs in the joining window; both last changes shown everywhere. |
 | 1.0.8 | 12-09 | Excluded notes and files listed under This device too, folded per exclusion. |
+| 1.0.9 | 12-10 | Found by the user on an iPad (1.0.1), the cause confirmed with them: the system closed the device's databases while the joining window waited two days, and the device never joined. A lost database is noticed, the sync started anew or a window says to restart Obsidian; a choice carried on keeps its moved pairs; a failed start names its reason. |
 
 **Next:**
 1. The user installs 1.0.0 - the plugin; the sync server needs the image of 0.9.46 or later (it keeps the words of key
@@ -175,7 +176,14 @@ the user runs the new setup and reports back. Each finding or wish was a version
 What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newest first. A phone the user tries after
 1.0.0, and the backup server's rarer paths they leave as they are for now (2026-12-01).
 The user tries 1.0.6 to 1.0.8 on a temporary server of the newest image (`edge`) first, never their productive one
-(2026-12-09).
+(2026-12-09). Their productive devices run only the release from the community directory (2026-12-10): 1.0.9 and the
+stages of 1.1 are tried together, before the audit before 1.1.0, so 1.1.0 brings the fixes out soon.
+- **1.0.9:** hard to provoke on purpose. On the iPad: Obsidian left in the background for long while other apps fill
+  the memory. On coming back, either nothing is to be seen and the sync goes on, or the notification center holds "the
+  system closed what Mycel keeps on this device … The sync started again", or the window *Mycel stopped syncing* asks to
+  restart Obsidian (also behind the status bar on a desktop). The log says `Mycel lost its databases on this device`
+  with the reason. A device joining whose window stayed open that long carries its choice on after the restart, its
+  moved pairs as chosen.
 - **1.0.8:** with an exclusion under All devices (say `Archive/**`), *Files that stay on this device* shows it folded,
   with its count; unfolded, its notes and files. It stays unfolded when the tab redraws, and the hidden files' sentence
   reads right.
@@ -299,7 +307,11 @@ Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
   - syncing plugins and their settings (direction in CLAUDE.md);
   - the operator's backup of the data directory, ciphertext only (moved out of 0.7 by the user
     on 2026-10-15);
-  - **merging a canvas three ways** (the user, 2026-11-17: "that is something for after 1.0.0").
+  - **merging a canvas three ways** (the user, 2026-11-17: "that is something for after 1.0.0");
+  - **a comparison on a device already connected** (the user's wish, 2026-12-10; to be designed with them): everything
+    only this vault has goes up, everything only the server has comes down, and where the contents differ nothing happens
+    by itself - each is chosen, this device's version or the server's. Close to the joining window, but for a device that
+    syncs already, per note or file, and without merging.
 
 **The canvas merge.** Today a canvas changed on two devices at once is kept twice
 (`name (conflict date time).canvas`). Instead:
@@ -320,7 +332,8 @@ Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
   built as 1.0.3 (`feat/link-read`), stage 2, editing, as 1.0.4 (`feat/link-edit`). Next comes stage 3, folders:
   folder links, the explorer on the page, creating, renaming and moving, pictures.
 
-  Then offline, export, and the audit before 1.1.0.
+  Then offline, export, and the audit before 1.1.0. The user (2026-12-10): stages 3 to 5 built one after the other, then
+  tried by them together with the fixes since 1.0.5, before the audit - which will find things.
 
 Besides it, every branch on the remote is merged into `main`, except `debug/start-race`. It holds
 only temporary logging from chasing a CI failure of 0.9.6 (CHANGELOG), and it can go. Deleting

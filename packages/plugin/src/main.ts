@@ -77,6 +77,8 @@ import type { AttachmentOptions, AttachmentStore, AttachmentSyncState } from './
 import type { BackupStore } from './sync/BackupStore'
 import { Blobs } from './sync/Blobs'
 import { openIndexedDb } from './sync/DocHandle'
+import { probeStorage, storageWatch } from './sync/storage'
+import { StorageModal } from './StorageModal'
 import type { DocStore, DocStoreOptions, NoteSyncState } from './sync/DocStore'
 import { indexedDbHistory } from './sync/History'
 import { deleteLocalStores } from './sync/LocalStores'
@@ -87,7 +89,7 @@ import { VaultClaims, claimKey, memoryClaimStorage, type ClaimHolder, type Claim
 import { RecoveryModal } from './history/RecoveryModal'
 import { JoinModal } from './history/JoinModal'
 import { MovesModal, compareSource } from './history/MovesModal'
-import type { JoinHost } from './sync/Joining'
+import { JoinStopped, type JoinHost } from './sync/Joining'
 import type { Moves, MovesHost } from './sync/Moves'
 import type { Trash } from './sync/Trash'
 import { TrashModal } from './history/TrashModal'
@@ -109,6 +111,10 @@ const MOVED_TO_ACCOUNT = ['excludeGlobs', 'backupRetentionDays'] as const
 const COMPACT_EVERY_MS = 6 * 60 * 60 * 1000
 const COMPACT_DELAY_MS = 60 * 1000
 const NOTE_STATUS_MS = 400
+// How long IndexedDB may take to open a database before the sync starts; it opens one in milliseconds when it works.
+const STORAGE_PROBE_MS = 15_000
+// The databases lost again this soon after the sync started anew: only a restart of Obsidian helps (WebKit bug 309386).
+const STORAGE_AGAIN_MS = 2 * 60 * 1000
 const MB = 1024 * 1024
 // Programs write a file in pieces; it is taken in once it stayed unchanged this long.
 const ATTACHMENT_SETTLE_MS = 2_000
@@ -213,6 +219,10 @@ const obsidianHttp: HttpClient = async (request) => {
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms))
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
 export default class MycelPlugin extends Plugin {
@@ -400,6 +410,11 @@ export default class MycelPlugin extends Plugin {
    */
   private syncRun = 0
   private unloaded = false
+  /** Why this device's databases do not open (`sync/storage.ts`): the sync stays stopped until Obsidian restarts or it is tried again. */
+  private storageTrouble: string | null = null
+  private storageModal: StorageModal | null = null
+  private storageRecovering = false
+  private storageRestartedAt = 0
 
   async onload(): Promise<void> {
     // Before anything else: every file this plugin touches from here on goes
@@ -415,10 +430,16 @@ export default class MycelPlugin extends Plugin {
 
     this.statusBar = this.addStatusBarItem()
     this.statusBar.addEventListener('click', () => {
-      if (this.settings.disconnecting) void this.finishDisconnect()
+      if (this.storageTrouble !== null && !this.store) this.showStorageTrouble()
+      else if (this.settings.disconnecting) void this.finishDisconnect()
       else if (this.sync?.joinWaiting) this.joinAgain()
       else if (this.claimedElsewhere && !this.store) void this.askToTakeOver()
       else if (this.settings.deletedVault && !this.store) this.showDeleted()
+    })
+    // Back in the foreground: on a phone or tablet the system may have closed the databases meanwhile, and WebKit does not
+    // always say so (`sync/storage.ts`).
+    this.registerDomEvent(activeDocument, 'visibilitychange', () => {
+      if (activeDocument.visibilityState === 'visible') storageWatch.check()
     })
     // Another Obsidian vault on this computer took over the vault of the server this one syncs: its window says so here.
     this.registerDomEvent(window, 'storage', (event: StorageEvent) => {
@@ -1863,6 +1884,11 @@ export default class MycelPlugin extends Plugin {
       log.info('the sync stays stopped while the Time Machine shows the past')
       return
     }
+    // The databases did not open: tried again from the window or the status bar, or by restarting Obsidian.
+    if (this.storageTrouble !== null) {
+      this.renderStatus()
+      return
+    }
     const run = this.syncRun
     this.opening = true
     try {
@@ -1945,9 +1971,28 @@ export default class MycelPlugin extends Plugin {
     // The account's settings are the session's from here on; backups and rollbacks read them again.
     this.frozenSettings?.destroy()
     this.frozenSettings = null
+    // Whether IndexedDB opens anything at all: one that never answered left the start waiting for good, unsaid (1.0.9).
+    const problem = await probeStorage(window.indexedDB, STORAGE_PROBE_MS)
+    if (stopped()) return
+    if (problem !== null) {
+      this.storageUnavailable(problem)
+      return
+    }
+    storageWatch.reset()
     const sync = new SyncSession(this.syncHost(), unlocked, vault)
     this.sync = sync
-    if (!(await sync.open(stopped))) return
+    try {
+      if (!(await sync.open(stopped))) return
+    } catch (error) {
+      if (stopped()) return
+      log.error('opening the sync failed', error)
+      // Its databases lost: `storageLost` answers that.
+      if (storageWatch.lost === null) {
+        new Notice(`Mycel could not start: ${errorText(error)}. It tries again when Obsidian restarts or "Sync this vault" is turned off and on.`, 0)
+        await this.stopSync()
+      }
+      return
+    }
     const { store, accountSettings, backups } = sync
     if (!store || !accountSettings || !backups) return
     this.unwatchReviews?.()
@@ -1979,6 +2024,8 @@ export default class MycelPlugin extends Plugin {
       root: this.pluginDir(),
       openLocal: openIndexedDb,
       history: (vaultId) => indexedDbHistory(vaultId),
+      storage: storageWatch,
+      storageLost: (sync, reason) => void this.storageLost(sync, reason),
       editors: this.editors,
       carried: this.carried,
       get timing(): SyncTiming {
@@ -2045,6 +2092,8 @@ export default class MycelPlugin extends Plugin {
         this.status = status
         this.renderStatus()
         if (status !== 'connected' || this.sync !== sync || !sync.store) return
+        // Connected again after a while away, the databases may be gone with it.
+        if (!storageWatch.check()) return
         // The first attempt gives up if the index does not arrive in time;
         // reconnecting is the moment to try again, otherwise a server that was
         // down at startup leaves the vault untracked until Obsidian restarts.
@@ -2121,7 +2170,14 @@ export default class MycelPlugin extends Plugin {
         modal().finished(result)
         this.renderStatus()
         // Kept in the notification center, where the copy's folder can be looked up later.
-        if (!result.ok) new Notice(`Mycel: ${result.problem}. Nothing was changed.`, 10_000)
+        if (!result.ok) {
+          new Notice(
+            result.resumes
+              ? `Mycel: ${result.problem}. Your choice is kept and carried on the next time the sync starts.`
+              : `Mycel: ${result.problem}. Nothing was changed.`,
+            10_000
+          )
+        }
         else if (result.backup) new Notice(`Mycel: this vault is connected. The copy of it from before is in ${result.backup}.`, 10_000)
       }
     }
@@ -2232,7 +2288,14 @@ export default class MycelPlugin extends Plugin {
       }
     } catch (error) {
       log.error('starting sync failed', error)
-      new Notice('Mycel could not start; see the console.')
+      // "See the console" helped nobody on a tablet (1.0.9). A choice that stopped half way said so in its window; lost
+      // databases are `storageLost`'s.
+      if (!(error instanceof JoinStopped) && storageWatch.lost === null) {
+        new Notice(
+          `Mycel could not start: ${errorText(error)}. It tries again when Obsidian restarts or "Sync this vault" is turned off and on; the log under This device has the details.`,
+          0
+        )
+      }
     } finally {
       if (sync.store === store) sync.starting = false
     }
@@ -2749,6 +2812,62 @@ export default class MycelPlugin extends Plugin {
   async restartSync(): Promise<void> {
     await this.stopSync()
     await this.startSync()
+  }
+
+  /**
+   * The system closed this device's databases under the sync (`sync/storage.ts`, 1.0.9): stopped, and started anew as a
+   * restart of Obsidian would - a choice of joining half carried out carries on, unasked. Unless IndexedDB opens nothing
+   * any more, or it happened again right after starting anew: then only a restart of Obsidian helps, and a window says so.
+   */
+  private async storageLost(sync: SyncSession, reason: string): Promise<void> {
+    if (this.unloaded || this.sync !== sync || this.storageRecovering) return
+    this.storageRecovering = true
+    try {
+      await this.stopSync()
+      if (this.unloaded) return
+      const again = Date.now() - this.storageRestartedAt < STORAGE_AGAIN_MS
+      const problem = again ? `lost again right after the sync started anew (${reason})` : await probeStorage(window.indexedDB, STORAGE_PROBE_MS)
+      if (this.unloaded) return
+      if (problem !== null) {
+        this.storageUnavailable(problem)
+        return
+      }
+      this.storageRestartedAt = Date.now()
+      log.info(`the databases open again (${reason}): the sync starts anew`)
+      new Notice('Mycel: the system closed what Mycel keeps on this device while Obsidian was in the background. The sync started again.', 8_000)
+      await this.startSync()
+    } finally {
+      this.storageRecovering = false
+    }
+  }
+
+  /** The databases do not open: the sync stays stopped, and a window over everything says to restart Obsidian. */
+  private storageUnavailable(problem: string): void {
+    this.storageTrouble = problem
+    log.error(`the sync stays stopped: this device's databases do not open (${problem})`)
+    new Notice('Mycel stopped syncing: the database it keeps on this device does not open. Close Obsidian completely and open it again; nothing is lost.', 10_000)
+    this.renderStatus()
+    this.showStorageTrouble()
+  }
+
+  private showStorageTrouble(): void {
+    const problem = this.storageTrouble
+    if (problem === null || this.storageModal) return
+    const modal: StorageModal = new StorageModal(
+      this.app,
+      problem,
+      async () => {
+        this.storageTrouble = null
+        this.storageRestartedAt = 0
+        await this.startSync()
+        return this.storageTrouble === null
+      },
+      () => {
+        if (this.storageModal === modal) this.storageModal = null
+      }
+    )
+    this.storageModal = modal
+    modal.open()
   }
 
   // --- vault events --------------------------------------------------------
@@ -3329,6 +3448,10 @@ export default class MycelPlugin extends Plugin {
 
   private renderStatus(): void {
     this.statusBar.removeAttribute('aria-label')
+    if (this.storageTrouble !== null && !this.store) {
+      this.statusBar.setText('Mycel: stopped - restart Obsidian (click)')
+      return
+    }
     if (this.timeMachine.current) {
       this.statusBar.setText('Mycel: Time Machine - sync stopped')
       return

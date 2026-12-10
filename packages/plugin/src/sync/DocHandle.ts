@@ -4,6 +4,7 @@ import { IndexeddbPersistence } from 'y-indexeddb'
 import { CONTENT_FIELD, docRoom, type CollabUser } from '@mycel/shared'
 import { fromBase64, toBase64 } from '@mycel/shared/crypto'
 import type { HistoryStore } from './History.js'
+import { storageWatch } from './storage.js'
 import type { LogPlace, RoomCrypto, RoomCursor, VaultSocket } from './VaultSocket.js'
 import { log } from '../log.js'
 
@@ -25,12 +26,68 @@ export interface LocalStore {
 
 export type OpenLocalStore = (name: string, doc: Y.Doc) => LocalStore
 
+/**
+ * y-indexeddb writes every change of the document from inside the Yjs transaction that made it. On a connection the
+ * system closed that write throws, and out of the transaction: the account's settings threw into a device joining a
+ * vault, and an editor's binding would have been switched off for good by CodeMirror (invariant 6). Caught here, it is
+ * told to the watch, which stops the sync.
+ */
+function guardWrites(persistence: IndexeddbPersistence, doc: Y.Doc): void {
+  const store = persistence._storeUpdate
+  const guarded = (update: Uint8Array, origin: unknown): void => {
+    try {
+      store(update, origin)
+    } catch (error) {
+      log.error(`keeping a change of ${persistence.name} on this device failed`, error)
+      // A connection the plugin closed itself - its database deleted - is no loss; the watch knows which it closed.
+      storageWatch.check()
+    }
+  }
+  doc.off('update', store)
+  persistence._storeUpdate = guarded
+  doc.on('update', guarded)
+}
+
 export const openIndexedDb: OpenLocalStore = (name, doc) => {
   const persistence = new IndexeddbPersistence(name, doc)
+  guardWrites(persistence, doc)
+  let db: IDBDatabase | null = null
+  // Never answered, an open left everything after it waiting for good; refused, y-indexeddb says nothing at all.
+  const whenSynced = new Promise<unknown>((resolve, reject) => {
+    void persistence.whenSynced.then(resolve)
+    persistence._db.then(
+      (opened) => {
+        db = opened
+        storageWatch.watch(opened)
+        // Opened already closing: y-indexeddb's first read threw where nobody hears it.
+        try {
+          opened.transaction('updates', 'readonly')
+        } catch (error) {
+          storageWatch.openFailed(name, error)
+          reject(error instanceof Error ? error : new Error(String(error)))
+        }
+      },
+      (error: unknown) => {
+        storageWatch.openFailed(name, error)
+        reject(error instanceof Error ? error : new Error(String(error)))
+      }
+    )
+  })
   return {
-    whenSynced: persistence.whenSynced,
-    destroy: () => persistence.destroy(),
-    clear: () => persistence.clearData(),
+    whenSynced,
+    destroy: () => {
+      if (!db) {
+        // Never opened, perhaps never will: closed should it open still, and nothing waits for that.
+        void persistence.destroy().catch(() => undefined)
+        return
+      }
+      storageWatch.release(db)
+      return persistence.destroy()
+    },
+    clear: () => {
+      if (db) storageWatch.release(db)
+      return persistence.clearData()
+    },
     get: async (key) => {
       const value: unknown = await persistence.get(key)
       return typeof value === 'string' ? value : null
@@ -288,7 +345,10 @@ export class LocalCursor implements RoomCursor {
         for (const key of obsolete) await this.store.del(`${PIECE_PREFIX}${key}`)
         if (acknowledged) unsent?.clear()
       })
-      .catch((error) => log.error('saving the local log position failed', error))
+      .catch((error) => {
+        log.error('saving the local log position failed', error)
+        storageWatch.check()
+      })
     return this.writes
   }
 }

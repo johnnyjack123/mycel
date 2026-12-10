@@ -1,6 +1,7 @@
 import type { DataAdapter } from 'obsidian'
 import { log } from '../log.js'
 import { emptyFolder } from '../pluginFolder.js'
+import type { MoveAnswer } from './Moves.js'
 
 // Per-device bookkeeping that must not travel through the CRDT: what this
 // machine last agreed on with the shared document.
@@ -47,6 +48,11 @@ export interface JoinRecord {
   done: boolean
   /** The copy of the whole vault made before anything was changed. */
   backup?: string
+  /**
+   * What the person said of the pairs moved, most likely (1.0.7): a choice carried on after a restart places them too.
+   * Without them, a device stopped half way kept every pair as two notes (1.0.9).
+   */
+  moves?: Array<{ id: string; answer: MoveAnswer }>
 }
 
 const STATE_FILE = 'state.json'

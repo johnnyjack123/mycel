@@ -233,6 +233,9 @@ globalThis.WebSocket ??= class {
   send() {}
 }
 globalThis.indexedDB ??= { open: () => ({}) }
+// Its events are registered through `registerDomEvent`, stubbed below: only the name has to exist.
+globalThis.document ??= { visibilityState: 'visible' }
+globalThis.activeDocument ??= globalThis.document
 
 const failures = []
 function check(ok, label, detail) {

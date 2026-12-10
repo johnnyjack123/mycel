@@ -8,6 +8,62 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.0 - released (2026-12-05)
 
+- **1.0.9** (2026-12-10, branch `fix/storage-lost`; not released) - **databases the system closed, noticed.** Plugin only.
+  - **Found by the user** on an iPad with 1.0.1 and the cause confirmed with them. The joining window was left open for two
+    days, Obsidian in the background (not closed), the iPad at its memory limit. On coming back, the log had three
+    "saving the local log position failed … The database connection is closing" in one millisecond. Thirteen minutes later
+    the answer:
+    - made the copy of the vault;
+    - recorded the choice;
+    - threw on the next write, the Time Machine's mark into the account's settings;
+    - stopped the start with "Mycel could not start; see the console".
+
+    The window still looked done, and nothing synced.
+  - **The cause:** iOS ends the process that holds every page's IndexedDB when memory runs short (WebKit bugs 277615,
+    273827, 309386). Every connection is closing from then on. Often nothing opens again until the page starts anew,
+    which in Obsidian means a restart. Mycel never noticed. Its writes went into closed connections:
+    - y-indexeddb's writes threw out of the Yjs transaction that made the change;
+    - the outbox and log positions failed with only a log line.
+
+    It was not only joining: any device in that state stopped keeping and sending changes until Obsidian restarted.
+    Nothing was lost. Each change is in its file, which a start merges three ways; what came from the server is read
+    again from the last log position kept.
+  - **Watched** (`sync/storage.ts`): every connection the plugin opens. A connection is lost when:
+    - it gets a `close` event, which comes only for a closing the page did not do itself;
+    - a transaction is refused on a connection the plugin did not close. This is checked after every failed write, when
+      Obsidian comes back to the foreground, and on every reconnect, since WebKit does not always send the event;
+    - a database does not open.
+
+    A database the plugin deletes itself (a disconnect) is no loss. A failed write no longer throws out of its
+    transaction (`guardWrites`); thrown into an editor's binding, CodeMirror would have switched it off for good
+    (invariant 6). An open that fails now says so, where before everything after it waited for good.
+  - **What follows** (`storageLost` in `main.ts`; the session tells its host, `SyncHost.storageLost`):
+    - The sync stops and starts anew, as a restart of Obsidian would, with a notice saying so.
+    - If the databases do not open (`probeStorage`, also before every start), or are lost again within two minutes of
+      starting anew, the sync stays stopped. A window over everything (`StorageModal`) says to close Obsidian completely
+      and open it again, with *Try again*; the status bar reads "stopped - restart Obsidian".
+  - **A choice carried on keeps its pairs:** the join record holds what was said of the moved pairs (`JoinRecord.moves`).
+    The carry-on places them; those placed before the stop are no question any more. Before, every pair became two notes.
+  - **The Time Machine's mark** of a joining no longer stops the joining it marks.
+  - **A choice that failed half way says so in the joining window:** "Joining stopped", with the reason, and that it carries
+    on at the next start (`JoinStopped`); before, the window stayed waiting.
+  - **A start that fails names its reason** in its notice, never "see the console".
+  - Verified by `test:join`, extended, with fake-indexeddb:
+    - a database closed with a `close` event is a loss, and a change made then throws nothing;
+    - one closing without the event is found by the first write that fails;
+    - one the plugin deleted itself is no loss;
+    - a database that refuses to open says so, and the check before a start finds it, and one that never answers;
+    - the iPad's case: a device new to the vault, its databases closing while its window waits, with a moved pair. The
+      start stops at the first write after the answer, starts anew, carries the choice on unasked with the pair as
+      chosen, and the vault on the server follows;
+    - the same device, syncing, has its databases closed with the event, starts anew, and edits go both ways;
+    - a record left with a pair is carried on with it placed.
+
+    Checked by putting the bugs back: without the guard the first case throws and the iPad's case stops the suite; without
+    the pairs in the record, the four checks of pairs fail.
+
+    Obsidian's ESLint rules: no new finding. On a device: WebKit's behaviour itself, the window and the notice.
+
 - **1.0.8** (2026-12-09, branch `fix/excluded-list`; not released) - **excluded notes and files listed too.** Plugin only.
   Asked for by the user after 1.0.6: the list of what stays on this device should name everything that does not sync,
   not only the files too large for the server.

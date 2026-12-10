@@ -537,8 +537,12 @@ export class JoinModal extends Modal {
   private renderResult(result: JoinResult): void {
     const { contentEl } = this
     if (!result.ok) {
-      this.titleEl.setText('Nothing was changed')
-      contentEl.createEl('p', { text: `${result.problem}. Nothing of this vault was changed, and nothing syncs on this device yet.` })
+      this.titleEl.setText(result.resumes ? 'Joining stopped' : 'Nothing was changed')
+      contentEl.createEl('p', {
+        text: result.resumes
+          ? `${result.problem}. Your choice is kept: the next time the sync starts it carries on where it stopped, without asking again - "Try again", or restart Obsidian. Nothing syncs on this device until then.`
+          : `${result.problem}. Nothing of this vault was changed, and nothing syncs on this device yet.`
+      })
       new Setting(contentEl)
         .addButton((button) =>
           button

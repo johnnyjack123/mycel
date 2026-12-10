@@ -47,6 +47,9 @@ const { FakeVault, FakeFileManager, FakeMarkdownView, FakeMetadataCache, MemoryL
   './stubs/fake-vault.js'
 )
 const { gateApp } = await import('../src/guard.js')
+const { openIndexedDb } = await import('../src/sync/DocHandle.js')
+const { indexedDbHistory } = await import('../src/sync/History.js')
+const { storageWatch } = await import('../src/sync/storage.js')
 
 type SyncHost = import('../src/SyncSession.js').SyncHost
 type SessionT = InstanceType<typeof SyncSession>
@@ -127,6 +130,14 @@ export class Device {
   readonly fileManager: InstanceType<typeof FakeFileManager>
   readonly metadataCache: InstanceType<typeof FakeMetadataCache>
   readonly locals = new MemoryLocalStores()
+  /**
+   * The databases in IndexedDB, as on a device - the test installs fake-indexeddb as the global one - instead of memory:
+   * one device of a vault per process at most, their names being the vault's (invariant 36).
+   */
+  useIndexedDb = false
+  /** Every time the system closed the device's databases under the sync, and the restart that followed (`storageLost`). */
+  readonly storageLosses: string[] = []
+  storageRestart: Promise<boolean> | null = null
   private readonly secretMap = new Map<string, string>()
   private readonly secrets = {
     load: (key: string): string | null => this.secretMap.get(key) ?? null,
@@ -363,8 +374,19 @@ export class Device {
       token: () => this.token ?? '',
       adapter: app.vault.adapter as never,
       root: PLUGIN_DIR,
-      openLocal: this.locals.open,
-      history: () => this.locals.history,
+      openLocal: this.useIndexedDb ? openIndexedDb : this.locals.open,
+      history: (vaultId) => (this.useIndexedDb ? indexedDbHistory(vaultId) : this.locals.history),
+      ...(this.useIndexedDb ? { storage: storageWatch } : {}),
+      // What main.ts's `storageLost` does, without its probe and window: stopped, and started anew.
+      storageLost: (sync, reason) => {
+        if (this.sync !== sync) return
+        this.storageLosses.push(reason)
+        this.storageRestart = (async () => {
+          await this.shutdown({ keepViews: true })
+          storageWatch.reset()
+          return this.boot()
+        })()
+      },
       editors: this.editors,
       carried: this.carried,
       timing: {
