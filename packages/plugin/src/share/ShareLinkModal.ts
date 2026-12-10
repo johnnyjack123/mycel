@@ -1,4 +1,4 @@
-import { App, ButtonComponent, Modal, Setting, type TFile } from 'obsidian'
+import { App, ButtonComponent, Modal, Setting } from 'obsidian'
 import { linkAddress, type LinkInfo, type ShareRole } from '@mycel/shared'
 import { Notice } from '../notices.js'
 import { busy } from '../busy.js'
@@ -49,9 +49,26 @@ export function renderLinkRows(
   }
 }
 
+/** What a link is made for: a note, or a folder of this vault's - shared already or not (1.0.10). */
+export interface LinkTarget {
+  kind: 'note' | 'folder'
+  /** Its name, as the window shows it. */
+  name: string
+  /** Its room (`doc:` or `fld:`); null for a folder not shared yet, which has no links. */
+  room(): string | null
+  make(role: ShareRole, expires: number | null, label: string, progress: (done: number, total: number) => void): Promise<ShareLinkRecord>
+  revoke(linkId: string): Promise<void>
+  /**
+   * A note's pictures and files going along with it (`Sharing.setAttachmentsShared`): one choice for everyone the note
+   * is shared with, guests included. A folder's go along always.
+   */
+  pictures?: { get(): Promise<boolean | null>; set(shared: boolean): Promise<void> }
+}
+
 /**
- * Share a note through a link (1.1, `docs/PHASE9.md`): anyone holding the link opens the note in a browser, without an
- * account. The link carries its key after the `#`, which no browser sends anywhere; the server sees only its id.
+ * Share a note or a folder through a link (1.1, `docs/PHASE9.md`): anyone holding the link opens it in a browser,
+ * without an account. The link carries its key after the `#`, which no browser sends anywhere; the server sees only
+ * its id.
  */
 export class ShareLinkModal extends Modal {
   private expiry = '30'
@@ -65,17 +82,22 @@ export class ShareLinkModal extends Modal {
   private made: ShareLinkRecord | null = null
   private failed: string | null = null
 
+  /** How far making a folder's link is: its rooms' starting points. */
+  private progress: string | null = null
+  /** Whether the note's pictures go along: as chosen for it before, else yes. */
+  private withPictures = true
+  private picturesChosen: boolean | null = null
+
   constructor(
     app: App,
     private readonly sharing: Sharing,
-    private readonly file: TFile,
-    private readonly docId: string
+    private readonly target: LinkTarget
   ) {
     super(app)
   }
 
   async onOpen(): Promise<void> {
-    this.titleEl.setText(`Share "${this.file.basename}" via link`)
+    this.titleEl.setText(`Share "${this.target.name}" via link`)
     this.render()
     await this.load()
   }
@@ -83,15 +105,23 @@ export class ShareLinkModal extends Modal {
   private async load(): Promise<void> {
     try {
       this.base = (await this.sharing.linkBase()) ?? ''
-      if (this.base !== '') {
-        const { listed, recorded } = await this.sharing.linksOf(this.docId)
-        this.sharing.forgetEndedLinks(this.docId, listed)
+      const room = this.target.room()
+      if (this.target.pictures && this.base !== '') {
+        this.picturesChosen = await this.target.pictures.get().catch(() => null)
+        if (this.picturesChosen !== null) this.withPictures = this.picturesChosen
+      }
+      if (this.base !== '' && room) {
+        const { listed, recorded } = await this.sharing.linksOf(room)
+        this.sharing.forgetEndedLinks(room, listed)
         this.listed = listed
         this.recorded = recorded
+      } else {
+        this.listed = []
+        this.recorded = []
       }
       this.failed = null
     } catch (error) {
-      log.warn(`${this.file.path}: reading its links failed`, error)
+      log.warn(`${this.target.name}: reading its links failed`, error)
       this.failed = 'The server is not reachable.'
     }
     this.render()
@@ -126,11 +156,15 @@ export class ShareLinkModal extends Modal {
       return
     }
 
+    const folder = this.target.kind === 'folder'
     contentEl.createEl('p', {
-      text:
-        'Anyone with the link can open this note in a browser, without an account - and keep a copy of what they read. ' +
-        'The link carries the note\'s key after its "#", which the server never sees. It starts from the note as it is now: ' +
-        'no earlier versions.'
+      text: folder
+        ? 'Anyone with the link can open this folder in a browser, without an account: every note in it, and the pictures ' +
+          'they show - and keep a copy of what they read. The link carries the folder\'s key after its "#", which the server ' +
+          'never sees. It starts from the folder as it is now: no earlier versions.'
+        : 'Anyone with the link can open this note in a browser, without an account - and keep a copy of what they read. ' +
+          'The link carries the note\'s key after its "#", which the server never sees. It starts from the note as it is now: ' +
+          'no earlier versions.'
     })
     if (this.made) this.renderMade(contentEl, this.made)
     else this.renderNew(contentEl)
@@ -140,7 +174,11 @@ export class ShareLinkModal extends Modal {
   private renderNew(contentEl: HTMLElement): void {
     new Setting(contentEl)
       .setName('Access')
-      .setDesc('Whoever may edit types into the note live, with their caret shown as a guest; the note\'s history keeps every version.')
+      .setDesc(
+        this.target.kind === 'folder'
+          ? 'Whoever may edit types into its notes live, makes new notes and renames or moves them - and deletes nothing. The history keeps every version.'
+          : 'Whoever may edit types into the note live, with their caret shown as a guest; the note\'s history keeps every version.'
+      )
       .addDropdown((dropdown) => {
         dropdown.addOption('read', 'Read only')
         dropdown.addOption('write', 'Can edit')
@@ -150,29 +188,47 @@ export class ShareLinkModal extends Modal {
       for (const option of EXPIRIES) dropdown.addOption(option.value, option.label)
       dropdown.setValue(this.expiry).onChange((value) => (this.expiry = value))
     })
+    if (this.target.pictures) {
+      new Setting(contentEl)
+        .setName('Show its pictures')
+        .setDesc('The pictures and files the note embeds go along, read only - for everyone the note is shared with.')
+        .addToggle((toggle) => toggle.setValue(this.withPictures).onChange((value) => (this.withPictures = value)))
+    }
     new Setting(contentEl)
       .setName('Note for yourself')
       .setDesc('Who you gave it to - only you see it.')
       .addText((text) => text.setPlaceholder('optional').setValue(this.label).onChange((value) => (this.label = value)))
-    new Setting(contentEl).addButton((button) =>
+    const create = new Setting(contentEl).addButton((button) =>
       button
         .setButtonText('Create link')
         .setCta()
-        .onClick(() => void this.create(button))
+        .onClick(() => void this.create(button, create))
     )
+    if (this.progress) create.setDesc(this.progress)
   }
 
-  private async create(button: ButtonComponent): Promise<void> {
+  private async create(button: ButtonComponent, row: Setting): Promise<void> {
     await busy(button, async () => {
       const days = EXPIRIES.find((option) => option.value === this.expiry)?.days ?? 30
       try {
-        this.made = await this.sharing.makeLink(this.docId, this.role, days === null ? null : Date.now() + days * DAY_MS, this.label)
+        this.made = await this.target.make(this.role, days === null ? null : Date.now() + days * DAY_MS, this.label, (done, total) => {
+          this.progress = `Preparing the folder: ${done} of ${total}`
+          row.setDesc(this.progress)
+        })
         this.label = ''
-        new Notice(`A link to "${this.file.basename}" was created.`)
+        if (this.target.pictures && this.withPictures !== this.picturesChosen) {
+          await this.target.pictures.set(this.withPictures).catch((error: unknown) => {
+            log.warn(`${this.target.name}: choosing whether its pictures go along failed`, error)
+            new Notice('The link was made, but whether its pictures go along could not be set. Try again under "Share…".', 10_000)
+          })
+        }
+        new Notice(`A link to "${this.target.name}" was created.`)
       } catch (error) {
-        log.error(`${this.file.path}: creating a link failed`, error)
+        log.error(`${this.target.name}: creating a link failed`, error)
         new Notice(`Creating the link failed: ${error instanceof Error ? error.message : String(error)}`, 10_000)
         return
+      } finally {
+        this.progress = null
       }
       await this.load()
     })
@@ -180,7 +236,7 @@ export class ShareLinkModal extends Modal {
 
   private renderMade(contentEl: HTMLElement, record: ShareLinkRecord): void {
     const box = contentEl.createDiv({ cls: 'mycel-link-made' })
-    box.createEl('p', { text: `Send this link to whoever should ${record.role === 'write' ? 'edit' : 'read'} the note:` })
+    box.createEl('p', { text: `Send this link to whoever should ${record.role === 'write' ? 'edit' : 'read'} the ${this.target.kind}:` })
     const field = box.createEl('input', { cls: 'mycel-link-address', attr: { type: 'text', readonly: 'true' } })
     field.value = this.address(record)
     field.addEventListener('focus', () => field.select())
@@ -203,7 +259,7 @@ export class ShareLinkModal extends Modal {
   private renderList(contentEl: HTMLElement): void {
     const listed = this.listed
     if (!listed || listed.length === 0) return
-    new Setting(contentEl).setName('Links to this note').setHeading()
+    new Setting(contentEl).setName(`Links to this ${this.target.kind}`).setHeading()
     renderLinkRows(contentEl, listed, this.recorded, {
       copy: (record) => this.copy(record),
       revoke: (button, linkId) => void this.revoke(button, linkId)
@@ -213,11 +269,11 @@ export class ShareLinkModal extends Modal {
   private async revoke(button: ButtonComponent, linkId: string): Promise<void> {
     await busy(button, async () => {
       try {
-        await this.sharing.revokeLink(this.docId, linkId)
+        await this.target.revoke(linkId)
         if (this.made?.linkId === linkId) this.made = null
         new Notice('The link was revoked. Whoever opens it now sees that it ended.')
       } catch (error) {
-        log.error(`${this.file.path}: revoking a link failed`, error)
+        log.error(`${this.target.name}: revoking a link failed`, error)
         new Notice(`Revoking the link failed: ${error instanceof Error ? error.message : String(error)}`, 10_000)
         return
       }

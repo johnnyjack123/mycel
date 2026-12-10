@@ -952,8 +952,10 @@ export interface LinksResponse {
 }
 
 /**
- * A link made: always without history (Q1), so with a rotation - the room's next epoch sealed to every member and
- * every link, this one's included, and the starting point it reads from.
+ * A link made: always without history (Q1). For a note with a rotation - the room's next epoch sealed to every member
+ * and every link, this one's included, and the starting point it reads from. For a shared folder (1.0.10) the folder
+ * moved to a new epoch and took a starting point in every room before, as for a share without history: the link gets
+ * the key of the folder's current epoch alone.
  */
 export interface MakeLinkRequest {
   room: string
@@ -964,14 +966,20 @@ export interface MakeLinkRequest {
   access: string
   /** The link's bundle, sealed under a key the server never sees (`sealLinkBundle`). */
   bundle: string
-  rotation: Rotation
+  /** A note's link. */
+  rotation?: Rotation
+  /** A folder's link: epoch -> the folder key sealed to it, the folder's current epoch only. */
+  keys?: Record<string, string>
 }
 
-/** A link ended: the room's next epoch, sealed to everyone staying. */
+/** A link ended: the room's next epoch, sealed to everyone staying - for a folder, every note in it along. */
 export interface RevokeLinkRequest {
   room: string
   linkId: string
-  rotation: Rotation
+  /** A note's link. */
+  rotation?: Rotation
+  /** A folder's link. */
+  folderRotation?: FolderRotation
 }
 
 export interface LinkSignInRequest {

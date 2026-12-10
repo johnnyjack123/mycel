@@ -1,4 +1,5 @@
 import type { ShareRole } from '@mycel/shared'
+import type { KeptSignIn } from './session.js'
 
 // The guest vault (L10): every link opened in this browser, kept in the browser alone - no account on the server, and
 // nothing of it ever sent there but each link's access key at sign-in. Its secrets let a reload or the list at `/s/`
@@ -16,6 +17,10 @@ export interface GuestLink {
   openedAt: number
   /** When the server said the link ended: kept until the guest removes it, so they know what happened. */
   endedAt?: number
+  /** What the last sign-in handed out, the bundle sealed as the server keeps it: opens the link again offline (1.0.10). */
+  signIn?: KeptSignIn
+  /** The rooms of the link this browser keeps (`core/storage.ts`), so removing the link finds them all. */
+  rooms?: string[]
 }
 
 const DATABASE = 'mycel-guest'

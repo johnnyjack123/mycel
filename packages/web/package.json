@@ -1,6 +1,6 @@
 {
   "name": "@mycel/web",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "private": true,
   "type": "module",
   "scripts": {
@@ -16,6 +16,7 @@
     "@lezer/markdown": "1.8.3",
     "@mycel/shared": "*",
     "lib0": "^0.2.98",
+    "y-indexeddb": "^9.0.12",
     "y-protocols": "^1.0.6",
     "yjs": "^13.6.20"
   },

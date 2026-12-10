@@ -973,12 +973,21 @@ export function createHttpApp(
 
   /**
    * Reading: the store's own account, or - with `?room=` - anyone who may
-   * read that note, if its attachment list names this blob.
+   * read that note, if its attachment list names this blob. A link's guest
+   * (1.0.10) reads only so: the pictures of the note or folder it reaches.
    */
   async function readableBlob(
     request: FastifyRequest<{ Params: BlobParams; Querystring: { room?: string } }>,
     reply: FastifyReply
   ): Promise<boolean> {
+    const linkId = config.links ? await linkOf(request) : null
+    if (linkId) {
+      const { account, vaultId, blobId } = request.params
+      const room = request.query.room
+      if (room && (await hub.canReadBlob(linkPrincipal(linkId), room, { account, vault: vaultId, blob: blobId }))) return true
+      await reply.code(403).send({ error: 'no note this link reaches names it' })
+      return false
+    }
     const who = await reader(request, reply)
     if (!who) return false
     const { accountId } = who

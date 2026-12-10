@@ -32,6 +32,7 @@ import { vaultFind, vaultHolds } from '../sync/vaultPaths.js'
 import { FolderFiles } from './FolderFiles.js'
 import { linkedFiles, linkedOutside, type ForeignLink, type LinkedNote } from './LinkedNotes.js'
 import type { IdScheme, VaultIndex } from '../sync/VaultIndex.js'
+import type { ShareLinkRecord } from '../sync/AccountSettings.js'
 import type { VaultSocket } from '../sync/VaultSocket.js'
 import { REFUSED_CATCH_UP_MS, type Sharing } from './Sharing.js'
 import { log } from '../log.js'
@@ -1809,8 +1810,11 @@ export class Folders {
     return Array.from({ length: Math.max(0, upTo + 1) }, (_value, epoch) => epoch)
   }
 
-  /** The folder and every note in it to a new epoch, sealed for everyone who stays. */
-  private async rotate(folderId: string, leaving?: string, catchUp = false): Promise<FolderRotation> {
+  /**
+   * The folder and every note in it to a new epoch, sealed for everyone who stays. `leaving`: a member revoked, or a
+   * link (`{ linkId }`, 1.0.10) - nobody leaves at a plain rotation.
+   */
+  private async rotate(folderId: string, leaving?: string | { linkId: string }, catchUp = false): Promise<FolderRotation> {
     let used: FolderRotation | null = null
     await this.retrying(async () => {
       const state = await this.api.folderState(folderId)
@@ -1820,7 +1824,8 @@ export class Folders {
         if (leaving) {
           this.keys.revoking(folderRoom(folderId), rotation.epoch)
           for (const [docId, note] of Object.entries(rotation.notes)) this.keys.revoking(docRoom(docId), note.epoch)
-          await this.api.revokeFolder(folderId, { account: leaving, rotation })
+          if (typeof leaving === 'string') await this.api.revokeFolder(folderId, { account: leaving, rotation })
+          else await this.api.revokeLink({ room: folderRoom(folderId), linkId: leaving.linkId, folderRotation: rotation })
         } else await this.api.rotateFolder(folderId, rotation)
       } catch (error) {
         // A revocation's proposals go, so the catch-up `revoke` starts is not held back by them (audit 8, M2) - also when
@@ -1895,11 +1900,12 @@ export class Folders {
     log.error(`${this.index.folder(folderId)?.path ?? folderId}: not moved on after the refused revocation; tried again at the next connection`)
   }
 
-  private async rotationFor(folderId: string, state: FolderStateResponse, leaving?: string, catchUp = false): Promise<FolderRotation> {
+  private async rotationFor(folderId: string, state: FolderStateResponse, leaving?: string | { linkId: string }, catchUp = false): Promise<FolderRotation> {
     const epoch = this.keys.nextEpoch(folderRoom(folderId), state.epoch, catchUp)
     const staying = state.members.filter((member) => member.account !== leaving)
+    const exceptLink = typeof leaving === 'object' ? leaving.linkId : undefined
     const keys: Record<string, string> = {}
-    for (const [member, key] of await this.sharing.memberKeys(staying, { kind: 'folder', folderId })) {
+    for (const [member, key] of await this.sharing.memberKeys(staying, { kind: 'folder', folderId }, exceptLink)) {
       keys[member] = (await this.keys.sealFolderKeys(folderId, [epoch], key))[String(epoch)]
     }
     const notes: Record<string, NoteRotation> = {}
@@ -2002,6 +2008,70 @@ export class Folders {
   }
 
   /**
+   * Shares the folder at `path` through a link (1.0.10, `docs/PHASE9.md`): a member without an account, always without
+   * history (Q1). Made a shared folder first if it is none yet - every note and file of it in it -, then moved to a new
+   * epoch with a starting point in every room, as for a share without history; the link gets the key of that epoch
+   * alone, and every later one by the account's record of it (`Sharing.memberKeys`).
+   */
+  async makeLink(
+    path: string,
+    role: ShareRole,
+    expires: number | null,
+    label: string,
+    progress: (done: number, total: number) => void = () => undefined
+  ): Promise<ShareLinkRecord> {
+    const at = Date.now()
+    const folderId = await this.ownFolder(path)
+    const opened = await this.ready(folderId)
+    if (!opened) throw new Error('The server is not reachable.')
+    const joining = this.notesToJoin(folderId, path, opened.index)
+    for (const { docId, rel } of joining) {
+      await this.join({ folderId, folder: this.index.folder(folderId) as VaultFolder, mount: path, rel }, docId)
+    }
+    if (this.files && this.attachments) {
+      const attachments = this.attachments
+      const published = await this.files.publishAll(folderId, opened.index, path, (file) => attachments.isExcluded(file))
+      if (published > 0) log.info(`${path}: ${published} file(s) went into the shared folder`)
+    }
+    const room = folderRoom(folderId)
+    const { record, bundle, access, recipient } = await this.sharing.prepareLink(room, role, expires, label, opened.index.name || baseName(path), at)
+    try {
+      await this.rotate(folderId)
+      await this.startingPoints(folderId, progress)
+      await this.retrying(async () => {
+        const state = await this.api.folderState(folderId)
+        const missing = [state.start, ...(state.notes ?? []).map((note) => note.start)].some((start) => start === null)
+        if (missing) await this.startingPoints(folderId, progress)
+        const keys = await this.keys.sealFolderKeys(folderId, [state.epoch], recipient)
+        await this.api.makeLink({ room, linkId: record.linkId, role, expires, access, bundle, keys })
+      })
+    } catch (error) {
+      this.sharing.forgetLink(record.linkId)
+      throw error
+    }
+    log.info(`${path}: shared through a link to ${role}, ${expires === null ? 'never ending' : `until ${new Date(expires).toISOString()}`}`)
+    this.options.marked?.({ kind: 'shared', at, path, folder: true })
+    return record
+  }
+
+  /** Ends a folder's link: the folder and every note in it move to an epoch the link never gets, its guests disconnected. */
+  async revokeLink(folderId: string, linkId: string): Promise<void> {
+    try {
+      await this.rotate(folderId, { linkId })
+    } catch (error) {
+      // The server knows no such link: revoked from another device, or never taken - the record goes, so the catch-up seals
+      // it nothing. Either way the floors stand past the server's epochs and the folder moves past them (as `revoke`).
+      const gone = error instanceof ApiError && error.status === 404
+      if (gone) this.sharing.forgetLink(linkId)
+      void this.catchUpRefused(folderId)
+      if (gone) return
+      throw error
+    }
+    this.sharing.forgetLink(linkId)
+    log.info(`${this.index.folder(folderId)?.path ?? folderId}: a link to it revoked`)
+  }
+
+  /**
    * Changes what someone may do in the folder, which moves to a new epoch
    * whose key carries their certificate or not - as a note's role does.
    */
@@ -2029,6 +2099,8 @@ export class Folders {
       }
       await this.api.endFolder(folderId, { notes })
     })
+    // The server ended the folder's links with it (1.0.10): their records would only be listed as links no longer there.
+    this.sharing.forgetLinksOf(folderRoom(folderId))
     this.sharing.forgetFolderStarts(this.ownNotesOf(folderId))
     this.finish(folderId, 'endedAt')
     const path = this.index.folder(folderId)?.path ?? folderId

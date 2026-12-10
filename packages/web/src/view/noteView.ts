@@ -6,12 +6,17 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { editorSyncExtension, type EditorSession, type EditorSyncHost, type NoteRef } from '../../../plugin/src/editor/binding.js'
 import { markdownSupport } from './markdown.js'
 import { installDomHelpers } from './domHelpers.js'
+import { pictureEmbeds, type PictureResolver } from './embeds.js'
 
 export interface NoteViewOptions {
   /** Everyone's carets, the guest's own included; null draws none. */
   awareness: Awareness | null
   /** A link that may only read: nothing typed reaches the note. */
   readOnly: boolean
+  /** Where the pictures the note embeds come from; none shown without. */
+  pictures?: PictureResolver
+  /** The note's path in its share, for the binding to tell one note from the next. */
+  path?: string
 }
 
 /**
@@ -39,7 +44,7 @@ export class NoteView {
     }
     shadow.append(parent)
 
-    const note: NoteRef = { path: 'shared note' }
+    const note: NoteRef = { path: options.path ?? 'shared note' }
     // The editor starts from the document's text, so a text it shows was typed by nobody when it is that one or the
     // document's now - never anything to merge (`resolve` is reached only for edits typed before binding).
     const initial = text.toString()
@@ -66,6 +71,7 @@ export class NoteView {
       keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
       editorSyncExtension(sync, () => note)
     ]
+    if (options.pictures) extensions.push(pictureEmbeds(options.pictures))
     if (options.readOnly) extensions.push(EditorState.readOnly.of(true), EditorView.editable.of(false))
     this.view = new EditorView({ parent, root: shadow, state: EditorState.create({ doc: initial, extensions }) })
   }

@@ -10,16 +10,19 @@ import { join } from 'node:path'
 import * as Y from 'yjs'
 import { check, delay, Device, eventually, finish, useServer } from './harness.mjs'
 
-const { API, CONTENT_FIELD, docRoom, linkAddress } = await import('@mycel/shared')
+const { API, CONTENT_FIELD, docRoom, folderRoom, linkAddress } = await import('@mycel/shared')
 const { linkKeys, newLinkSecret, packSignedFrame, toBase64 } = await import('@mycel/shared/crypto')
 const { VaultSocket, memoryCursor } = await import('../src/sync/VaultSocket.js')
 const { loadConfig } = await import('../../server/src/config.js')
 const { startServer } = await import('../../server/src/server.js')
 const { LinkRefusedError, LinkSession, linkFromAddress } = await import('../../web/src/core/session.js')
-const { OpenShare } = await import('../../web/src/core/share.js')
+const { OpenFolder, OpenShare } = await import('../../web/src/core/share.js')
+const { browserStorage, deleteKept, readKeptNote, roomDatabase } = await import('../../web/src/core/storage.js')
+const { LocalCursor, openIndexedDb } = await import('../src/sync/DocHandle.js')
 
 type Http = import('../../web/src/core/session.js').Http
 type OpenShareT = import('../../web/src/core/share.js').OpenShare
+type OpenFolderT = import('../../web/src/core/share.js').OpenFolder
 
 const root = mkdtempSync(join(tmpdir(), 'oc-link-selftest-'))
 // The web app as the server serves it; its files only stand in here - what is checked is how they are served.
@@ -29,6 +32,7 @@ writeFileSync(join(web, 'index.html'), '<!doctype html><title>page</title>')
 writeFileSync(join(web, 'app.js'), 'export {}')
 writeFileSync(join(web, 'app.css'), 'body{}')
 writeFileSync(join(web, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
+writeFileSync(join(web, 'sw.js'), 'self.addEventListener("fetch", () => {})')
 const server = await startServer(
   loadConfig({
     HOST: '127.0.0.1',
@@ -58,6 +62,27 @@ async function guest(address: string, events: { ended?: () => void } = {}): Prom
   return share
 }
 
+/** A guest opening a folder's link as the page does. */
+async function folderGuest(address: string, events: { ended?: () => void; revoked?: () => void } = {}): Promise<OpenFolderT> {
+  const url = new URL(address)
+  const found = await linkFromAddress(url.pathname, url.hash)
+  if (!found) throw new Error(`not a link: ${address}`)
+  const session = await LinkSession.open(base, found.keys, http)
+  const folder = await OpenFolder.open(session, socketBase, events)
+  await folder.synced
+  return folder
+}
+
+async function befriend(a: Device, b: Device): Promise<void> {
+  const code = await (a.contacts as NonNullable<typeof a.contacts>).createCode()
+  await b.contacts?.redeem(code)
+  check(
+    await eventually(() => Boolean(a.contacts?.publicKey(b.accountId)) && Boolean(b.contacts?.publicKey(a.accountId)), 15_000),
+    `${a.username} and ${b.username} are contacts`,
+    [a.contacts?.name(b.accountId), b.contacts?.name(a.accountId)]
+  )
+}
+
 async function refused(task: () => Promise<unknown>): Promise<boolean> {
   try {
     await task()
@@ -68,14 +93,23 @@ async function refused(task: () => Promise<unknown>): Promise<boolean> {
 }
 
 const run = Date.now().toString(36)
-const A1 = new Device(`owner${run}`, true, { 'Plan.md': 'first line\n', 'Other.md': 'not shared\n' })
+const PICTURE = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4, 5, 6, 7, 8])
+const A1 = new Device(`owner${run}`, true, {
+  'Plan.md': 'first line\n',
+  'Other.md': 'not shared\n',
+  'Projects/Intro.md': 'intro\n![[pic.png]]\n',
+  'Projects/Deep/Plan.md': 'deep plan\n',
+  'Projects/pic.png': PICTURE
+})
 const A2 = new Device(`owner${run}`, false)
-const devices = [A1, A2]
-const guests: OpenShareT[] = []
+const B1 = new Device(`member${run}`, true)
+const devices = [A1, A2, B1]
+const guests: Array<{ close(): void }> = []
 const DAY = 24 * 60 * 60 * 1000
 try {
   check(await A1.boot(), 'A1 creates the account')
   check(await A2.boot(), 'A2 signs in')
+  check(await B1.boot(), "a contact's device starts")
   check(await eventually(() => A2.vault.text('Plan.md') === 'first line\n'), 'A2 has the note')
   const docId = A1.index?.docIdForPath('Plan.md') as string
   const room = docRoom(docId)
@@ -238,6 +272,305 @@ try {
   check((await A1.api.links(room)).links.length === linksBefore, 'and nothing was made')
   if (kept) A1.settings?.setShareLink(second.linkId, kept)
 
+  // --- a note's pictures, when its files go along (1.0.10) -------------------------------------
+  const notePicture = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 9, 9, 9, 9])
+  await A1.vault.userCreateBinary('note-pic.png', notePicture)
+  await eventually(() => A1.vault.text('Plan.md') === carla.text.toString())
+  await A1.vault.userWrite('Plan.md', `${A1.vault.text('Plan.md')}![[note-pic.png]]
+`)
+  await sharing.setAttachmentsShared(docId, true)
+  check(await eventually(() => carla.attachment('note-pic.png') !== null, 20_000), "the note's list names the picture it embeds, and the guest reads the list")
+  const listed = carla.attachment('note-pic.png')
+  const noteBytes = listed ? await carla.pictures.content(listed).catch(() => null) : null
+  check(noteBytes !== null && Buffer.from(noteBytes).equals(Buffer.from(notePicture)), "the guest reads the picture through the note, from the owner's store")
+  check(ben.attachment('nothing.png') === null, 'a picture the list does not name is not there')
+
+  // --- a shared folder through a link (1.0.10) ------------------------------------------------
+  const folders = A1.folders
+  if (!folders || !A2.folders || !B1.folders) throw new Error('folders are not running')
+  await befriend(A1, B1)
+  await folders.share('Projects', B1.accountId, 'write', false)
+  check(await eventually(() => B1.vault.text('Shared/Projects/Intro.md') !== undefined, 15_000), 'a contact has the folder too')
+  let folderProgress = 0
+  const dana = await folders.makeLink('Projects', 'write', Date.now() + 30 * DAY, 'for Dana', () => (folderProgress += 1))
+  const folderId = folders.folderAt('Projects')?.folderId as string
+  const fRoom = folderRoom(folderId)
+  check(dana.room === fRoom && (await A1.api.links(fRoom)).links.map((link) => link.linkId).join() === dana.linkId, "the server lists the folder's link")
+  check(folderProgress > 0, 'making it took a starting point in every room, saying how far it was')
+  let danaEnded = 0
+  const danaPage = await folderGuest(linkAddress(base, dana.linkId, dana.secret), { ended: () => (danaEnded += 1) })
+  guests.push(danaPage)
+  check(danaPage.session.bundle.title === 'Projects' && danaPage.mayEdit, "the guest opens the folder's bundle: its name, to edit", danaPage.session.bundle.title)
+  check(
+    danaPage.noteList().map((item) => item.path).join() === 'Deep/Plan.md,Intro.md',
+    'the guest sees every note of the folder, by its path in it',
+    danaPage.noteList()
+  )
+  const introId = danaPage.noteList().find((item) => item.path === 'Intro.md')?.id as string
+  const intro = await danaPage.openNote(introId)
+  await intro.synced
+  check(intro.text.toString() === 'intro\n![[pic.png]]\n', 'and reads a note of it', intro.text.toString())
+  await A1.vault.userWrite('Projects/Intro.md', 'intro\n![[pic.png]]\nfrom the owner\n')
+  check(await eventually(() => intro.text.toString().endsWith('from the owner\n')), "the owner's edit reaches the guest live", intro.text.toString())
+  danaPage.introduce(intro, { name: 'Dana', color: '#1971c2' })
+  intro.text.insert(intro.text.length, 'from the folder guest\n')
+  const introExpected = 'intro\n![[pic.png]]\nfrom the owner\nfrom the folder guest\n'
+  check(await eventually(() => A1.vault.text('Projects/Intro.md') === introExpected), "the guest's edit reaches the owner's file", A1.vault.text('Projects/Intro.md'))
+  check(await eventually(() => B1.vault.text('Shared/Projects/Intro.md') === introExpected, 15_000), "and the contact's: their device takes the guest's frames as a writer's", B1.vault.text('Shared/Projects/Intro.md'))
+  const ownerIntro = await A1.store?.handle(A1.index?.docIdForPath('Projects/Intro.md') as string)
+  check(
+    await eventually(
+      () => Array.from(ownerIntro?.awareness.getStates().values() ?? []).some((state) => (state as { user?: { name?: string } }).user?.name === 'Dana · guest (for Dana)'),
+      10_000
+    ),
+    "the guest's caret reaches the owner's device, marked with the label of the folder's link"
+  )
+
+  // A new note, then a rename and a move - as a writer of the folder makes them; the folder's devices follow.
+  const madeId = await danaPage.createNote('Ideas/New.md')
+  const made = await danaPage.openNote(madeId)
+  made.text.insert(0, 'made by the guest\n')
+  check(await eventually(() => A1.vault.text('Projects/Ideas/New.md') === 'made by the guest\n', 15_000), "the guest's new note reaches the owner's vault, in the folder", A1.vault.text('Projects/Ideas/New.md'))
+  check(await eventually(() => A2.vault.text('Projects/Ideas/New.md') === 'made by the guest\n', 15_000), "and the owner's other device")
+  check(await eventually(() => B1.vault.text('Shared/Projects/Ideas/New.md') === 'made by the guest\n', 15_000), "and the contact's")
+  check(A1.index?.entry(A1.index?.docIdForPath('Projects/Ideas/New.md') as string)?.folder === folderId, "it is the folder's on the owner's device")
+  danaPage.rename(introId, 'Moved/Intro renamed.md')
+  check(
+    await eventually(() => A1.vault.text('Projects/Moved/Intro renamed.md') === introExpected && A1.vault.text('Projects/Intro.md') === undefined, 15_000),
+    "the guest's rename and move reach the owner's vault"
+  )
+  check(await eventually(() => B1.vault.text('Shared/Projects/Moved/Intro renamed.md') === introExpected, 15_000), "and the contact's")
+  let renameRefused = false
+  try {
+    danaPage.rename(madeId, 'Deep/Plan.md')
+  } catch {
+    renameRefused = true
+  }
+  check(renameRefused, 'a name the folder has already is refused')
+  let climbRefused = false
+  try {
+    await danaPage.createNote('../Outside.md')
+  } catch {
+    climbRefused = true
+  }
+  check(climbRefused && danaPage.noteList().length === 3, 'and so is a path out of the folder')
+
+  // A picture of the folder: read through the folder, from its owner's store, and checked against its hash.
+  check(await eventually(() => danaPage.fileList().some((file) => file.path === 'pic.png'), 15_000), "the guest sees the folder's picture", danaPage.fileList())
+  const pic = danaPage.resolveFile('pic.png', 'Moved/Intro renamed.md')
+  const picBytes = pic ? await danaPage.pictures.content(pic) : null
+  check(picBytes !== null && Buffer.from(picBytes).equals(Buffer.from(PICTURE)), 'and its content, decrypted in the page', picBytes?.length)
+
+  // What the folder's link and its token reach: the folder and its notes, nothing else of the owner's.
+  const danaToken = danaPage.session.token()
+  const asFolderLink = (path: string): Promise<number> => fetch(`${base}${path}`, { headers: { authorization: `Bearer ${danaToken}` } }).then((response) => response.status)
+  check((await asFolderLink(`${API.keys}/${encodeURIComponent(fRoom)}`)) === 200, "the folder link's token reads the folder's keys")
+  check((await asFolderLink(`${API.keys}/${encodeURIComponent(docRoom(introId))}`)) === 200, 'and the ties of a note in it')
+  check((await asFolderLink(`${API.keys}/${encodeURIComponent(room)}`)) >= 400, 'but not a note outside the folder')
+  if (pic) {
+    const picPath = `${API.blobs}/${pic.account}/${pic.vault}/${pic.blob}`
+    check((await asFolderLink(`${picPath}?room=${encodeURIComponent(room)}`)) === 403, 'nor a picture through a room the link does not reach')
+    check((await asFolderLink(picPath)) === 403, 'nor one without naming a room')
+  }
+  let folderNoteLink = false
+  try {
+    await sharing.makeLink(A1.index?.docIdForPath('Projects/Deep/Plan.md') as string, 'read', null, '')
+  } catch {
+    folderNoteLink = true
+  }
+  check(folderNoteLink, 'a note in a shared folder gets no link of its own: the folder is shared through one')
+
+  // A link to read: nothing it holds is sent.
+  const reader = await folders.makeLink('Projects', 'read', null, 'to read')
+  let readerEnded = 0
+  const readerPage = await folderGuest(linkAddress(base, reader.linkId, reader.secret), { ended: () => (readerEnded += 1) })
+  guests.push(readerPage)
+  check(!readerPage.mayEdit && readerPage.noteList().length === 3, "a reading link sees the folder's notes, the guest's own among them")
+  let readerMade = false
+  try {
+    await readerPage.createNote('Reader.md')
+    readerMade = true
+  } catch {
+    readerMade = false
+  }
+  check(!readerMade, 'and makes no note in it')
+  check(
+    await eventually(() => danaPage.noteList().length === 3 && Boolean(danaPage.index.note(madeId)), 10_000),
+    "the guest who edits still reads the folder after the second link's rotation"
+  )
+
+  // Revoked: the folder and every note in it move on; its guest is told, and reads nothing after it.
+  await folders.revokeLink(folderId, dana.linkId)
+  check(await eventually(() => danaEnded > 0), "the revoked folder link's guest is told it ended")
+  check((await A1.api.links(fRoom)).links.map((link) => link.linkId).join() === reader.linkId, 'the server lists the reading link alone')
+  check(await eventually(() => A2.settings?.shareLink(dana.linkId) === null), 'and the account no longer records it')
+  await A1.vault.userWrite('Projects/Deep/Plan.md', 'deep plan\nafter the revocation\n')
+  const deepId = readerPage.noteList().find((item) => item.path === 'Deep/Plan.md')?.id as string
+  const deep = await readerPage.openNote(deepId)
+  check(await eventually(() => deep.text.toString().endsWith('after the revocation\n')), 'the other link reads on under the epoch the revocation moved to', deep.text.toString())
+  check(await eventually(() => B1.vault.text('Shared/Projects/Deep/Plan.md') === 'deep plan\nafter the revocation\n', 15_000), 'and so does the contact')
+  check(!(await danaPage.openNote(deepId).then((note) => note.synced.then(() => note.text.toString()), () => '')).includes('after the revocation'), 'the revoked guest reads nothing written after it')
+
+  // Ended on time on another device of the account, which knows the link only from the account's settings.
+  const briefFolder = await folders.makeLink('Projects', 'read', Date.now() + 1_500, 'brief')
+  check(await eventually(() => A2.settings?.shareLink(briefFolder.linkId) !== null), 'the other device has the brief folder link recorded')
+  await delay(1_700)
+  check((await A2.sharing.revokeExpiredLinks()) === 1, "the owner's other device revokes the folder's link whose time ran out")
+  check(!(await A1.api.links(fRoom)).links.some((link) => link.linkId === briefFolder.linkId), 'the server no longer lists it')
+
+  // The folder's share ended: its links end with it, and the account's records of them go.
+  check(A1.settings?.shareLink(reader.linkId) !== null, 'the reading link is recorded before the share ends')
+  await folders.end(folderId)
+  check(await eventually(() => readerEnded > 0), "ending the folder's share ends its link, and its guest hears so")
+  check(A1.settings?.shareLink(reader.linkId) === null, "and the account's record of it goes")
+  const readerKeys = (await linkFromAddress(`/s/${reader.linkId}`, `#${reader.secret}`))?.keys
+  check(readerKeys !== undefined && (await refused(() => LinkSession.open(base, readerKeys, http))), 'the ended link signs in no more')
+
+  // --- offline: what a guest's browser keeps (1.0.10) -------------------------------------
+  // The guest's rooms in IndexedDB - fake-indexeddb here, as in test:join -, the devices' in memory as ever.
+  {
+    const { indexedDB: fakeIndexedDb, IDBKeyRange: fakeKeyRange } = await import('fake-indexeddb')
+    const globals = globalThis as unknown as Record<string, unknown>
+    globals.indexedDB = fakeIndexedDb
+    globals.IDBKeyRange = fakeKeyRange
+    ;(globals.window as Record<string, unknown>).indexedDB = fakeIndexedDb
+  }
+  // An address nothing answers at: the network gone.
+  const nowhere = 'http://127.0.0.1:9'
+  const nowhereSocket = 'ws://127.0.0.1:9'
+  await A1.vault.userCreate('Offline.md', 'kept\n')
+  const offlineDoc = await (async () => {
+    check(await eventually(() => Boolean(A1.index?.docIdForPath('Offline.md'))), 'the owner has a note for the offline guest')
+    return A1.index?.docIdForPath('Offline.md') as string
+  })()
+  const erin = await sharing.makeLink(offlineDoc, 'write', Date.now() + 30 * DAY, 'for Erin')
+  const erinKeys = (await linkFromAddress(`/s/${erin.linkId}`, `#${erin.secret}`))?.keys
+  if (!erinKeys) throw new Error('no keys for the offline link')
+  const erinRooms: string[] = []
+  const erinStorage = browserStorage(erin.linkId, {
+    rooms: () => erinRooms,
+    remember: (room: string) => void (erinRooms.includes(room) || erinRooms.push(room))
+  })
+  const erinOnline = await LinkSession.open(base, erinKeys, http)
+  const erinSignIn = erinOnline.kept
+  let erinPage = await OpenShare.open(erinOnline, socketBase, {}, erinStorage)
+  await erinPage.synced
+  check(erinPage.persisted && erinPage.text.toString() === 'kept\n' && erinRooms.join() === docRoom(offlineDoc), "the guest's browser keeps the note's room")
+  await erinPage.close()
+
+  // Opened again with no network: from what the last sign-in handed out, the note as it was kept.
+  const erinOffline = await LinkSession.resume(nowhere, erinKeys, http, erinSignIn)
+  check(!erinOffline.signedIn && erinOffline.bundle.title === 'Offline' && erinOffline.role === 'write', 'offline, the link opens from its kept sign-in: no token, the bundle opened with the secret alone')
+  erinPage = await OpenShare.open(erinOffline, nowhereSocket, {}, erinStorage)
+  check(erinPage.known && erinPage.text.toString() === 'kept\n', 'the note is there at once, as this browser kept it', erinPage.text.toString())
+  erinPage.text.insert(erinPage.text.length, 'written offline\n')
+  check(erinPage.unsent, 'what the guest typed waits')
+  await erinPage.close()
+  check((await readKeptNote(erin.linkId, docRoom(offlineDoc)))?.unsent === true, 'and is kept in the browser, unsent, after the page closed')
+
+  // Back online: opened from the kept sign-in, the first connection signs in, and what waited goes out.
+  const erinBack = await LinkSession.resume(base, erinKeys, http, erinSignIn)
+  erinPage = await OpenShare.open(erinBack, socketBase, {}, erinStorage)
+  guests.push(erinPage)
+  check(erinPage.text.toString() === 'kept\nwritten offline\n', 'reopened, the page shows what was typed offline before anything came')
+  check(
+    await eventually(() => A1.vault.text('Offline.md') === 'kept\nwritten offline\n', 15_000),
+    'once online, what the guest typed offline reaches the owner',
+    A1.vault.text('Offline.md')
+  )
+  check(await eventually(() => !erinPage.unsent), 'and nothing waits any more')
+  check(erinBack.signedIn, 'the session signed in on its own once the server answered')
+
+  // The server holds another log than the browser stood on (invariant 19): a fingerprint of its last frame that does
+  // not match stands for a server restored from a backup.
+  await erinPage.close()
+  {
+    const doc = new Y.Doc()
+    const store = openIndexedDb(roomDatabase(erin.linkId, docRoom(offlineDoc)), doc)
+    await store.whenSynced
+    const cursor = await LocalCursor.load(store)
+    cursor.lastHash = 'f'.repeat(32)
+    cursor.lastContent = 'another log'
+    await cursor.flush()
+    await store.destroy()
+    doc.destroy()
+  }
+  await A1.vault.userWrite('Offline.md', 'kept\nwritten offline\nthe owner again\n')
+  let erinDiverged = 0
+  erinPage = await OpenShare.open(await LinkSession.open(base, erinKeys, http), socketBase, { diverged: () => (erinDiverged += 1) }, erinStorage)
+  check(await eventually(() => erinDiverged > 0 && erinPage.held), "a log other than the one kept is held, and the page told", erinDiverged)
+  check(erinPage.guestVersion === 'kept\nwritten offline\n', "the guest's version is the note as the browser had it before", erinPage.guestVersion)
+  erinPage.text.insert(0, 'held ')
+  await delay(1_500)
+  check(!A1.vault.text('Offline.md')?.includes('held'), 'nothing typed while held reaches the server')
+  await erinPage.close()
+  erinPage = await OpenShare.open(await LinkSession.open(base, erinKeys, http), socketBase, {}, erinStorage)
+  check(
+    erinPage.held && erinPage.guestVersion === 'kept\nwritten offline\n',
+    'reloaded while held, the note is still held, and the version offered is still the one from before',
+    erinPage.guestVersion
+  )
+  await erinPage.takeServers()
+  await erinPage.close()
+  erinPage = await OpenShare.open(await LinkSession.open(base, erinKeys, http), socketBase, {}, erinStorage)
+  guests.push(erinPage)
+  await erinPage.synced
+  check(!erinPage.held && erinPage.text.toString() === 'kept\nwritten offline\nthe owner again\n', "the server's version taken, the note is the server's", erinPage.text.toString())
+
+  // Ended, with something typed that never went out: the browser still shows it, and keeps it until removed.
+  await erinPage.close()
+  const erinLast = await OpenShare.open(await LinkSession.resume(nowhere, erinKeys, http, erinSignIn), nowhereSocket, {}, erinStorage)
+  erinLast.text.insert(erinLast.text.length, 'never sent\n')
+  await erinLast.close()
+  await sharing.revokeLink(offlineDoc, erin.linkId)
+  check(await refused(() => LinkSession.open(base, erinKeys, http)), 'the revoked link signs in no more')
+  let erinEnded = 0
+  const erinGone = await OpenShare.open(await LinkSession.resume(base, erinKeys, http, erinSignIn), socketBase, { ended: () => (erinEnded += 1) }, erinStorage)
+  check(await eventually(() => erinEnded > 0), 'opened from what was kept, the page hears the link ended')
+  check(erinGone.text.toString().endsWith('never sent\n') && erinGone.unsent, 'and still shows what the guest typed, unsent', erinGone.text.toString())
+  await erinGone.close()
+  await deleteKept(erin.linkId, docRoom(offlineDoc))
+  check((await readKeptNote(erin.linkId, docRoom(offlineDoc)))?.text === '', 'removed from this browser, nothing of it is kept')
+
+  // A folder: a note written in offline is sent once the folder opens online, before the guest opens that note again.
+  await A1.vault.userCreate('Travel/Route.md', 'route\n')
+  check(await eventually(() => Boolean(A1.index?.docIdForPath('Travel/Route.md'))), 'the owner has a folder for the offline guest')
+  const fern = await folders.makeLink('Travel', 'write', Date.now() + 30 * DAY, 'for Fern')
+  const fernKeys = (await linkFromAddress(`/s/${fern.linkId}`, `#${fern.secret}`))?.keys
+  if (!fernKeys) throw new Error('no keys for the offline folder link')
+  const fernRooms: string[] = []
+  const fernStorage = browserStorage(fern.linkId, {
+    rooms: () => fernRooms,
+    remember: (room: string) => void (fernRooms.includes(room) || fernRooms.push(room))
+  })
+  const fernSession = await LinkSession.open(base, fernKeys, http)
+  let fernPage = await OpenFolder.open(fernSession, socketBase, {}, fernStorage)
+  await fernPage.synced
+  const routeId = fernPage.noteList().find((item) => item.path === 'Route.md')?.id as string
+  const route = await fernPage.openNote(routeId)
+  await route.synced
+  await fernPage.close()
+  fernPage = await OpenFolder.open(await LinkSession.resume(nowhere, fernKeys, http, fernSession.kept), nowhereSocket, {}, fernStorage)
+  check(fernPage.known && fernPage.noteList().some((item) => item.path === 'Route.md'), 'offline, the folder opens as this browser kept it')
+  const routeOffline = await fernPage.openNote(routeId)
+  check(routeOffline.known && routeOffline.text.toString() === 'route\n', 'and its note too')
+  routeOffline.text.insert(routeOffline.text.length, 'by the coast\n')
+  let refusedOffline = false
+  try {
+    await fernPage.createNote('New offline.md')
+  } catch {
+    refusedOffline = true
+  }
+  check(refusedOffline, 'offline, no new note is made: its room is made on the server first')
+  await fernPage.close()
+  fernPage = await OpenFolder.open(await LinkSession.open(base, fernKeys, http), socketBase, {}, fernStorage)
+  guests.push(fernPage)
+  check(
+    await eventually(() => A1.vault.text('Travel/Route.md') === 'route\nby the coast\n', 15_000),
+    'online again, the note written offline is sent without being opened',
+    A1.vault.text('Travel/Route.md')
+  )
+
   // --- the page, as the server serves it ------------------------------------------------
   const page = await fetch(`${base}/s/${second.linkId}`)
   const policy = page.headers.get('content-security-policy') ?? ''
@@ -250,6 +583,11 @@ try {
   check(page.headers.get('referrer-policy') === 'no-referrer' && page.headers.get('x-content-type-options') === 'nosniff', 'with no referrer and no sniffing')
   const script = await fetch(`${base}/s/app.js`)
   check(script.status === 200 && (script.headers.get('content-type') ?? '').startsWith('text/javascript') && Boolean(script.headers.get('content-security-policy')), 'the script is served as a script, under the same headers')
+  const worker = await fetch(`${base}/s/sw.js`)
+  check(
+    worker.status === 200 && (worker.headers.get('content-type') ?? '').startsWith('text/javascript') && Boolean(worker.headers.get('content-security-policy')),
+    'the service worker is served as a script, under the same headers, where its scope is the page'
+  )
   const icon = await fetch(`${base}/s/icon.svg`)
   check(icon.status === 200 && (icon.headers.get('content-type') ?? '').startsWith('image/svg+xml'), 'the page has an icon of its own, so a browser asks for no /favicon.ico')
   check(

@@ -17,6 +17,8 @@ import { gateApp } from './guard.js'
 import {
   VAULT_DELETE_GRACE_MS,
   roomKind,
+  docRoom,
+  folderRoom,
   roomSubject,
   type AccountBundle,
   type OwnerVaultDeleted,
@@ -3072,10 +3074,43 @@ export default class MycelPlugin extends Plugin {
       return
     }
     if (entry?.folder) {
-      new Notice('This note is in a shared folder; sharing a folder through a link follows in a later version.')
+      new Notice('This note is in a shared folder: share the folder through a link instead, from its menu.')
       return
     }
-    new ShareLinkModal(this.app, this.sharing, note.file, note.docId).open()
+    const sharing = this.sharing
+    const docId = note.docId
+    new ShareLinkModal(this.app, sharing, {
+      kind: 'note',
+      name: note.file.basename,
+      room: () => docRoom(docId),
+      make: (role, expires, label) => sharing.makeLink(docId, role, expires, label),
+      revoke: (linkId) => sharing.revokeLink(docId, linkId),
+      pictures: this.attachments?.isReady
+        ? { get: () => sharing.attachmentsShared(docId), set: (shared) => sharing.setAttachmentsShared(docId, shared) }
+        : undefined
+    }).open()
+  }
+
+  /** A folder of this vault's through a link (1.0.10): made a shared folder first if it is none yet. */
+  private openShareFolderLink(path: string): void {
+    const folders = this.folders
+    if (!folders || !this.sharing || !this.store?.ready) {
+      new Notice(this.settings.username ? 'Mycel is not connected yet.' : 'Sign in to Mycel first.')
+      return
+    }
+    new ShareLinkModal(this.app, this.sharing, {
+      kind: 'folder',
+      name: path.slice(path.lastIndexOf('/') + 1),
+      room: () => {
+        const shared = folders.folderAt(path)
+        return shared ? folderRoom(shared.folderId) : null
+      },
+      make: (role, expires, label, progress) => folders.makeLink(path, role, expires, label, progress),
+      revoke: async (linkId) => {
+        const shared = folders.folderAt(path)
+        if (shared) await folders.revokeLink(shared.folderId, linkId)
+      }
+    }).open()
   }
 
   /**
@@ -3193,7 +3228,7 @@ export default class MycelPlugin extends Plugin {
       }
     } else {
       actions.push({ title: 'Share…', icon: 'share-2', run: () => this.openShare(file) })
-      // A note of a shared folder is shared through the folder's link, which comes with folders (1.1, stage 3).
+      // A note of a shared folder is shared through the folder's link (1.0.10).
       if (!inFolder) actions.push({ title: 'Share via link…', icon: 'link', run: () => this.openShareLink(file) })
       if (entry?.shared && !inFolder) actions.push({ title: 'Who has access', icon: 'users', run: () => this.openAccess(file) })
     }
@@ -3224,6 +3259,7 @@ export default class MycelPlugin extends Plugin {
     const around = folders.placeOf(`${path}/x`)
     if (!shared && around) return []
     const actions: MenuAction[] = [{ title: shared ? 'Share the folder again…' : 'Share the folder…', icon: 'share-2', run: () => this.openShareFolder(path) }]
+    actions.push({ title: 'Share via link…', icon: 'link', run: () => this.openShareFolderLink(path) })
     if (shared) actions.push({ title: 'Who has the folder', icon: 'users', run: () => this.openFolderAccess(path) })
     return actions
   }
