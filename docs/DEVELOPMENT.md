@@ -70,7 +70,11 @@ releases and images follow once all of them passed. A suite that is added goes i
   starts each once and publishes them to `ghcr.io/johnnyjack123/mycel-server` and `mycel-backup` as `edge`.
 - **A release is made from a minor version alone** (`1.1.0`, no `v`), after the audit before it: the tag publishes the
   release Obsidian's community directory installs from, with the same files, and the images as `latest`, `1.1.0` and
-  `1.1`. Patches between releases reach only whoever installs `latest-build` or pulls `edge`.
+  `1.1`. Patches between releases reach only whoever installs `latest-build` or pulls `edge`. The release's notes start
+  with the server settings new since the release before, if any, and the installer's commands that add them
+  (`node scripts/settings.mjs notes 1.1.0` shows them beforehand); a setting is new when `docs/server.env` or
+  `docs/backup.env` did not name it then. `node scripts/settings.mjs check`, in the build job, makes sure every setting
+  an installer writes or a compose file reads is named there.
 - Every change that is installed gets a new version, the same in every `package.json` and the plugin's
   `manifest.json` and `versions.json`. The copies at the repository's root, which Obsidian reads to know what to install,
   change only for a release: tag the release branch's last commit, and merge it once the release is out (`CLAUDE.md`,

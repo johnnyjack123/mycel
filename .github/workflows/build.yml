@@ -50,6 +50,14 @@ jobs:
       - name: Bundle load self-test
         run: npm run test:load
 
+      # A release's notes list the server settings new since the last one, read from docs/server.env and
+      # docs/backup.env: every setting an installer writes or a compose file reads must be named there.
+      - name: Server settings and installers
+        run: |
+          node scripts/settings.mjs check
+          bash -n install/server.sh
+          bash -n install/backup.sh
+
       # Obsidian takes the version to install from the root's manifest.json and fetches that release: the tag, both
       # manifests and the root's versions.json must say the same.
       - name: Release matches the manifests
@@ -231,13 +239,20 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # The tags, for the settings new since the release before.
+      - uses: actions/checkout@v7
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          fetch-depth: 0
+
       - uses: actions/download-artifact@v7
         with:
           name: release
           path: release
 
       # A tag is a real release. The loose files sit next to the zip because
-      # that is what Obsidian's community plugin flow and BRAT look for.
+      # that is what Obsidian's community plugin flow and BRAT look for. Its notes start with the server settings
+      # new since the release before, if there are any, and how to add them: running the installer again.
       - name: Publish tagged release
         if: startsWith(github.ref, 'refs/tags/')
         env:
@@ -252,7 +267,12 @@ jobs:
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" "${files[@]}" --clobber
           else
-            gh release create "$TAG" --title "$TAG" --generate-notes "${files[@]}"
+            notes=$(node scripts/settings.mjs notes "$TAG")
+            if [ -n "$notes" ]; then
+              gh release create "$TAG" --title "$TAG" --notes "$notes" --generate-notes "${files[@]}"
+            else
+              gh release create "$TAG" --title "$TAG" --generate-notes "${files[@]}"
+            fi
           fi
 
       # Every push to main refreshes one rolling pre-release instead of piling up

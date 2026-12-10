@@ -8,6 +8,57 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.0 - released (2026-12-05)
 
+- **1.0.12** (2026-12-10, branch `feat/installer-update`; not released) - **The installers: a version to choose, and a
+  `.env` brought up to date** (the user's wish). The plugin and the servers are as in 1.0.11.
+  - **Which version runs** is a setting now: `MYCEL_TAG` for the sync server, `MYCEL_BACKUP_TAG` for the backup server,
+    which the compose files put into the image's name (`latest` unless set). The installers ask for it:
+    - *stable*, the newest release;
+    - *newest*, the image's `edge`, every push to `main`;
+    - or a release's version, such as `1.1`.
+
+    Before, both compose files named `latest`, and running `edge` meant editing them.
+  - **Run again, an installer brings the `.env` up to date.** It keeps every setting and asks only about those the
+    `.env` lacks, then adds them below the others under a line saying when.
+    - Every setting is a pair of functions, one that asks and one that writes, in a list that says which key shows it
+      is there. A new setting is added to that list, and every installation that runs the installer again is asked
+      about it. Before, a kept `.env` was asked about links alone, by a branch of its own.
+    - A setting a hand-made `.env` names in a comment counts as there: `docs/server.env` leaves the optional ones
+      commented out.
+    - The version is asked on every run, the current one suggested, and replaced in its line if changed: running the
+      installer again is also how a server changes between stable and newest.
+    - A copy of the `.env` as it was is kept before the first change.
+    - In a folder the sync server and the backup server share, the `.env` is always kept. Before, the sync server's
+      installer could write it anew and drop the backup server's settings. A backup server installed beside a sync
+      server running newest is suggested newest.
+    - Reinstalled, an installer fetches the image and restarts the server, and offers no invite code or invitation.
+  - **A release's notes list the server settings new since the release before** (`scripts/settings.mjs notes`): read
+    from `docs/server.env` and `docs/backup.env` at both tags, each with the comment above it, marked when compose
+    requires it, followed by the installer's two commands. The publish job puts them at the top of the notes GitHub
+    generates.
+  - **The settings are named everywhere** (`scripts/settings.mjs check`, in the build job, with `bash -n` on both
+    installers): every key an installer writes is read by its compose file, and every key a compose file reads is in
+    its sample. `docs/backup.env` lacked `MYCEL_BACKUP_ALLOW_HOSTS`; it is there now.
+  - README, `docs/SERVER.md` and `docs/BACKUP.md` say how to bring a `.env` up to date, and name the two new settings.
+  - Verified: both installers run in Git Bash with scripted answers, the settings written to a file of another name
+    (`MYCEL_ENV_FILE`), without Docker and with a stand-in for `docker` that logs its calls:
+    - fresh, *newest* with links and an address;
+    - again, switched to *stable* - the one line replaced, the copy beside it -, and once more with nothing asked but
+      the version and nothing changed;
+    - over `docs/server.env` of 1.0.1, made by hand: only the version, links and the address asked and added;
+    - over a file the installer of 1.0.1 wrote: the same;
+    - the guests' address refused with another scheme and with a `?`, its trailing slashes dropped;
+    - versions `foo`, `1..1`, `1.` and `11` refused, `1.1` taken;
+    - the backup server added beside the sync server: its settings added and `PUID` kept, *newest* suggested; both
+      installers run again there, the `.env` kept without asking;
+    - the sync server added to a backup server's folder: every setting asked but `PUID`, then *Start the server now?*
+      and the invite code made;
+    - a sync server's `.env` written anew on request, the old one kept as a copy;
+    - with the stand-in: fresh, `compose pull`, `up -d` and `mycel invite`; run again, *Fetch the image and restart
+      the server now?*, `pull` and `up -d` and no invite code; the backup server's the same with its compose file.
+    - `settings.mjs notes 1.1.0` lists `MYCEL_TAG`, `MYCEL_LINKS` and `MYCEL_PUBLIC_URL` against 1.0.1, and
+      `MYCEL_BACKUP_TAG` and `MYCEL_BACKUP_ALLOW_HOSTS`.
+    - Not run here: the installers with a real Docker, which the laptop does not have, and the notes in a real release.
+
 - **1.0.11** (2026-12-10, branch `feat/link-export`; not released) - **1.1, stage 5: export, and links for the operator**
   (`docs/PHASE9.md`, L9, Q2). Page, installer and documents; the server and the plugin are as in 1.0.10.
   - **Download as Markdown and Print / save as PDF** above a note opened through a link, and beside a folder's note,

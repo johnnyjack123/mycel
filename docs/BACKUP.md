@@ -52,7 +52,11 @@ bash install-backup.sh
 
 It downloads `docker-compose.backup.yml`, asks for every setting below with an explanation and a default, writes them to
 a `.env` readable only by you, and starts the backup server and makes the first invitation if you like. In the sync
-server's folder it adds its settings to that `.env`, changing nothing in it.
+server's folder it adds its settings to that `.env`, changing nothing in it. It asks which version to run: *stable*, the
+newest release, or *newest*, every push to `main` (the image's `edge`) - beside a sync server that runs it, that one is
+suggested. Run again in the same folder, it brings the `.env` up to date as the sync server's installer does
+(`docs/SERVER.md`): it keeps every setting, asks only about those it lacks and which version to run, and restarts the
+backup server if you like.
 
 **By hand**: two files from this repository, `docker-compose.backup.yml` and `docs/backup.env`.
 
@@ -108,10 +112,12 @@ The operator's commands, all through `docker compose -f docker-compose.backup.ym
 The running backup server takes each of them up within seconds.
 
 Updating: `docker compose -f docker-compose.backup.yml pull && docker compose -f docker-compose.backup.yml up -d`. Like the
-sync server's, the image's `latest` moves only with a release (a minor version); `edge` is what `main` builds.
+sync server's, the image's `latest` moves only with a release (a minor version); `edge` is what `main` builds. When a
+release's notes list new server settings, run the installer again instead: it adds them and restarts the backup server.
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `MYCEL_BACKUP_TAG` | `latest` | The image run: `latest`, the newest release; `edge`, every push to `main`; or a release, `1.1` or `1.1.0`. |
 | `MYCEL_SERVER` | — (required) | The sync server, `wss://…` as devices are given it - or any address this container reaches it by (see "When connecting fails"). |
 | `MYCEL_BACKUP_NAME` | the host name | What devices are shown it as. |
 | `MYCEL_BACKUP_ALLOW_HOSTS` | none | Hosts in the backup server's own network a backup task may name as its cloud location - a NAS with a rest-server, `nas.lan,192.168.1.20`. Every other location that names, or resolves to, a private, loopback or link-local address is refused before restic starts (0.9.9): whoever is paired here writes the task, and restic would knock on any address in this network for them. |
