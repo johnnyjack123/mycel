@@ -39,6 +39,10 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
     installers): every key an installer writes is read by its compose file, and every key a compose file reads is in
     its sample. `docs/backup.env` lacked `MYCEL_BACKUP_ALLOW_HOSTS`; it is there now.
   - README, `docs/SERVER.md` and `docs/BACKUP.md` say how to bring a `.env` up to date, and name the two new settings.
+  - `test:link` failed once in CI ("The folder has no such note"). Its offline folder case looked up a note on the
+    folder's page right after the page caught up. The owner's device writes a new note into the folder's document only
+    once its events settled, which can be after the link was made. A race in the test, not in the page: it now waits
+    until the page lists the note.
   - Verified: both installers run in Git Bash with scripted answers, the settings written to a file of another name
     (`MYCEL_ENV_FILE`), without Docker and with a stand-in for `docker` that logs its calls:
     - fresh, *newest* with links and an address;
