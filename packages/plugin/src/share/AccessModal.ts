@@ -1,6 +1,6 @@
 import { App, Modal, Setting, type ButtonComponent, type TFile } from 'obsidian'
 import { Notice } from '../notices.js'
-import { linkAddress, type LinkInfo, type ShareMembersResponse, type ShareRole } from '@mycel/shared'
+import { docRoom, linkAddress, type LinkInfo, type ShareMembersResponse, type ShareRole } from '@mycel/shared'
 import { busy } from '../busy.js'
 import type { Sharing } from './Sharing.js'
 import { renderLinkRows } from './ShareLinkModal.js'
@@ -109,7 +109,7 @@ export class AccessModal extends Modal {
     if (this.sharing.isOthers(this.docId)) return null
     try {
       const base = await this.sharing.linkBase()
-      return base ? { base, ...(await this.sharing.linksOf(this.docId)) } : null
+      return base ? { base, ...(await this.sharing.linksOf(docRoom(this.docId))) } : null
     } catch (error) {
       log.warn(`${this.file.path}: listing its links failed`, error)
       return null

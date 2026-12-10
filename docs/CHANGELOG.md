@@ -8,6 +8,98 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.0 - released (2026-12-05)
 
+- **1.0.10** (2026-12-10, branch `feat/link-folders`; not released) - **1.1, stages 3 and 4: a shared folder through a
+  link, pictures, and the page offline** (`docs/PHASE9.md`, L1, L4, L5, L8). Server, plugin and page. Both stages in one
+  version: they changed the same files of the page, and the user tries them together.
+  - **Making one:** *Share via link…* in a folder's menu, to read or to edit, as for a note. A folder not shared yet becomes
+    one with no members. The window counts the notes as their starting points are taken. On the server the link is a
+    member of the folder's room (`meta.links` of the `fld:` room). Its key is the folder's current epoch, sealed to it,
+    with the owner's writer certificate for a link that edits. It starts where the making moved the folder and each of
+    its notes (`from`), without history as every link (Q1). It reaches every note whose meta names the folder, from that
+    place on (`linkAccess`), and nothing else: no note outside the folder, no `idx:` or `set:` room.
+  - **A note in a shared folder has no link of its own:** "share the folder through a link instead". Its keys derive from
+    the folder's (invariant 28), and a link of its own would have needed them sealed apart.
+  - **Revoking** is a rotation of the folder, every note in it named, excluding the link (`Folders.revokeLink`,
+    `checkFolderRotation` with the link leaving). The other links and the members read on under the new epoch, and the
+    revoked guest reads nothing written after it. The owner's devices revoke an expired folder link as a note's
+    (`revokeExpired`). Ending the folder's share ends its links, and the account forgets their records.
+  - **The folder's access window** lists its links beside the people, with *Copy* and *Revoke*. A folder shared only
+    through links is no longer "only you", and can be stopped sharing.
+  - **The page** shows a folder as Obsidian does: its notes, subfolders and pictures as a tree on the left, a drawer on a
+    phone, the note open on the right. A guest who may edit:
+    - creates a note, its folders by its path (`Days/Sunday`). The id is from the folder's key and the first generation
+      the folder's document does not know (invariant 5). The note is registered as one of the folder's, owned by its
+      owner (`subscribe` with the folder), and written into the folder's document only once the server took it;
+    - renames or moves a note inside the folder;
+    - deletes nothing (L4). A name taken, regardless of case (`pathKey`), or a path out of the folder is refused with a
+      word under the field (`notePathProblem`, invariant 31).
+    Someone else's rename moves the open note's title along; a note moved out of the folder or deleted closes.
+  - **Pictures, read-only (L5):** a note's embedded pictures (`![[map.png]]`, `![](map.png)`) are shown below the line
+    that names them (`view/embeds.ts`). A folder's pictures can also be opened from the tree. They come only from the
+    share's own files, resolved as Obsidian would within the folder, or by the note's list for a note shared with its
+    files. An address with a scheme is never asked. Read through the blob routes with the link's token, the room named
+    (`?room=`), and allowed only for a blob that room's list names (`canReadBlob` for the link's principal). Each is
+    decrypted and checked by its hash in the browser, 25 MB at most, and shown from a `blob:` address, which the
+    policy allows. *Share via link…* for a note has a switch, *Show its pictures*: the note's files going along, the same
+    choice as for contacts.
+  - **The guest's list at `/s/`** says which shares are folders.
+  - Verified by `test:link`, extended: a folder shared with a contact and through a link.
+    - The guest reads and edits, and the owner's devices and the contact see the edits. The caret is marked
+      "Dana · guest (for Dana)".
+    - The guest creates `Ideas/New.md`, which reaches every device, and renames a note. A name taken and a path climbing
+      out are refused.
+    - The folder's picture and a shared note's picture are read and match their bytes.
+    - The token reaches the folder's keys and its notes, not a note outside it, and no picture through a room that does
+      not list it.
+    - A note in the folder gets no link of its own, and a reading link creates nothing.
+    - Revoked: the guest is told, the other link and the contact read on, and the revoked guest reads nothing written
+      after. An expired folder link is revoked by the other device. Ending the folder's share ends the remaining link.
+  - Looked at in a headless Edge, against a demo server: the tree, a note with its picture, a new note in a subfolder, a
+    rename, a name taken, a picture opened, and on a phone's width the drawer closing when a note is picked. No console
+    message beyond the connection's, and no policy violation.
+  - **Offline (stage 4, L8).** The guest's browser keeps every room a link opened in IndexedDB, one database per room
+    (`mycel-guest/<linkId>/<room>`, `web/src/core/storage.ts`). It holds the document, the outbox and the place in the
+    log with both fingerprints, through the plugin's own `LocalCursor` and y-indexeddb: a change typed is in the browser
+    before it counts (invariant 15). The guest vault keeps the last sign-in's sealed bundle (`signIn`) and the rooms kept
+    (`rooms`).
+    - **Opened offline**, the link opens from the kept sign-in (`LinkSession.resume`): the bundle opens with the secret
+      alone, and the page has no token. A note or folder this browser held as the server sent it is shown at once
+      (`known`). Never an empty document the server has not sent yet (invariant 10). Its keys are asked for with its
+      first frame, and the first connection signs in.
+    - **The service worker** (`web/src/sw.ts`, served at `/s/sw.js`) keeps the page's files per build, all at once, and
+      answers from them only when the network does not; it answers nothing else - no key, picture or socket. A new
+      version is said at the bottom of the page, and swapped in only when the guest reloads.
+    - **A banner while offline** for longer than three seconds: "Offline - your changes to 2 notes are kept in this
+      browser and sent once you are back online". Where the browser keeps nothing, it says to keep the page open, and
+      the page asks before it is left.
+    - **A folder's notes written in on an earlier visit** are opened at the folder's start, so they are sent without the
+      guest opening them again. No new note is made offline: its room is made on the server first.
+    - **The server holds another log** (a backup restored, invariant 19): the room is held, nothing is sent, and a window
+      over everything offers the guest's version as Markdown - the note as the browser had it when it last met the
+      server -, then takes the server's: what the browser held of the room goes, and the page opens again. A link that
+      may only read takes the server's without asking.
+    - **A link that ended** opens from what was kept, read only, and the banner offers what never reached the server as
+      Markdown. *Remove from this browser* deletes every room kept, after offering the same.
+    - **Closing writes the outbox before the document goes:** y-indexeddb closes the database with the document, and the
+      outbox written after that was lost (found by the new tests).
+    - Verified by `test:link`, its guests' rooms in fake-indexeddb:
+      - opened again with no network: the note at once, from the kept sign-in;
+      - typed offline, kept after the page closed, sent once online, the session signing in by itself;
+      - a log whose last frame does not match: held, the page told, the guest's version the one from before, nothing
+        typed meanwhile sent; reloaded, still held, the version offered still the one from before (kept in the room:
+        once caught up, the document holds both); and the server's taken;
+      - an ended link showing what was never sent;
+      - a room removed;
+      - a folder opened offline with its note, no note made offline, and the note written offline sent without being
+        opened;
+      - `sw.js` served as a script under the page's headers.
+    - Looked at in a headless Edge with the network switched off. Reloaded offline, the page came from the worker and
+      the folder and its note from IndexedDB, with the banner. What was typed survived another reload. Back online the
+      page signed in by itself (`4401`, then a token) and the owner's file had the text. And the window of another log:
+      the guest typed, the fingerprint of their acknowledged frame was changed in the browser's database, and opened
+      again the note was held - the window on a desktop and a phone, *Download Friday.md*, and the server's version
+      taken. A fingerprint changed where only the link's starting snapshot had come is no other log, and was rightly
+      not held (invariant 19: a snapshot reaching the place is compaction).
 - **1.0.9** (2026-12-10, branch `fix/storage-lost`; not released) - **databases the system closed, noticed.** Plugin only.
   - **Found by the user** on an iPad with 1.0.1 and the cause confirmed with them. The joining window was left open for two
     days, Obsidian in the background (not closed), the iPad at its memory limit. On coming back, the log had three

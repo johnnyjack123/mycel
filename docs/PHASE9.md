@@ -288,6 +288,40 @@ release.
 - **The page's editor is still the text as written**, highlighted; hiding the marks as Obsidian's live preview does is
   still left for later.
 
+**Stage 3, 1.0.10** (2026-12-10, `docs/CHANGELOG.md`):
+
+- **A folder link holds the folder's key of the epoch it was made in, and every later one** - never a note's key apart.
+  Notes derive theirs from it under each epoch's tie (`folderKeys.doc`, invariant 28), on the page as in the plugin
+  (`LinkFolderKeys`, `LinkFolderNoteCrypto`). The server keeps where the link starts in each note (`meta.folder.from`),
+  set when the link is made, as for a member who joined without history.
+- **A note in a shared folder gets no link of its own.** Its keys come from the folder's; a link of its own would need
+  them sealed apart, and the folder's rotations would have to name it. Sharing the folder through a link is the way.
+- **Making a folder link shares a folder not shared yet**, with no members: the link is a member of the folder's room,
+  which has to exist for it.
+- **Creating a note is written into the folder's document only once the server took the note's room.** A guest's note is
+  registered as the folder's, owned by its owner, exactly as a member's (`subscribe` with the folder); entered first, a
+  refusal would have left a name in the folder that no note answers.
+- **Pictures are read through the room that lists them** (`?room=` on the blob routes): a folder's `files`, a note's
+  attachment list. The server checks the list (`canReadBlob` for `link:<id>`) - the same check as for members. A note
+  shared through a link shows its pictures only when its files go along, the owner's one choice for everyone in it.
+  *Share via link…* now has that switch.
+- **Ending a folder's share ends its links**, and *Replace all keys* ends every link as before: its secret lay in the
+  settings whoever took them may have read.
+
+**Stage 4, also 1.0.10** (2026-12-10): it changed the same files of the page as stage 3, and the user tries them together.
+
+- **One database per room** (`mycel-guest/<linkId>/<room>`), not one per link: a room the server's version replaces is
+  deleted alone. The guest vault lists the rooms kept, since not every browser lists its databases.
+- **The kept sign-in is the sealed bundle as the server handed it out**, never the opened one: it opens only with the
+  link, as on the server.
+- **Shown at once only what the server sent before** (`cursor.syncedAt`). A room the browser never held waits for the
+  server, as ever (invariant 10).
+- **The guest's version, when the server holds another log, is the note as the browser had it when it last met the
+  server** - taken at every connection, before anything of it is applied: once caught up, the document holds both.
+- **A new note needs the server**: its room is made there before the folder names it (stage 3), which offline cannot be.
+- **The service worker answers only when the network does not**, from the files of its own build. Online, every file
+  comes from the server, so a page never runs an old build without knowing; it holds nothing of a note.
+
 ## Later
 
 - **Taking links into an account - optional, no version** (the user, 2026-12-06: only an addition). Someone

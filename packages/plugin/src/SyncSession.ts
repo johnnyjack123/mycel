@@ -388,6 +388,7 @@ export class SyncSession {
           list: (room) => accountSettings.shareLinks(room),
           set: (linkId, link) => accountSettings.setShareLink(linkId, link)
         },
+        revokeFolderLink: (folderId, linkId) => folders.revokeLink(folderId, linkId),
         approveFiles: (docId) => this.sharedFiles?.approve(docId),
         claimLinks: async (docId) => this.linkClaims?.claimAll(docId),
         marked: (event) => accountSettings.addEvent(event),

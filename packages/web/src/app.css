@@ -136,6 +136,88 @@ a {
   border-bottom: 1px solid var(--border);
 }
 
+.mycel-banner p {
+  margin: 0;
+}
+
+/* Offline (1.0.10): above everything but the bar, and never scrolled away. */
+.mycel-offline {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  font-weight: 600;
+}
+
+/* What never reached the server, offered as files: in an ended link's banner, and beside a share removed. */
+.mycel-unsent {
+  margin-top: 0.5rem;
+}
+
+.mycel-unsent .mycel-actions {
+  margin-top: 0.4rem;
+}
+
+/* The server holds another version: a window over everything, which only a choice closes. */
+.mycel-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgb(0 0 0 / 45%);
+}
+
+.mycel-dialog {
+  width: min(34rem, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 1.25rem 1.4rem;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 1rem 3rem rgb(0 0 0 / 30%);
+}
+
+.mycel-dialog h2 {
+  margin: 0 0 0.6rem;
+  font-size: 1.2rem;
+}
+
+.mycel-dialog .mycel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.6rem 0;
+}
+
+.mycel-dialog .mycel-button {
+  margin-left: 0;
+}
+
+.mycel-button.mycel-warning {
+  border-color: var(--warn-text);
+  color: var(--warn-text);
+}
+
+/* A new version of the page: said at the bottom, swapped in only when the guest reloads. */
+.mycel-update {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.6rem 0.9rem;
+  background: var(--bg-bar);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 0.4rem 1.2rem rgb(0 0 0 / 20%);
+}
+
 .mycel-note {
   flex: 1;
   width: 100%;
@@ -305,4 +387,201 @@ a {
 .mycel-comment,
 .mycel-rule {
   color: var(--muted);
+}
+
+/* A shared folder (1.0.10): its notes and pictures on the left, the one open on the right; on a phone the list is a
+   drawer the "Files" button opens. */
+
+.mycel-folder {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.mycel-explorer {
+  flex: 0 0 16rem;
+  padding: 0.75rem 0.5rem 2rem;
+  border-right: 1px solid var(--border);
+  background: var(--bg-bar);
+  overflow-y: auto;
+}
+
+.mycel-explorer-tools {
+  padding: 0 0.25rem 0.5rem;
+}
+
+.mycel-explorer-tools .mycel-button {
+  margin-left: 0;
+}
+
+.mycel-pane {
+  flex: 1;
+  min-width: 0;
+  max-width: 50rem;
+  padding: 1rem 1.25rem 4rem;
+}
+
+.mycel-pane-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.mycel-pane-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  flex: 1 1 10rem;
+}
+
+.mycel-empty {
+  margin-top: 2rem;
+}
+
+.mycel-tree,
+.mycel-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.mycel-tree .mycel-tree {
+  padding-left: 0.9rem;
+}
+
+.mycel-tree summary {
+  padding: 0.2rem 0.4rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.mycel-tree-item {
+  display: block;
+  width: 100%;
+  padding: 0.25rem 0.5rem;
+  font: inherit;
+  font-size: 0.92rem;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.mycel-tree-item:hover {
+  background: var(--code-bg);
+}
+
+.mycel-tree-item[aria-current='true'] {
+  background: var(--code-bg);
+  font-weight: 600;
+}
+
+.mycel-tree-picture,
+.mycel-tree-file {
+  color: var(--muted);
+}
+
+.mycel-drawer-toggle {
+  display: none;
+  margin-left: 0;
+}
+
+/* Naming a new note, or a note anew. */
+.mycel-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+}
+
+.mycel-inline .mycel-button {
+  margin-left: 0;
+}
+
+.mycel-path {
+  flex: 1 1 10rem;
+  min-width: 0;
+  padding: 0.25rem 0.45rem;
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.mycel-path:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.mycel-problem {
+  flex-basis: 100%;
+  margin: 0.2rem 0 0;
+  font-size: 0.85rem;
+  color: var(--warn-text);
+}
+
+.mycel-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Pictures: one opened from the list, and those a note embeds, below the line that names them. */
+.mycel-picture img,
+.mycel-embed img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+
+.mycel-embed {
+  padding: 0.3rem 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.mycel-embed-missing {
+  font-style: italic;
+}
+
+@media (max-width: 720px) {
+  .mycel-drawer-toggle {
+    display: inline-block;
+  }
+
+  .mycel-folder {
+    position: relative;
+  }
+
+  .mycel-explorer {
+    display: none;
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 3;
+    width: min(85vw, 20rem);
+    box-shadow: 0 0 1.5rem rgb(0 0 0 / 25%);
+  }
+
+  .mycel-folder[data-explorer='open'] .mycel-explorer {
+    display: block;
+  }
+
+  .mycel-pane {
+    padding: 1rem 1rem 4rem;
+  }
+}
+
+.mycel-shares .mycel-unsent {
+  flex-basis: 100%;
 }

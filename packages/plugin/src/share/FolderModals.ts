@@ -1,8 +1,9 @@
 import { App, Modal, Setting, type ButtonComponent } from 'obsidian'
 import { Notice } from '../notices.js'
-import type { FolderStateResponse, ShareRole } from '@mycel/shared'
+import { folderRoom, linkAddress, type FolderStateResponse, type LinkInfo, type ShareRole } from '@mycel/shared'
 import { busy } from '../busy.js'
-import type { Contact } from '../sync/AccountSettings.js'
+import type { Contact, ShareLinkRecord } from '../sync/AccountSettings.js'
+import { renderLinkRows } from './ShareLinkModal.js'
 import type { Folders, MoveInAnswer, MoveInQuestion, OutsideQuestion } from './Folders.js'
 import type { LinkedNote } from './LinkedNotes.js'
 import type { Sharing } from './Sharing.js'
@@ -223,6 +224,8 @@ export class ShareFolderModal extends Modal {
 /** Who has a shared folder: its owner changes access or ends the share; a member keeps a copy of their own. */
 export class FolderAccessModal extends Modal {
   private state: FolderStateResponse | null = null
+  /** The folder's links (1.0.10), with the address guests open them at; null where the server allows none. */
+  private links: { base: string; listed: LinkInfo[]; recorded: ShareLinkRecord[] } | null = null
 
   constructor(
     app: App,
@@ -244,6 +247,7 @@ export class FolderAccessModal extends Modal {
     this.contentEl.createEl('p', { text: 'Loading…' })
     try {
       this.state = await this.folders.members(this.folderId)
+      this.links = await this.loadLinks()
     } catch (error) {
       log.error('listing access to a folder failed', error)
       this.contentEl.empty()
@@ -277,8 +281,10 @@ export class FolderAccessModal extends Modal {
       )
       return
     }
+    const links = this.links
+    const linked = links !== null && links.listed.length > 0
     if (state.members.length === 0) {
-      contentEl.createEl('p', { text: 'Only you have access to this folder.' })
+      contentEl.createEl('p', { text: linked ? 'No contact has access to this folder; links do, below.' : 'Only you have access to this folder.' })
     }
     for (const member of state.members) {
       new Setting(contentEl)
@@ -297,14 +303,21 @@ export class FolderAccessModal extends Modal {
             .onClick(() => void busy(button, () => this.revoke(member.account)))
         )
     }
+    if (links && linked) {
+      new Setting(contentEl).setName('Links').setHeading()
+      renderLinkRows(contentEl, links.listed, links.recorded, {
+        copy: (record) => this.copyLink(links.base, record),
+        revoke: (button, linkId) => void this.revokeLink(button, linkId)
+      })
+    }
     contentEl.createEl('p', {
       cls: 'setting-item-description',
-      text: 'Removing someone stops new changes from reaching them. The copy they already have stays with them.'
+      text: 'Removing someone, or revoking a link, stops new changes from reaching them. The copy they already have stays with them.'
     })
-    if (state.members.length > 0) {
+    if (state.members.length > 0 || linked) {
       new Setting(contentEl)
         .setName('Stop sharing the folder')
-        .setDesc('Ends the share for everyone; each of them keeps the folder as their own. Your notes stay yours.')
+        .setDesc('Ends the share for everyone, its links included; each of them keeps the folder as their own. Your notes stay yours.')
         .addButton((button) =>
           button
             .setButtonText('Stop sharing')
@@ -312,6 +325,39 @@ export class FolderAccessModal extends Modal {
             .onClick(() => void busy(button, () => this.end()))
         )
     }
+  }
+
+  /** The folder's links - only its owner's to list; anything that fails here leaves the people shown as ever. */
+  private async loadLinks(): Promise<{ base: string; listed: LinkInfo[]; recorded: ShareLinkRecord[] } | null> {
+    if (this.folders.folderAt(this.path)?.folder.owner) return null
+    try {
+      const base = await this.sharing.linkBase()
+      return base ? { base, ...(await this.sharing.linksOf(folderRoom(this.folderId))) } : null
+    } catch (error) {
+      log.warn(`${this.path}: listing its links failed`, error)
+      return null
+    }
+  }
+
+  private copyLink(base: string, record: ShareLinkRecord): void {
+    navigator.clipboard.writeText(linkAddress(base, record.linkId, record.secret)).then(
+      () => new Notice('The link is on the clipboard.'),
+      () => new Notice('Copying the link failed.')
+    )
+  }
+
+  private async revokeLink(button: ButtonComponent, linkId: string): Promise<void> {
+    await busy(button, async () => {
+      try {
+        await this.folders.revokeLink(this.folderId, linkId)
+        new Notice('The link was revoked. Whoever opens it now sees that it ended.')
+      } catch (error) {
+        log.error(`${this.path}: revoking a link failed`, error)
+        new Notice(`Revoking the link failed: ${error instanceof Error ? error.message : String(error)}`, 10_000)
+        return
+      }
+      await this.reload()
+    })
   }
 
   private async setRole(account: string, role: ShareRole): Promise<void> {

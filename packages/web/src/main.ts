@@ -1,8 +1,14 @@
-import { LINK_PAGE } from '@mycel/shared'
+import * as Y from 'yjs'
+import { CONTENT_FIELD, LINK_PAGE, roomKind, roomSubject, type SharedAttachment } from '@mycel/shared'
+import type { Bytes } from '@mycel/shared/crypto'
+import { FolderIndex } from '../../plugin/src/sync/FolderIndex.js'
 import { GuestVault, type GuestLink } from './core/guestVault.js'
-import { LinkRefusedError, LinkSession, linkFromAddress, type AddressedLink, type Http } from './core/session.js'
-import { OpenShare, type GuestIdentity } from './core/share.js'
+import { LinkRefusedError, LinkSession, LinkUnreachableError, linkFromAddress, type AddressedLink, type Http } from './core/session.js'
+import { OpenFolder, OpenShare, type FolderItem, type GuestIdentity, type OpenFolderNote } from './core/share.js'
+import { browserStorage, deleteKept, memoryStorage, readKept, type RoomStorage } from './core/storage.js'
+import { pictureType, type Pictures } from './core/pictures.js'
 import { NoteView } from './view/noteView.js'
+import type { PictureResolver } from './view/embeds.js'
 
 // The page a link opens (1.1, docs/PHASE9.md). Everything on it is made with the DOM's own methods: nothing of a note,
 // a title or a server's answer is ever read as HTML.
@@ -18,6 +24,10 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: { cls?: string
   return node
 }
 
+function button(text: string, cls = 'mycel-button'): HTMLButtonElement {
+  return el('button', { cls, text, attrs: { type: 'button' } })
+}
+
 const http: Http = (url, init) => fetch(url, { ...init, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' })
 
 function socketBase(): string {
@@ -26,6 +36,10 @@ function socketBase(): string {
 
 function when(time: number): string {
   return new Date(time).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
 // Who the guest is to the others in a note: a name they type and a colour, kept in this browser for every link (L10).
@@ -69,23 +83,95 @@ function vaultLink(): HTMLElement {
   return el('a', { cls: 'mycel-vault-link', text: 'Your shares in this browser', attrs: { href: LINK_PAGE } })
 }
 
+/** A note's text handed to the browser as a file to keep. */
+function download(name: string, text: string): void {
+  const address = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }))
+  const link = el('a', { attrs: { href: address, download: name } })
+  document.body.append(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(address), 60_000)
+}
+
+/** A note's file name from its path: its last part, as Markdown. */
+function fileName(path: string): string {
+  const name = path.slice(path.lastIndexOf('/') + 1).replace(/[\\/:*?"<>|]/g, '-') || 'note'
+  return name.toLowerCase().endsWith('.md') ? name : `${name}.md`
+}
+
+/** A version of a note the guest may want to keep, offered as a file. */
+interface Keepable {
+  name: string
+  text: () => string
+}
+
+function downloadButtons(items: Keepable[]): HTMLElement {
+  const row = el('div', { cls: 'mycel-actions' })
+  for (const item of items) {
+    const keep = button(`Download ${item.name}`)
+    keep.addEventListener('click', () => download(item.name, item.text()))
+    row.append(keep)
+  }
+  return row
+}
+
+/**
+ * Over everything: the server holds another log than this browser stood on - restored from a backup, most likely
+ * (invariant 19). Nothing of the guest's was sent to it, and nothing is until they chose: their version as Markdown
+ * first, then the server's. Uploading theirs on its own would undo a restore made on purpose.
+ */
+function divergedWindow(what: 'note' | 'folder', items: Keepable[], take: () => Promise<void>): void {
+  document.querySelector('.mycel-overlay')?.remove()
+  const takeIt = button("Take the server's version", 'mycel-button mycel-warning')
+  const problem = el('p', { cls: 'mycel-problem', attrs: { hidden: '' } })
+  const dialog = el('div', { cls: 'mycel-dialog', attrs: { role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'mycel-diverged' } }, [
+    el('h2', { text: 'The server has another version', attrs: { id: 'mycel-diverged' } }),
+    el('p', {
+      text: `The server holds another version of this ${what} than your browser had - it was restored from a backup, most likely. Nothing is sent to it until you choose.`
+    }),
+    items.length > 0
+      ? el('p', { text: `Your version may hold what you wrote since then. Download it first to keep it:` })
+      : null,
+    items.length > 0 ? downloadButtons(items) : null,
+    el('p', { text: `Then take the server's version: what this browser held of the ${what} goes, and the page opens again with the server's.` }),
+    el('div', { cls: 'mycel-actions' }, [takeIt]),
+    problem
+  ])
+  takeIt.addEventListener('click', () => {
+    takeIt.disabled = true
+    takeIt.textContent = 'Taking it…'
+    take().then(
+      () => location.reload(),
+      (error: unknown) => {
+        takeIt.disabled = false
+        takeIt.textContent = "Take the server's version"
+        problem.textContent = `That did not work: ${errorText(error)}`
+        problem.hidden = false
+      }
+    )
+  })
+  document.body.append(el('div', { cls: 'mycel-overlay' }, [dialog]))
+  takeIt.focus()
+}
+
 /** `/s/`: every share opened in this browser. */
 async function showVault(root: HTMLElement, vault: GuestVault | null): Promise<void> {
   document.title = 'Your shares - Mycel'
   const links = vault ? await vault.list() : []
   const list = el('ul', { cls: 'mycel-shares' })
   for (const link of links) {
-    const remove = el('button', { cls: 'mycel-button', text: 'Remove from this browser' })
+    const remove = button('Remove from this browser')
+    const folder = roomKind(link.room) === 'fld'
     const item = el('li', {}, [
-      el('a', { text: link.title || 'Shared note', attrs: { href: `${LINK_PAGE}${link.linkId}#${link.secret}` } }),
+      el('a', { text: link.title || (folder ? 'Shared folder' : 'Shared note'), attrs: { href: `${LINK_PAGE}${link.linkId}#${link.secret}` } }),
       el('span', {
         cls: 'mycel-muted',
-        text: ` ${link.role === 'write' ? 'to edit' : 'to read'} · opened ${when(link.openedAt)}${link.endedAt ? ' · ended' : ''}`
+        text: ` ${folder ? 'folder' : 'note'} · ${link.role === 'write' ? 'to edit' : 'to read'} · opened ${when(link.openedAt)}${link.endedAt ? ' · ended' : ''}`
       }),
       remove
     ])
     remove.addEventListener('click', () => {
-      void vault?.remove(link.linkId).then(() => item.remove())
+      if (vault) void removeShare(vault, link, item, remove)
     })
     list.append(item)
   }
@@ -94,7 +180,7 @@ async function showVault(root: HTMLElement, vault: GuestVault | null): Promise<v
       el('h1', { text: 'Your shares' }),
       el('p', {
         text: links.length
-          ? 'Notes shared with you through a link, kept in this browser only. Removing one here does not end the link.'
+          ? 'Notes and folders shared with you through a link, kept in this browser only. Removing one here does not end the link.'
           : 'No shares in this browser yet. Open a link someone sent you.'
       }),
       links.length ? list : null
@@ -102,19 +188,207 @@ async function showVault(root: HTMLElement, vault: GuestVault | null): Promise<v
   )
 }
 
-/** A note shared through a link, live. */
+/** The notes of a share this browser holds changes of that never reached the server, with their names. */
+async function keptUnsent(link: GuestLink): Promise<Keepable[]> {
+  const rooms = link.rooms ?? []
+  let names: FolderIndex | null = null
+  if (roomKind(link.room) === 'fld') {
+    const folder = await readKept(link.linkId, link.room)
+    if (folder) {
+      names = new FolderIndex(roomSubject(link.room))
+      Y.applyUpdate(names.doc, Y.encodeStateAsUpdate(folder.doc))
+      folder.doc.destroy()
+    }
+  }
+  const found: Keepable[] = []
+  for (const room of rooms) {
+    if (roomKind(room) !== 'doc') continue
+    const kept = await readKept(link.linkId, room)
+    if (!kept) continue
+    const text = kept.doc.getText(CONTENT_FIELD).toString()
+    kept.doc.destroy()
+    if (!kept.unsent) continue
+    const path = room === link.room ? link.title : names?.note(roomSubject(room))?.path ?? roomSubject(room).slice(0, 8)
+    found.push({ name: fileName(path), text: () => text })
+  }
+  names?.destroy()
+  return found
+}
+
+/** *Remove from this browser*: everything kept of the share goes - after offering what never reached the server. */
+async function removeShare(vault: GuestVault, link: GuestLink, item: HTMLElement, remove: HTMLButtonElement): Promise<void> {
+  remove.disabled = true
+  const unsent = item.dataset.asked === 'true' ? [] : await keptUnsent(link).catch(() => [])
+  if (unsent.length > 0) {
+    item.dataset.asked = 'true'
+    remove.disabled = false
+    remove.textContent = 'Remove anyway'
+    item.append(
+      el('div', { cls: 'mycel-unsent' }, [
+        el('p', { text: 'What you wrote in these notes never reached the server. Download it to keep it:' }),
+        downloadButtons(unsent)
+      ])
+    )
+    return
+  }
+  for (const room of link.rooms ?? []) await deleteKept(link.linkId, room)
+  await vault.remove(link.linkId)
+  item.remove()
+}
+
+/** Pictures turned into addresses an `<img>` may load - `blob:` ones, made once per content and page. */
+class PictureAddresses {
+  private readonly made = new Map<string, Promise<string>>()
+
+  address(pictures: Pictures, source: SharedAttachment, name: string): Promise<string> {
+    const id = `${source.blob}|${source.hash}`
+    let found = this.made.get(id)
+    if (!found) {
+      found = pictures.content(source).then((data: Bytes) => URL.createObjectURL(new Blob([data], { type: pictureType(name) ?? 'application/octet-stream' })))
+      this.made.set(id, found)
+      found.catch(() => this.made.delete(id))
+    }
+    return found
+  }
+}
+
+const addresses = new PictureAddresses()
+
+/** What a share's page shows above its content, and keeps up to date. */
+interface PageBar {
+  bar: HTMLElement
+  banner: HTMLElement
+  /** Over the page while it cannot reach the server, and what waits meanwhile. */
+  offline: HTMLElement
+  /** The guest's name for the others; null for a link that may only read. */
+  name: HTMLInputElement | null
+  setState(state: 'connected' | 'connecting' | 'offline'): void
+  /** Says whether anything waits for the server. */
+  refresh(): void
+  ended(why: string): void
+}
+
+/** A page that cannot reach the server for longer than this says so; a moment's reconnecting does not. */
+const OFFLINE_AFTER_MS = 3_000
+
+function pageBar(title: string, mayEdit: boolean, unsent: () => boolean, offlineText: () => string, extra: Children = []): PageBar {
+  const status = el('span', { cls: 'mycel-status', text: 'Connecting…' })
+  const banner = el('div', { cls: 'mycel-banner', attrs: { hidden: '' } })
+  const offline = el('div', { cls: 'mycel-banner mycel-offline', attrs: { hidden: '', role: 'status' } })
+  let offlineTimer: number | null = null
+  const name = mayEdit
+    ? el('input', {
+        cls: 'mycel-name',
+        attrs: { type: 'text', maxlength: String(NAME_MAX), placeholder: 'Your name', 'aria-label': 'Your name, shown to the others', autocomplete: 'nickname' }
+      })
+    : null
+  const bar = el('header', { cls: 'mycel-bar' }, [
+    ...extra,
+    el('h1', { cls: 'mycel-title', text: title }),
+    el('span', { cls: 'mycel-badge', text: mayEdit ? 'Can edit' : 'Read only' }),
+    name,
+    status,
+    vaultLink()
+  ])
+  let state: 'connected' | 'connecting' | 'offline' = 'connecting'
+  const refresh = (): void => {
+    if (status.dataset.state === 'ended') return
+    status.dataset.state = state
+    const sending = unsent()
+    status.textContent = state === 'connected' ? (sending ? 'Live · sending…' : 'Live') : state === 'connecting' ? 'Connecting…' : sending ? 'Offline - your changes wait' : 'Offline - reconnecting'
+    if (state === 'connected') {
+      if (offlineTimer !== null) window.clearTimeout(offlineTimer)
+      offlineTimer = null
+      offline.hidden = true
+    } else if (offline.hidden && offlineTimer === null) {
+      offlineTimer = window.setTimeout(() => {
+        offlineTimer = null
+        if (state === 'connected' || status.dataset.state === 'ended') return
+        offline.textContent = offlineText()
+        offline.hidden = false
+      }, OFFLINE_AFTER_MS)
+    }
+    if (!offline.hidden) offline.textContent = offlineText()
+  }
+  window.setInterval(refresh, 1_000)
+  return {
+    bar,
+    banner,
+    offline,
+    name,
+    setState(next) {
+      state = next
+      refresh()
+    },
+    refresh,
+    ended(why) {
+      status.textContent = unsent() ? 'Ended - your last changes were not sent' : 'Ended'
+      status.dataset.state = 'ended'
+      offline.hidden = true
+      banner.replaceChildren(el('p', { text: why }))
+      banner.hidden = false
+    }
+  }
+}
+
+/** The guest's name, kept for every link of this browser and told to the others. */
+function nameField(field: HTMLInputElement | null, identity: GuestIdentity, changed: () => void): void {
+  if (!field) return
+  field.value = identity.name
+  field.addEventListener('change', () => {
+    identity.name = field.value.trim().slice(0, NAME_MAX)
+    store(NAME_KEY, identity.name)
+    changed()
+  })
+}
+
+/** Where the browser keeps nothing, what the guest typed is in this page's memory until the server took it: leaving loses it. */
+function askBeforeLeaving(unsent: () => boolean): void {
+  window.addEventListener('beforeunload', (event) => {
+    if (!unsent()) return
+    event.preventDefault()
+    event.returnValue = ''
+  })
+}
+
+const ENDED = 'This link ended: its owner revoked it, or its time ran out. What you see is as it was then.'
+const NO_LONGER = 'This link no longer reaches it. What you see is as it was then.'
+
+/** What waits while the page is offline: a note's changes, or how many notes of a folder have some. */
+function waitingText(persisted: boolean, notes: number | null): string {
+  const what = notes === null ? 'Your changes' : notes === 1 ? 'Your changes to 1 note' : `Your changes to ${notes} notes`
+  if (notes === 0) return 'Offline - the page goes on with what this browser holds, and catches up once you are back online.'
+  if (!persisted) return `Offline - keep this page open: ${what.toLowerCase()} are sent once you are back online.`
+  return `Offline - ${what.toLowerCase()} are kept in this browser and sent once you are back online.`
+}
+
+/** A link that ended with changes this browser never sent: offered as files, the guest's own copy (invariant 20). */
+function offerUnsent(page: PageBar, items: Keepable[]): void {
+  if (items.length === 0 || page.banner.querySelector('.mycel-unsent')) return
+  page.banner.append(
+    el('div', { cls: 'mycel-unsent' }, [el('p', { text: 'What you wrote last never reached the server. Download it to keep it:' }), downloadButtons(items)])
+  )
+}
+
+/** A link opened: signed in, then shown as the note or the folder its bundle names. */
 async function showShare(root: HTMLElement, vault: GuestVault | null, keys: AddressedLink, secret: string): Promise<void> {
-  message(root, 'Opening…', 'Signing in with the link and decrypting the note in your browser.')
+  message(root, 'Opening…', 'Signing in with the link and decrypting it in your browser.')
   const kept = vault ? await vault.get(keys.linkId) : null
   let session: LinkSession
   try {
     session = await LinkSession.open(location.origin, keys.keys, http)
   } catch (error) {
-    if (error instanceof LinkRefusedError && kept && vault) await vault.put({ ...kept, endedAt: kept.endedAt ?? Date.now() })
-    message(root, 'The link does not open', error instanceof Error ? error.message : String(error))
-    return
+    // Offline, or ended with something kept here: opened from what the last sign-in handed out (L8).
+    const reopen = kept?.signIn && (error instanceof LinkUnreachableError || (error instanceof LinkRefusedError && (kept.rooms?.length ?? 0) > 0))
+    if (!reopen || !kept?.signIn) {
+      if (error instanceof LinkRefusedError && kept && vault) await vault.put({ ...kept, endedAt: kept.endedAt ?? Date.now() })
+      message(root, 'The link does not open', errorText(error))
+      return
+    }
+    session = await LinkSession.resume(location.origin, keys.keys, http, kept.signIn)
   }
-  const title = session.bundle.title || 'Shared note'
+  const folder = roomKind(session.room) === 'fld'
+  const title = session.bundle.title || (folder ? 'Shared folder' : 'Shared note')
   document.title = `${title} - Mycel`
   const now = Date.now()
   const entry: GuestLink = {
@@ -124,83 +398,407 @@ async function showShare(root: HTMLElement, vault: GuestVault | null, keys: Addr
     room: session.room,
     role: session.role,
     addedAt: kept?.addedAt ?? now,
-    openedAt: now
+    openedAt: now,
+    signIn: session.signedIn ? session.kept : kept?.signIn,
+    rooms: [...(kept?.rooms ?? [])],
+    ...(kept?.endedAt ? { endedAt: kept.endedAt } : {})
   }
-  await vault?.put(entry).catch(() => undefined)
+  const save = (): void => void vault?.put(entry).catch(() => undefined)
+  save()
+  const rooms = entry.rooms ?? []
+  const storage: RoomStorage = vault
+    ? browserStorage(session.linkId, {
+        rooms: () => rooms,
+        remember: (room) => {
+          if (rooms.includes(room)) return
+          rooms.push(room)
+          save()
+        }
+      })
+    : memoryStorage
+  const markEnded = (): void => {
+    entry.endedAt ??= Date.now()
+    save()
+  }
+  if (folder) await showFolder(root, session, title, storage, markEnded)
+  else await showNote(root, session, title, storage, markEnded)
+}
 
+/** A note shared through a link, live. */
+async function showNote(root: HTMLElement, session: LinkSession, title: string, storage: RoomStorage, markEnded: () => void): Promise<void> {
   const mayEdit = session.role === 'write'
-  const status = el('span', { cls: 'mycel-status', text: 'Connecting…' })
-  const banner = el('div', { cls: 'mycel-banner', attrs: { hidden: '' } })
-  const editor = el('div', { cls: 'mycel-editor' })
-  const identity = guestIdentity()
-  const name = el('input', {
-    cls: 'mycel-name',
-    attrs: { type: 'text', maxlength: String(NAME_MAX), placeholder: 'Your name', 'aria-label': 'Your name, shown to the others in this note', autocomplete: 'nickname' }
-  })
-  name.value = identity.name
-  const bar = el('header', { cls: 'mycel-bar' }, [
-    el('h1', { cls: 'mycel-title', text: title }),
-    el('span', { cls: 'mycel-badge', text: mayEdit ? 'Can edit' : 'Read only' }),
-    mayEdit ? name : null,
-    status,
-    vaultLink()
-  ])
-  root.replaceChildren(bar, banner, el('main', { cls: 'mycel-note' }, [editor]))
-
-  let state: 'connected' | 'connecting' | 'offline' = 'connecting'
   let share: OpenShare | null = null
-  const showStatus = (): void => {
-    if (status.dataset.state === 'ended') return
-    status.dataset.state = state
-    const sending = share?.unsent === true
-    status.textContent = state === 'connected' ? (sending ? 'Live · sending…' : 'Live') : state === 'connecting' ? 'Connecting…' : sending ? 'Offline - your changes wait' : 'Offline - reconnecting'
-  }
+  const page = pageBar(title, mayEdit, () => share?.unsent === true, () => waitingText(share?.persisted ?? false, null))
+  const editor = el('div', { cls: 'mycel-editor' })
+  root.replaceChildren(page.bar, page.offline, page.banner, el('main', { cls: 'mycel-note' }, [editor]))
+  let hasEnded = false
   const ended = (why: string): void => {
-    status.textContent = share?.unsent ? 'Ended - your last changes were not sent' : 'Ended'
-    status.dataset.state = 'ended'
-    banner.textContent = why
-    banner.hidden = false
-    void vault?.put({ ...entry, endedAt: Date.now() }).catch(() => undefined)
+    if (hasEnded) return
+    hasEnded = true
+    page.ended(why)
+    markEnded()
+    // Told while the note was still opening, too: looked at once it is open.
+    window.setTimeout(() => {
+      const open = share
+      if (open?.unsent) offerUnsent(page, [{ name: fileName(title), text: () => open.text.toString() }])
+    }, 0)
+  }
+  const diverged = (): void => {
+    const open = share
+    if (!open) return
+    // A reader wrote nothing here: the server's version is simply taken.
+    if (!mayEdit) void open.takeServers().then(() => location.reload())
+    else divergedWindow('note', [{ name: fileName(title), text: () => open.guestVersion }], () => open.takeServers())
   }
   try {
-    share = await OpenShare.open(session, socketBase(), {
-      status: (next) => {
-        state = next === 'connected' ? 'connected' : next === 'connecting' ? 'connecting' : 'offline'
-        showStatus()
+    share = await OpenShare.open(
+      session,
+      socketBase(),
+      {
+        status: (next) => page.setState(next === 'connected' ? 'connected' : next === 'connecting' ? 'connecting' : 'offline'),
+        ended: () => ended(ENDED),
+        revoked: () => ended(NO_LONGER),
+        diverged
       },
-      ended: () => ended('This link ended: its owner revoked it, or its time ran out. What you see is the note as it was then.'),
-      revoked: () => ended('This link no longer reaches the note. What you see is the note as it was then.')
-    })
+      storage
+    )
   } catch (error) {
     if (error instanceof LinkRefusedError) ended(error.message)
-    else message(root, 'The note does not open', error instanceof Error ? error.message : String(error))
+    else message(root, 'The note does not open', errorText(error))
     return
   }
   const open = share
+  const identity = guestIdentity()
   if (mayEdit) {
     open.introduce(identity)
-    name.addEventListener('change', () => {
-      identity.name = name.value.trim().slice(0, NAME_MAX)
-      store(NAME_KEY, identity.name)
-      open.introduce(identity)
-    })
-    // What the guest typed is kept in this page's memory until the server took it: leaving before that loses it.
-    window.addEventListener('beforeunload', (event) => {
-      if (!open.unsent) return
-      event.preventDefault()
-      event.returnValue = ''
-    })
-    window.setInterval(showStatus, 1_000)
+    nameField(page.name, identity, () => open.introduce(identity))
+    if (!open.persisted) askBeforeLeaving(() => open.unsent)
   }
+  if (open.held) diverged()
   editor.append(el('p', { cls: 'mycel-muted mycel-loading', text: 'Loading the note…' }))
-  await open.synced
+  // Kept from before, the note is shown at once - offline, too; never one the server has not sent yet (invariant 10).
+  if (!open.known) await open.synced
   editor.replaceChildren()
-  new NoteView(editor, open.text, { awareness: open.awareness, readOnly: !mayEdit })
+  const pictures: PictureResolver = (target) => {
+    const source = open.attachment(target)
+    return source ? addresses.address(open.pictures, source, target) : null
+  }
+  new NoteView(editor, open.text, { awareness: open.awareness, readOnly: !mayEdit, pictures })
+}
+
+/** A folder's items as a tree: its subfolders, notes and files, each a row. */
+interface TreeNode {
+  folders: Map<string, TreeNode>
+  items: Array<{ item: FolderItem; kind: 'note' | 'picture' | 'file'; name: string }>
+}
+
+function treeOf(notes: FolderItem[], files: FolderItem[]): TreeNode {
+  const top: TreeNode = { folders: new Map(), items: [] }
+  const place = (item: FolderItem, kind: 'note' | 'picture' | 'file'): void => {
+    const parts = item.path.split('/')
+    let node = top
+    for (const part of parts.slice(0, -1)) {
+      let next = node.folders.get(part)
+      if (!next) {
+        next = { folders: new Map(), items: [] }
+        node.folders.set(part, next)
+      }
+      node = next
+    }
+    const last = parts[parts.length - 1]
+    node.items.push({ item, kind, name: kind === 'note' ? last.replace(/\.md$/i, '') : last })
+  }
+  for (const note of notes) place(note, 'note')
+  for (const file of files) place(file, pictureType(file.path) ? 'picture' : 'file')
+  return top
+}
+
+/** A shared folder through a link (1.0.10): its notes and pictures on the left - a drawer on a phone -, the one open on the right. */
+async function showFolder(root: HTMLElement, session: LinkSession, title: string, storage: RoomStorage, markEnded: () => void): Promise<void> {
+  const mayEdit = session.role === 'write'
+  let folder: OpenFolder | null = null
+  const toggle = button('Files', 'mycel-button mycel-drawer-toggle')
+  const page = pageBar(
+    title,
+    mayEdit,
+    () => folder?.unsent === true,
+    () => waitingText(folder?.persisted ?? false, folder ? folder.unsentNotes().length : 0),
+    [toggle]
+  )
+  const explorer = el('nav', { cls: 'mycel-explorer', attrs: { 'aria-label': 'Notes and files of the folder' } })
+  const pane = el('main', { cls: 'mycel-pane' })
+  const layout = el('div', { cls: 'mycel-folder' }, [explorer, pane])
+  root.replaceChildren(page.bar, page.offline, page.banner, layout)
+  toggle.addEventListener('click', () => {
+    layout.dataset.explorer = layout.dataset.explorer === 'open' ? '' : 'open'
+  })
+  // Ended, the folder stays as it was for reading - nothing new is made or renamed in it.
+  let editing = mayEdit
+  let hasEnded = false
+  /** A note's name for a file: its path in the folder, as this browser knows it. */
+  const nameOf = (note: OpenFolderNote): string => fileName(folder?.index.note(note.docId)?.path ?? note.docId.slice(0, 8))
+  const ended = (why: string): void => {
+    if (hasEnded) return
+    hasEnded = true
+    page.ended(why)
+    markEnded()
+    editing = false
+    explorer.querySelectorAll<HTMLButtonElement>('.mycel-edit').forEach((each) => (each.disabled = true))
+    pane.querySelectorAll<HTMLButtonElement>('.mycel-edit').forEach((each) => (each.disabled = true))
+    window.setTimeout(() => {
+      const notes = folder?.unsentNotes() ?? []
+      offerUnsent(
+        page,
+        notes.map((note) => ({ name: nameOf(note), text: () => note.text.toString() }))
+      )
+    }, 0)
+  }
+  const diverged = (): void => {
+    const open = folder
+    if (!open) return
+    if (!mayEdit) {
+      void open.takeServers().then(() => location.reload())
+      return
+    }
+    const held = open.held()
+    const notes = held.flatMap(({ note }) => (note ? [{ name: nameOf(note), text: () => note.before }] : []))
+    divergedWindow(held.some(({ note }) => note === null) ? 'folder' : 'note', notes, () => open.takeServers())
+  }
+  pane.append(el('p', { cls: 'mycel-muted mycel-loading', text: 'Loading the folder…' }))
+  try {
+    folder = await OpenFolder.open(
+      session,
+      socketBase(),
+      {
+        status: (next) => page.setState(next === 'connected' ? 'connected' : next === 'connecting' ? 'connecting' : 'offline'),
+        ended: () => ended(ENDED),
+        revoked: () => ended(NO_LONGER),
+        diverged
+      },
+      storage
+    )
+  } catch (error) {
+    if (error instanceof LinkRefusedError) ended(error.message)
+    else message(root, 'The folder does not open', errorText(error))
+    return
+  }
+  const open = folder
+  const identity = guestIdentity()
+  if (mayEdit && !open.persisted) askBeforeLeaving(() => open.unsent)
+  if (open.held().length > 0) diverged()
+  // Kept from before, the folder is shown at once - offline, too (`OpenShare.known`).
+  if (!open.known) await open.synced
+
+  /** What the pane shows: a note, a picture, or nothing yet. */
+  let shown: { kind: 'note'; id: string; note: OpenFolderNote; view: NoteView | null } | { kind: 'picture' | 'file'; id: string } | null = null
+  nameField(page.name, identity, () => {
+    if (shown?.kind === 'note') open.introduce(shown.note, identity)
+  })
+
+  const leave = (): void => {
+    if (shown?.kind === 'note') {
+      shown.view?.destroy()
+      open.closeNote(shown.id)
+    }
+    shown = null
+  }
+
+  const showNothing = (text: string): void => {
+    leave()
+    pane.replaceChildren(el('p', { cls: 'mycel-muted mycel-empty', text }))
+    drawTree()
+  }
+
+  const showFolderNote = async (docId: string): Promise<void> => {
+    leave()
+    layout.dataset.explorer = ''
+    const item = open.noteList().find((candidate) => candidate.id === docId)
+    if (!item) {
+      showNothing('That note is no longer in the folder.')
+      return
+    }
+    const heading = el('div', { cls: 'mycel-pane-head' })
+    const editor = el('div', { cls: 'mycel-editor' })
+    pane.replaceChildren(heading, editor)
+    editor.append(el('p', { cls: 'mycel-muted mycel-loading', text: 'Loading the note…' }))
+    let note: OpenFolderNote
+    try {
+      note = await open.openNote(docId)
+    } catch (error) {
+      editor.replaceChildren(el('p', { cls: 'mycel-muted', text: `The note does not open: ${errorText(error)}` }))
+      return
+    }
+    const current = { kind: 'note' as const, id: docId, note, view: null as NoteView | null }
+    shown = current
+    drawTree()
+    drawHeading(heading, docId)
+    if (!note.known) await note.synced
+    if (shown !== current) return
+    if (mayEdit) open.introduce(note, identity)
+    editor.replaceChildren()
+    const pictures: PictureResolver = (target) => {
+      const notePath = open.index.note(docId)?.path ?? ''
+      const source = open.resolveFile(target, notePath)
+      return source ? addresses.address(open.pictures, source, source.path) : null
+    }
+    current.view = new NoteView(editor, note.text, { awareness: note.awareness, readOnly: !mayEdit, pictures, path: docId })
+  }
+
+  const showFile = (item: FolderItem, kind: 'picture' | 'file'): void => {
+    leave()
+    layout.dataset.explorer = ''
+    shown = { kind, id: item.id }
+    drawTree()
+    const name = item.path.slice(item.path.lastIndexOf('/') + 1)
+    const body = el('div', { cls: 'mycel-picture' })
+    pane.replaceChildren(el('div', { cls: 'mycel-pane-head' }, [el('h2', { cls: 'mycel-pane-title', text: item.path })]), body)
+    const entry = open.fileList().find((file) => file.id === item.id)?.entry
+    if (kind === 'file' || !entry) {
+      body.append(el('p', { cls: 'mycel-muted', text: `${name} is shown in Obsidian only; this page shows notes and pictures.` }))
+      return
+    }
+    body.append(el('p', { cls: 'mycel-muted', text: `Loading ${name}…` }))
+    addresses.address(open.pictures, entry, entry.path).then(
+      (address) => {
+        if (shown?.id !== item.id) return
+        const image = el('img', { attrs: { alt: name, src: address } })
+        body.replaceChildren(image)
+      },
+      (error: unknown) => {
+        if (shown?.id === item.id) body.replaceChildren(el('p', { cls: 'mycel-muted', text: `${name} does not open: ${errorText(error)}` }))
+      }
+    )
+  }
+
+  /** The open note's path, and - for a link that may edit - renaming or moving it inside the folder. */
+  const drawHeading = (heading: HTMLElement, docId: string): void => {
+    const path = open.index.note(docId)?.path ?? ''
+    const titleEl = el('h2', { cls: 'mycel-pane-title', text: path.replace(/\.md$/i, '') })
+    if (!editing) {
+      heading.replaceChildren(titleEl)
+      return
+    }
+    const rename = button('Rename or move', 'mycel-button mycel-edit')
+    heading.replaceChildren(titleEl, rename)
+    rename.addEventListener('click', () => {
+      const field = el('input', { cls: 'mycel-path', attrs: { type: 'text', 'aria-label': 'New name, with folders separated by /' } })
+      field.value = path.replace(/\.md$/i, '')
+      const save = button('Save', 'mycel-button mycel-edit')
+      const cancel = button('Cancel')
+      const problem = el('p', { cls: 'mycel-problem', attrs: { hidden: '' } })
+      const form = el('form', { cls: 'mycel-inline' }, [field, save, cancel, problem])
+      heading.replaceChildren(form)
+      field.focus()
+      const done = (): void => drawHeading(heading, docId)
+      cancel.addEventListener('click', done)
+      save.type = 'submit'
+      form.addEventListener('submit', (event) => {
+        event.preventDefault()
+        try {
+          open.rename(docId, `${field.value.trim().replace(/^\/+|\/+$/g, '')}.md`)
+          done()
+        } catch (error) {
+          problem.textContent = errorText(error)
+          problem.hidden = false
+        }
+      })
+    })
+  }
+
+  const drawNode = (node: TreeNode, into: HTMLElement): void => {
+    const list = el('ul', { cls: 'mycel-tree' })
+    for (const [name, child] of Array.from(node.folders).sort(([a], [b]) => a.localeCompare(b))) {
+      const details = el('details', { attrs: { open: '' } }, [el('summary', { text: name })])
+      drawNode(child, details)
+      list.append(el('li', { cls: 'mycel-tree-folder' }, [details]))
+    }
+    for (const { item, kind, name } of node.items.sort((a, b) => a.name.localeCompare(b.name))) {
+      const row = button(name, `mycel-tree-item mycel-tree-${kind}`)
+      if (shown?.id === item.id) row.setAttribute('aria-current', 'true')
+      row.addEventListener('click', () => {
+        if (kind === 'note') void showFolderNote(item.id)
+        else showFile(item, kind)
+      })
+      list.append(el('li', {}, [row]))
+    }
+    into.append(list)
+  }
+
+  const drawTree = (): void => {
+    const notes = open.noteList()
+    const files = open.fileList()
+    const tools = el('div', { cls: 'mycel-explorer-tools' })
+    if (editing) {
+      const create = button('New note', 'mycel-button mycel-edit')
+      tools.append(create)
+      create.addEventListener('click', () => {
+        const field = el('input', { cls: 'mycel-path', attrs: { type: 'text', placeholder: 'Name, or Folder/Name', 'aria-label': 'Name of the new note' } })
+        const save = button('Create', 'mycel-button mycel-edit')
+        save.type = 'submit'
+        const cancel = button('Cancel')
+        const problem = el('p', { cls: 'mycel-problem', attrs: { hidden: '' } })
+        const form = el('form', { cls: 'mycel-inline' }, [field, save, cancel, problem])
+        tools.replaceChildren(form)
+        field.focus()
+        cancel.addEventListener('click', () => drawTree())
+        form.addEventListener('submit', (event) => {
+          event.preventDefault()
+          const path = `${field.value.trim().replace(/^\/+|\/+$/g, '')}.md`
+          save.disabled = true
+          open.createNote(path).then(
+            (docId) => void showFolderNote(docId),
+            (error: unknown) => {
+              save.disabled = false
+              problem.textContent = errorText(error)
+              problem.hidden = false
+            }
+          )
+        })
+      })
+    }
+    const tree = el('div', { cls: 'mycel-tree-top' })
+    if (notes.length === 0 && files.length === 0) tree.append(el('p', { cls: 'mycel-muted', text: 'The folder is empty.' }))
+    else drawNode(treeOf(notes, files), tree)
+    explorer.replaceChildren(tools, tree)
+  }
+
+  // Someone else changed the folder: the tree drawn again - unless the guest is typing a name into it -, and the open
+  // note's path along with it.
+  open.index.onChange(() => {
+    if (!explorer.querySelector('form')) drawTree()
+    if (shown?.kind === 'note') {
+      const id = shown.id
+      if (!open.index.note(id) || !open.noteList().some((item) => item.id === id)) showNothing('This note was moved out of the folder, or deleted.')
+      else {
+        const heading = pane.querySelector<HTMLElement>('.mycel-pane-head')
+        if (heading && !heading.querySelector('form')) drawHeading(heading, id)
+      }
+    }
+  })
+  showNothing(open.noteList().length > 0 ? 'Pick a note on the left.' : 'The folder is empty.')
+}
+
+/**
+ * Keeps the page's files for opening a link offline (L8, `sw.ts`). A new version is said, never swapped in under a guest
+ * typing: the page goes on with what it loaded until they reload.
+ */
+function keepForOffline(): void {
+  if (!('serviceWorker' in navigator)) return
+  const workers = navigator.serviceWorker
+  const had = workers.controller !== null
+  workers.register(`${LINK_PAGE}sw.js`, { scope: LINK_PAGE }).catch(() => undefined)
+  workers.addEventListener('controllerchange', () => {
+    if (!had || document.querySelector('.mycel-update')) return
+    const reload = button('Reload')
+    reload.addEventListener('click', () => location.reload())
+    document.body.append(el('div', { cls: 'mycel-update', attrs: { role: 'status' } }, [el('span', { text: 'A new version of this page is here.' }), reload]))
+  })
 }
 
 async function start(): Promise<void> {
   const root = document.getElementById('app')
   if (!root) return
+  keepForOffline()
   const vault = await GuestVault.open().catch(() => null)
   const { pathname, hash } = location
   if (pathname === LINK_PAGE || pathname === LINK_PAGE.slice(0, -1)) {
@@ -227,5 +825,5 @@ async function start(): Promise<void> {
 
 void start().catch((error: unknown) => {
   const root = document.getElementById('app')
-  if (root) message(root, 'Something went wrong', error instanceof Error ? error.message : String(error))
+  if (root) message(root, 'Something went wrong', errorText(error))
 })

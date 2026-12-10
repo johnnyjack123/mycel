@@ -441,8 +441,14 @@ export class RoomHub {
   private linkAccess(meta: RoomMeta, linkId: string): Access | null {
     if (this.deletedVaultIds.has(meta.vaultId) || this.gone.has(meta.owner)) return null
     const link = meta.links?.[linkId]
-    if (!link || linkExpired(link, Date.now())) return null
-    return { owner: false, write: link.role === 'write', fromSeq: link.fromSeq }
+    if (link) return linkExpired(link, Date.now()) ? null : { owner: false, write: link.role === 'write', fromSeq: link.fromSeq }
+    // A note in a folder shared through the link (1.0.10): reached as the folder's members reach it, from where the link
+    // began in it - or, for a note that joined the folder later, from where it joined.
+    if (!meta.folder) return null
+    const folder = this.metas.get(folderRoom(meta.folder.id))
+    const folderLink = folder?.links?.[linkId]
+    if (!folder || !folderLink || folder.owner !== meta.owner || linkExpired(folderLink, Date.now())) return null
+    return { owner: false, write: folderLink.role === 'write', fromSeq: meta.folder.from?.[linkId] ?? meta.folder.since }
   }
 
   /** Access to a note through the shared folder it is in. */
@@ -785,8 +791,9 @@ export class RoomHub {
       client.sendDenied(room, 'not this link')
       return
     }
-    const create = wantsCreate && !isLink
-    const folder = isLink ? undefined : wantsFolder
+    // A link that may write creates notes in its folder only (1.0.10): never a room of its own.
+    const folder = wantsFolder
+    const create = wantsCreate && (!isLink || (folder !== undefined && kind === 'doc'))
     // The index and settings of a vault only ever travel over that vault's own
     // connection, which the upgrade already checked belongs to this account.
     if ((kind === 'idx' || kind === 'set') && subject !== client.vaultId) {
@@ -840,6 +847,10 @@ export class RoomHub {
         client.sendDenied(room, 'not a folder you may write in')
         return
       }
+    }
+    if (!open && isLink) {
+      client.sendDenied(room, 'missing')
+      return
     }
     open ??= await this.claim(room, client.account, client.vaultId)
     const access = this.access(open.log.meta, client.account)
@@ -1444,17 +1455,15 @@ export class RoomHub {
 
   /**
    * A link made, without history (Q1): the room moves to the epoch its owner's device sealed for every member and link
-   * of it, this one included, and the link reads from the starting point taken at the head.
+   * of it, this one included, and the link reads from the starting point taken at the head. A folder's link (1.0.10)
+   * reads the folder and every note in it from the starting points its owner's device took in each.
    */
   async makeLink(owner: string, request: MakeLinkRequest): Promise<void> {
     await this.ready
     const kind = roomKind(request.room)
-    if (kind !== 'doc') throw new HubError(400, 'only notes are shared through a link yet')
-    const open = await this.ownedRoom(owner, request.room)
-    const meta = open.log.meta
+    if (kind !== 'doc' && kind !== 'fld') throw new HubError(400, 'only notes and folders are shared through a link')
     const linkId = request.linkId
     if (typeof linkId !== 'string' || !isHexId(linkId)) throw new HubError(400, 'not a link id')
-    if (this.linkRecord(linkId) || meta.members[linkId]) throw new HubError(409, 'that link exists')
     if (!ROLES.includes(request.role)) throw new HubError(400, 'the role is read or write')
     const now = Date.now()
     const expires = request.expires
@@ -1463,6 +1472,10 @@ export class RoomHub {
     }
     if (typeof request.access !== 'string' || !/^[0-9a-f]{64}$/.test(request.access)) throw new HubError(400, 'not an access hash')
     if (typeof request.bundle !== 'string' || request.bundle.length === 0 || request.bundle.length > BUNDLE_MAX) throw new HubError(400, 'not a bundle')
+    if (kind === 'fld') return this.makeFolderLink(owner, request, linkId, expires, now)
+    const open = await this.ownedRoom(owner, request.room)
+    const meta = open.log.meta
+    if (this.linkRecord(linkId) || meta.members[linkId]) throw new HubError(409, 'that link exists')
     if (Object.keys(meta.links ?? {}).length >= LINKS_PER_ROOM) throw new HubError(400, `a note has at most ${LINKS_PER_ROOM} links`)
     const rotation = request.rotation
     if (!rotation || !isLaterEpoch(meta.epoch, rotation.epoch)) throw new HubError(409, 'the note moved to another epoch; try again')
@@ -1476,6 +1489,7 @@ export class RoomHub {
     const charge = request.bundle.length + ROOM_CHARGE
     if (this.storage && !(await this.fits(owner, charge + snapshot.length))) throw new HubError(507, 'the account has used up its storage')
     if (rotation.snapshot.uptoSeq !== open.log.headSeq || !isLaterEpoch(meta.epoch, rotation.epoch)) throw new HubError(409, 'the note changed meanwhile; try again')
+    if (this.linkRecord(linkId)) throw new HubError(409, 'that link exists')
     this.grew(owner, charge)
     // Before anything is awaited, as for a share without history: nothing lands after the starting point under the old epoch.
     this.moveEpoch(meta, rotation.epoch)
@@ -1490,6 +1504,53 @@ export class RoomHub {
     await open.log.saveMeta()
   }
 
+  /**
+   * A shared folder's link: a member of the folder room without an account, as `shareFolder` without history makes one
+   * of an account - the key of the folder's current epoch alone, and every room read from the starting point its
+   * owner's device took in that epoch. The notes in the folder it reaches through the folder (`linkAccess`).
+   */
+  private async makeFolderLink(owner: string, request: MakeLinkRequest, linkId: string, expires: number | null, now: number): Promise<void> {
+    const folderOpen = await this.ownedFolder(owner, roomSubject(request.room))
+    const folder = folderOpen.log.meta
+    const id = roomSubject(folder.room)
+    if (this.linkRecord(linkId) || folder.members[linkId]) throw new HubError(409, 'that link exists')
+    if (Object.keys(folder.links ?? {}).length >= LINKS_PER_ROOM) throw new HubError(400, `a folder has at most ${LINKS_PER_ROOM} links`)
+    const charge = request.bundle.length + ROOM_CHARGE
+    if (this.storage && !(await this.fits(owner, charge))) throw new HubError(507, 'the account has used up its storage')
+    const opens = await this.loadNotes(id)
+    try {
+      const notes = this.notesIn(id)
+      // Its current epoch's key, and no other: a link reads nothing from before it was made (Q1).
+      const sealed = epochKeysOf(request.keys, folder.epoch, 'the folder keys')[String(folder.epoch)]
+      if (sealed === undefined) throw new HubError(400, `the key of epoch ${folder.epoch} is missing`)
+      const starts = new Map<string, number>()
+      for (const meta of [folder, ...notes]) {
+        const start = this.startOf(meta)
+        if (start === null) throw new HubError(409, `${meta.room} has no starting point in its current epoch yet`)
+        starts.set(meta.room, start)
+      }
+      if (this.linkRecord(linkId)) throw new HubError(409, 'that link exists')
+      const after = (room: string): number => {
+        const start = starts.get(room) ?? 0
+        return start === 0 ? 0 : start + 1
+      }
+      this.grew(owner, charge)
+      folder.links = {
+        ...folder.links,
+        [linkId]: { role: request.role, fromSeq: after(folder.room), made: now, expires, access: request.access, bundle: request.bundle, keys: {} }
+      }
+      storeKey(folder, linkId, folder.epoch, sealed)
+      for (const meta of notes) {
+        const place = meta.folder as RoomFolder
+        place.from = { ...place.from, [linkId]: after(meta.room) }
+      }
+      this.linkRooms.set(linkId, folder.room)
+      await Promise.all([folder, ...notes].map((meta) => this.saveMeta(meta)))
+    } finally {
+      this.release(opens)
+    }
+  }
+
   /** A room's links, for its owner. */
   async links(owner: string, room: string): Promise<LinksResponse> {
     const meta = (await this.ownedRoom(owner, room)).log.meta
@@ -1501,6 +1562,7 @@ export class RoomHub {
 
   /** A link ended by its owner: the room's next epoch, sealed to everyone staying; its guests are disconnected. */
   async revokeLink(owner: string, request: RevokeLinkRequest): Promise<void> {
+    if (roomKind(request.room) === 'fld') return this.revokeFolderLink(owner, request)
     const open = await this.ownedRoom(owner, request.room)
     const meta = open.log.meta
     const linkId = request.linkId
@@ -1521,6 +1583,47 @@ export class RoomHub {
     await open.log.saveMeta()
     this.closeLinks([linkId], 'the link was revoked')
     this.rekeyAll(open)
+  }
+
+  /**
+   * A folder's link ended by its owner: the folder and every note in it to the next epoch, sealed to everyone staying,
+   * as a member's revocation moves them; its guests are disconnected. No fork is kept for it: a guest has no account to
+   * keep one in, and their browser holds what they read.
+   */
+  private async revokeFolderLink(owner: string, request: RevokeLinkRequest): Promise<void> {
+    const folderOpen = await this.ownedFolder(owner, roomSubject(request.room))
+    const folder = folderOpen.log.meta
+    const linkId = request.linkId
+    if (typeof linkId !== 'string' || !folder.links?.[linkId]) throw new HubError(404, 'no such link')
+    const id = roomSubject(folder.room)
+    const opens = await this.loadNotes(id)
+    try {
+      const notes = this.notesIn(id)
+      if (!folder.links?.[linkId]) throw new HubError(404, 'no such link')
+      const rotation = this.checkFolderRotation(folder, notes, request.folderRotation, linkId)
+      this.dropLinks(folder, notes, [linkId])
+      this.applyFolderRotation(folder, notes, rotation)
+      await Promise.all([folder, ...notes].map((meta) => this.saveMeta(meta)))
+      this.closeLinks([linkId], 'the link was revoked')
+      for (const meta of [folder, ...notes]) this.refreshSubscribers(meta, 'the link was revoked')
+    } finally {
+      this.release(opens)
+    }
+  }
+
+  /** A folder's links gone, with where each began in the folder's notes. */
+  private dropLinks(folder: RoomMeta, notes: RoomMeta[], linkIds: string[]): void {
+    if (linkIds.length === 0) return
+    const links = { ...folder.links }
+    for (const linkId of linkIds) {
+      delete links[linkId]
+      this.linkRooms.delete(linkId)
+    }
+    folder.links = links
+    for (const meta of notes) {
+      const from = meta.folder?.from
+      if (from) for (const linkId of linkIds) delete from[linkId]
+    }
   }
 
   /**
@@ -1906,7 +2009,9 @@ export class RoomHub {
     for (const member of keyHolders(meta)) {
       if (!isSealed(request.keys?.[member])) throw new HubError(400, `the new key for ${member} is missing`)
     }
-    const shared = Object.keys(folder.members).length > 0
+    // A link counts as a member (1.0.10): a note joining a folder shared through a link alone would otherwise be read
+    // by its guests from its first frame, its history before it joined included.
+    const shared = keyHolders(folder).length > 0
     const snapshot = request.snapshot
     if (snapshot && snapshot.uptoSeq !== open.log.headSeq) throw new HubError(409, 'the note changed meanwhile; try again')
     if (shared && !snapshot && open.log.headSeq > 0) throw new HubError(400, "the folder's members need a starting point")
@@ -2049,6 +2154,8 @@ export class RoomHub {
       const members = Object.keys(folder.members)
       const keeps = this.keepsFor(notes, members, 'revoked', now)
       for (const account of members) this.dropMember(folder, notes, account, now)
+      const linkIds = Object.keys(folder.links ?? {})
+      this.dropLinks(folder, notes, linkIds)
       // Nobody gets the folder's next key: whatever is written into it from now on stays the owner's.
       this.moveEpoch(folder, folder.epoch + 1)
       for (const meta of notes) {
@@ -2056,6 +2163,7 @@ export class RoomHub {
         this.moveNote(meta, request.notes?.[roomSubject(meta.room)])
       }
       await this.finish([folder, ...notes], keeps, 'the share ended')
+      this.closeLinks(linkIds, 'the share ended')
       for (const account of members) this.notify(account, 'folder-removed', { folderId: id, owner })
     } finally {
       this.release(opens)

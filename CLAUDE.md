@@ -1044,8 +1044,9 @@ A folder shared with people, everything added to it later included (0.8, spec
 
 ### Links (1.1, being built)
 
-A note shared through a link that anyone opens in a browser, without an account (spec **`docs/PHASE9.md`**; stage 1,
-reading a note, built in 1.0.3; stage 2, editing it, in 1.0.4).
+A note or a shared folder shared through a link that anyone opens in a browser, without an account (spec
+**`docs/PHASE9.md`**; stage 1, reading a note, built in 1.0.3; stage 2, editing it, in 1.0.4; stages 3 and 4, folders,
+pictures and offline, in 1.0.10).
 
 - **A link is a member without an account.** Its secret lies in the address's fragment (`/s/<linkId>#<secret>`),
   which no request carries. From it derive:
@@ -1076,6 +1077,25 @@ reading a note, built in 1.0.3; stage 2, editing it, in 1.0.4).
   the page marks the owner "· owner" by the bundle's key.
 - **The owner's devices revoke an expired link** on every connection and hourly (`Sharing.watchLinkExpiry`): the
   server refuses it anyway, but only the rotation keeps a server that went on serving it from getting later keys.
+- **A folder's link** (1.0.10) sits in the `fld:` room's meta and holds the folder's key of each epoch from its making
+  on (`Folders.makeLink`, `MakeLinkRequest.keys`); the notes' keys derive from it (`folderKeys.doc`, invariant 28 - on
+  the page `LinkFolderKeys`, `LinkFolderNoteCrypto`). It reaches every note whose meta names the folder, from where its
+  making stood in each (`meta.folder.from[linkId]`, `linkAccess`). Revoking is a folder rotation without it
+  (`Folders.revokeLink`); ending the folder's share ends its links. A note in a shared folder gets no link of its own.
+  A guest who may edit creates notes - an id from the folder's key and the first free generation (invariant 5), the
+  room claimed as the folder's before the folder's document names it - and renames and moves them, and deletes nothing
+  (L4); every path passes `notePathProblem` (invariant 31) and the case-blind taken check.
+- **Pictures** are read-only (L5): read through the blob routes with the link's token and the room named (`?room=`),
+  allowed only for a blob that room's list names (`canReadBlob`), decrypted and checked by hash in the browser, shown
+  from a `blob:` address (`img-src 'self' blob:`). Never from an address with a scheme (`view/embeds.ts`).
+- **Offline** (L8, 1.0.10): the guest's browser keeps each room a link opened, one IndexedDB database per room
+  (`mycel-guest/<linkId>/<room>`, `web/src/core/storage.ts`) - the document, and the plugin's own `LocalCursor` with
+  its outbox (invariant 15) and log place (invariant 19). The guest vault keeps the last sign-in's sealed bundle, so the
+  page opens without a network (`LinkSession.resume`); only a room the server sent before is shown at once (invariant
+  10). A log the server holds that is not the one kept is held, and the guest offered their version as Markdown before
+  the server's is taken - never uploaded on its own. Closing writes the outbox before the document is destroyed:
+  y-indexeddb closes the database with the document. The service worker (`web/src/sw.ts`) keeps the page's files per
+  build and answers only when the network does not.
 
 ### History and retention
 
@@ -1173,7 +1193,7 @@ npm run test:audit7    # every attack of the seventh audit (docs/AUDIT7.md)
 npm run test:audit8    # every attack of the eighth audit (docs/AUDIT8.md)
 npm run test:audit9    # every attack of the ninth audit (docs/AUDIT9.md)
 npm run test:audit10   # every attack of the tenth audit (docs/AUDIT10.md)
-npm run test:link      # a note shared through a link (1.1): made, listed, read live by guests built from the page's code, a second link's rotation, revoked, expired, the token's scope, a link nobody recorded, the page's headers; a link that edits, carets both ways with their marks, a reader's forged push refused, an expired link revoked by the owner's other device — in-process server
+npm run test:link      # a note shared through a link (1.1): made, listed, read live by guests built from the page's code, a second link's rotation, revoked, expired, the token's scope, a link nobody recorded, the page's headers; a link that edits, carets both ways with their marks, a reader's forged push refused, an expired link revoked by the owner's other device; a note's pictures; a shared folder through a link: read, edited, notes created and renamed, its picture, the token's reach, revoked, expired, ended with the share; offline: the guest's rooms in fake-indexeddb, opened with no network, typed offline and sent later, a log not the one kept held, an ended link's unsent changes, a folder's note sent unopened, the service worker served — in-process server
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
                        # restic on the PATH or named by MYCEL_RESTIC (where it lies here: docs/PROGRESS.md)
 npm run bench          # what a first sync, a restart, typing and a catch-up cost (docs/PERFORMANCE.md) — servers of its own
@@ -1233,7 +1253,9 @@ the server and the log in the settings; since 1.0.0 remote carets and selections
 tooltip beside its bar, now drawn from the stylesheet; since 1.0.1 the file explorer's marks from a constructed stylesheet
 (`RuleSheet`, `document.adoptedStyleSheets`); since 1.0.3 *Share via link…* and its QR code, and the link's page on a
 phone and behind a reverse proxy (in a headless Edge on the laptop it was looked at); since 1.0.4 a guest's caret in Obsidian's
-editor, and the page asking before it closes; since 1.0.6 the list of files that stay on the device in the settings, and since 1.0.8 its exclusions, folded; since 1.0.9
+editor, and the page asking before it closes; since 1.0.10 the folder's links in its access window, *Show its pictures*,
+and the page offline on a phone and behind a reverse proxy (the folder's page, and offline with the network switched off,
+were looked at in a headless Edge); since 1.0.6 the list of files that stay on the device in the settings, and since 1.0.8 its exclusions, folded; since 1.0.9
 WebKit closing the databases under Obsidian in the background (sent a `close` event or not), the sync started anew and its
 notice, and the window *Mycel stopped syncing*; since 1.0.7 the window of moves nobody saw, its *View*
 of two notes or pictures, the joining window's moved pairs, and the times in "Compare versions" (their workings are tested in

@@ -102,6 +102,8 @@ export interface SharingOptions {
     list(room?: string): ShareLinkRecord[]
     set(linkId: string, link: ShareLinkRecord | null): void
   }
+  /** Revokes a link to a shared folder of this vault's: the folder and its notes move on (`Folders.revokeLink`, 1.0.10). */
+  revokeFolderLink?: (folderId: string, linkId: string) => Promise<void>
   /** Owners' vaults deleted that this device had not heard of: said once (0.9.41). */
   ownerVaultNews?: (rooms: OwnerVaultDeleted[]) => void
   /** What `ownerVaultDeleted` says changed: whatever shows it is drawn again. */
@@ -136,6 +138,16 @@ const ENDED_LINK_GRACE_MS = 10 * 60 * 1000
 const LINK_EXPIRY_CHECK_MS = 60 * 60 * 1000
 
 /** The note a `doc:` room is; null for any other room. */
+/** A link about to be made: the account's record of it, its bundle, and whom a key of the room is sealed to. */
+export interface PreparedLink {
+  record: ShareLinkRecord
+  bundle: string
+  /** The hash of its access key, all the server keeps of it. */
+  access: string
+  /** The link as a recipient of the room's keys - with the writer's signing key for a link that may edit. */
+  recipient: Recipient
+}
+
 function docIdOfRoom(room: string): string | null {
   return roomKind(room) === 'doc' ? room.slice('doc:'.length) : null
 }
@@ -358,50 +370,20 @@ export class Sharing {
     const entry = this.store.entry(docId)
     if (!entry || entry.deletedAt) throw new Error('This note is not synced yet.')
     if (entry.owner) throw new Error(`Only ${this.nameOf(entry.owner)} can share this note.`)
-    if (entry.folder) throw new Error('A note in a shared folder cannot be shared through a link yet.')
+    if (entry.folder) throw new Error('This note is in a shared folder: share the folder through a link instead.')
     const links = this.options.links
     if (!links) throw new Error('Links are not available here.')
     const handle = await this.store.handle(docId)
     if (!(await handle.whenRemoteReady(this.options.syncTimeoutMs))) throw new Error('The server is not reachable.')
     const room = docRoom(docId)
-    const secret = newLinkSecret()
-    const linkKey = await linkKeys(secret)
-    const sealing = await generateIdentity()
-    const signing = await generateSigningKeys()
-    const bundle = await sealLinkBundle(linkKey, {
-      room,
-      role,
-      title: titleOf(entry.path),
-      owner: this.keys.accountId,
-      ownerSigningKey: this.keys.signingPublicKey,
-      sealingKey: sealing.privateKey,
-      signingKey: signing.privateKey
-    })
-    const record: ShareLinkRecord = {
-      linkId: linkKey.linkId,
-      room,
-      role,
-      made: at,
-      expires,
-      label: label.trim().slice(0, 200),
-      secret: encodeLinkSecret(secret),
-      publicKey: toBase64(sealing.publicKey),
-      signingKey: toBase64(signing.publicKey)
-    }
-    const recipient: Recipient = { account: record.linkId, publicKey: sealing.publicKey }
-    links.set(record.linkId, record)
+    const { record, bundle, access, recipient } = await this.prepareLink(room, role, expires, label, titleOf(entry.path), at)
     try {
       for (let attempt = 0; ; attempt += 1) {
         const members = await this.api.members(docId)
         try {
           const epoch = this.keys.nextEpoch(room, members.epoch)
           const rotation = await this.rotationFor(docId, epoch, members.members, record.linkId)
-          rotation.keys[record.linkId] = (
-            await this.keys.sealEpochKeys(docId, [epoch], role === 'write' ? { ...recipient, writer: { signingKey: signing.publicKey } } : recipient, {
-              epoch,
-              tie: null
-            })
-          )[String(epoch)]
+          rotation.keys[record.linkId] = (await this.keys.sealEpochKeys(docId, [epoch], recipient, { epoch, tie: null }))[String(epoch)]
           // The note as far as the server's log goes, this device's own last change acknowledged first, as a share
           // without history does: the server refuses it when frames arrived meanwhile, and the loop tries again.
           await this.store.whenSent(docId, this.options.syncTimeoutMs)
@@ -410,7 +392,7 @@ export class Sharing {
           const state = await this.keys.packAsOwner(room, epoch, Date.now(), Y.encodeStateAsUpdate(handle.doc))
           const snapshot = await encrypt(await aesKey(raw), state, snapshotAad(room, epoch))
           rotation.snapshot = { uptoSeq: handle.lastSeq, data: toBase64(snapshot) }
-          await this.api.makeLink({ room, linkId: record.linkId, role, expires, access: await linkAccessHash(linkKey.accessKey), bundle, rotation })
+          await this.api.makeLink({ room, linkId: record.linkId, role, expires, access, bundle, rotation })
           this.keys.moved(room, epoch)
           break
         } catch (error) {
@@ -432,6 +414,55 @@ export class Sharing {
   }
 
   /**
+   * A new link's keys - a sealing and a signing pair - sealed in a bundle under a key from its secret, which leaves this
+   * account's devices only inside the link; and the account's record of it, written at once, so that every device of
+   * the account seals the link the keys of later epochs. Whoever makes the link drops the record again when the server
+   * did not take it.
+   */
+  async prepareLink(room: string, role: ShareRole, expires: number | null, label: string, title: string, at = Date.now()): Promise<PreparedLink> {
+    const links = this.options.links
+    if (!links) throw new Error('Links are not available here.')
+    const secret = newLinkSecret()
+    const linkKey = await linkKeys(secret)
+    const sealing = await generateIdentity()
+    const signing = await generateSigningKeys()
+    const bundle = await sealLinkBundle(linkKey, {
+      room,
+      role,
+      title,
+      owner: this.keys.accountId,
+      ownerSigningKey: this.keys.signingPublicKey,
+      sealingKey: sealing.privateKey,
+      signingKey: signing.privateKey
+    })
+    const record: ShareLinkRecord = {
+      linkId: linkKey.linkId,
+      room,
+      role,
+      made: at,
+      expires,
+      label: label.trim().slice(0, 200),
+      secret: encodeLinkSecret(secret),
+      publicKey: toBase64(sealing.publicKey),
+      signingKey: toBase64(signing.publicKey)
+    }
+    const base: Recipient = { account: record.linkId, publicKey: sealing.publicKey }
+    const recipient: Recipient = role === 'write' ? { ...base, writer: { signingKey: signing.publicKey } } : base
+    links.set(record.linkId, record)
+    return { record, bundle, access: await linkAccessHash(linkKey.accessKey), recipient }
+  }
+
+  /** The account's record of a link goes: it ended, or the server never took it. */
+  forgetLink(linkId: string): void {
+    this.options.links?.set(linkId, null)
+  }
+
+  /** Every record of a link to the room goes - the share it belonged to ended, and the server ended its links with it. */
+  forgetLinksOf(room: string): void {
+    for (const record of this.options.links?.list(room) ?? []) this.options.links?.set(record.linkId, null)
+  }
+
+  /**
    * Where a link's guests open it: the address the server names (`MYCEL_PUBLIC_URL`), or the one this device reaches it
    * by. Null when the server does not allow links (`MYCEL_LINKS`, off unless set - Q2), or predates them.
    */
@@ -442,18 +473,17 @@ export class Sharing {
   }
 
   /** A link's records made a while ago that the server no longer lists - revoked elsewhere, run out, or ended with every key - go. */
-  forgetEndedLinks(docId: string, listed: LinkInfo[], now = Date.now()): void {
-    for (const record of this.options.links?.list(docRoom(docId)) ?? []) {
+  forgetEndedLinks(room: string, listed: LinkInfo[], now = Date.now()): void {
+    for (const record of this.options.links?.list(room) ?? []) {
       // A link just made on another device may not be on the server yet: dropped, its next rotation would stop at it.
       if (now - record.made < ENDED_LINK_GRACE_MS || listed.some((link) => link.linkId === record.linkId)) continue
       this.options.links?.set(record.linkId, null)
-      log.info(`${this.store.entry(docId)?.path ?? docId}: a link the server no longer lists is forgotten`)
+      log.info(`${room}: a link the server no longer lists is forgotten`)
     }
   }
 
-  /** The links of a note of this account's as the server lists them, its own records beside them. */
-  async linksOf(docId: string): Promise<{ listed: LinkInfo[]; recorded: ShareLinkRecord[] }> {
-    const room = docRoom(docId)
+  /** The links of a note or folder of this account's (`doc:` or `fld:` room) as the server lists them, its own records beside them. */
+  async linksOf(room: string): Promise<{ listed: LinkInfo[]; recorded: ShareLinkRecord[] }> {
     const recorded = this.options.links?.list(room) ?? []
     try {
       return { listed: (await this.api.links(room)).links, recorded }
@@ -511,6 +541,17 @@ export class Sharing {
     let revoked = 0
     for (const link of this.options.links?.list() ?? []) {
       if (link.expires === null || link.expires > now) continue
+      const folderId = roomKind(link.room) === 'fld' ? roomSubject(link.room) : null
+      if (folderId && this.options.revokeFolderLink) {
+        try {
+          await this.options.revokeFolderLink(folderId, link.linkId)
+          revoked += 1
+          log.info(`${link.room}: a link whose time ran out is revoked`)
+        } catch (error) {
+          log.warn(`${link.room}: revoking a link whose time ran out failed; tried again later`, error)
+        }
+        continue
+      }
       const docId = docIdOfRoom(link.room)
       if (!docId) continue
       try {

@@ -14,7 +14,9 @@ const FILES: Readonly<Record<string, string>> = {
   'app.js': 'text/javascript; charset=utf-8',
   'app.css': 'text/css; charset=utf-8',
   // Without an icon of its own a browser asks for /favicon.ico, which the server answers with 401.
-  'icon.svg': 'image/svg+xml'
+  'icon.svg': 'image/svg+xml',
+  // Keeps the files above for a link opened offline (1.0.10); its scope is the page's address, where it lies.
+  'sw.js': 'text/javascript; charset=utf-8'
 }
 const HOST = /^[a-z0-9.-]+(:\d{1,5})?$/i
 

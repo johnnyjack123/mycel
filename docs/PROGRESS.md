@@ -2,7 +2,7 @@
 
 _Last updated: 2026-12-10 · **1.0.0 is released** (tagged `1.0.0`), 1.0.1 for the community directory's review. 0.9 - hardening and the security audits - was
 built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found from
-now on are fixed as they come (the user). Current version: **1.0.9** on `main`; released: **1.0.1**. A release is made from a
+now on are fixed as they come (the user). Current version: **1.0.10** on `main`; released: **1.0.1**. A release is made from a
 minor version alone (the user, 2026-12-06): the next is 1.1.0, after its audit._
 
 ## Where we are
@@ -84,6 +84,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.7 | 12-08 | Moves nobody saw (`docs/MOVES.md`): a note or file moved while Mycel was not running found by name at every start, held, and asked about - kept here or at the server's place, deleted, or brought back; pairs in the joining window; both last changes shown everywhere. |
 | 1.0.8 | 12-09 | Excluded notes and files listed under This device too, folded per exclusion. |
 | 1.0.9 | 12-10 | Found by the user on an iPad (1.0.1), the cause confirmed with them: the system closed the device's databases while the joining window waited two days, and the device never joined. A lost database is noticed, the sync started anew or a window says to restart Obsidian; a choice carried on keeps its moved pairs; a failed start names its reason. |
+| 1.0.10 | 12-10 | 1.1, stages 3 and 4: a shared folder through a link - made and revoked like a note's, listed in the folder's access window; the page's tree, creating, renaming and moving notes; pictures in notes and folders, read-only; the page offline - rooms kept in the browser, opened without a network, a banner, a server restored, an ended link's unsent changes as Markdown. |
 
 **Next:**
 1. The user installs 1.0.0 - the plugin; the sync server needs the image of 0.9.46 or later (it keeps the words of key
@@ -178,6 +179,16 @@ What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newes
 The user tries 1.0.6 to 1.0.8 on a temporary server of the newest image (`edge`) first, never their productive one
 (2026-12-09). Their productive devices run only the release from the community directory (2026-12-10): 1.0.9 and the
 stages of 1.1 are tried together, before the audit before 1.1.0, so 1.1.0 brings the fixes out soon.
+- **1.0.10:** on a server with `MYCEL_LINKS=on`:
+  - *Share via link…* in a folder's menu, to edit, with "Preparing the folder: x of y" while it is made. Opened in a
+    browser: the tree, a note, its pictures. *New note* with a path like `Days/Sunday`, *Rename or move*, a name taken.
+    On the devices of the account and of a contact in the folder, everything arrives in place.
+  - The same page on a phone: *Files* opens the drawer, picking a note closes it.
+  - The folder's *Access…* window lists the link; *Revoke* there, and the page says it ended.
+  - *Share via link…* for a note with a picture, *Show its pictures* on: the page shows the picture below its line.
+  - Offline, on a phone above all: a link opened once, then the network off (airplane mode) and the page reloaded. It
+    opens, says it is offline, and what is typed is sent once the network is back. The same after closing the browser.
+    Behind the reverse proxy: the service worker needs HTTPS, which the proxy gives.
 - **1.0.9:** hard to provoke on purpose. On the iPad: Obsidian left in the background for long while other apps fill
   the memory. On coming back, either nothing is to be seen and the sync goes on, or the notification center holds "the
   system closed what Mycel keeps on this device … The sync started again", or the window *Mycel stopped syncing* asks to
@@ -329,10 +340,11 @@ Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
 ## In flight / half-finished
 
 - **1.1, sharing through a link** (`docs/PHASE9.md`, decided 2026-12-06): stage 1, reading a note through a link, is
-  built as 1.0.3 (`feat/link-read`), stage 2, editing, as 1.0.4 (`feat/link-edit`). Next comes stage 3, folders:
-  folder links, the explorer on the page, creating, renaming and moving, pictures.
+  built as 1.0.3 (`feat/link-read`), stage 2, editing, as 1.0.4 (`feat/link-edit`), stages 3 and 4, folders and
+  pictures and offline, as 1.0.10 (`feat/link-folders`). Next comes stage 5, export: printing, *Download as Markdown*,
+  the README, `docs/SERVER.md` and the installer's question.
 
-  Then offline, export, and the audit before 1.1.0. The user (2026-12-10): stages 3 to 5 built one after the other, then
+  Then the audit before 1.1.0. The user (2026-12-10): stages 3 to 5 built one after the other, then
   tried by them together with the fixes since 1.0.5, before the audit - which will find things.
 
 Besides it, every branch on the remote is merged into `main`, except `debug/start-race`. It holds
