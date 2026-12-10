@@ -50,7 +50,8 @@ of your network", applies to this container just as well.
 Behind a reverse proxy with TLS, devices are given `wss://<your domain>`. The proxy
 must pass WebSocket upgrades on `/vault/` and on `/relay` (backup servers) to port
 1234 - and on `/link/` with `MYCEL_LINKS=on` (a browser opening a link); plain `ws://` on the port itself is what the
-server speaks.
+server speaks. A link's page opens offline only from an `https://` address: browsers keep a page for offline use only
+from a secure one.
 
 To build the image yourself instead: `docker build -t mycel-server .` in the
 repository root, and point `image:` in `docker-compose.yml` at that name.
@@ -106,7 +107,7 @@ A template sits in `docs/server.env`:
 | `MYCEL_MAX_FILE_MB` | `100` | The largest attachment taken. Larger files stay on their device. Raised later (restart the server), the devices learn it on their next connection and upload what stayed behind. The plugin shows it under All devices. |
 | `MYCEL_QUOTA_MB` | none | What one account may store: its attachments and, since 0.9.9, the rooms it owns - every note's log and snapshots, index, settings, folders, each room counted with 4 KB more. Past it a device keeps what it writes and offers it again later. Set it with open registration (the server warns at its start otherwise): a stranger could fill the disk. |
 | `MYCEL_PURGE_GRACE_S` | `600` | How long an attachment's content survives being cleaned up after its last upload. Leave it. |
-| `MYCEL_LINKS` | off | `on`: notes may be shared through a link that anyone opens in a browser, without an account (1.1, being built - for now to read only). The server then serves the page such a link opens at `/s/`. Links need the server reachable from wherever they are opened: the page, its sign-in and its WebSocket. Turned off again, existing links no longer open; their owners can still revoke them. |
+| `MYCEL_LINKS` | off | `on`: notes and folders may be shared through a link that anyone opens in a browser, without an account, to read or to edit (1.1; "Links" below). The server then serves the page such a link opens at `/s/`. Links need the server reachable from wherever they are opened: the page, its sign-in and its WebSocket. Turned off again, existing links no longer open; their owners can still revoke them. |
 | `MYCEL_PUBLIC_URL` | none | The address guests open links at (`https://notes.example.org`), when it differs from the one the devices use - a device may reach the server by an address of the home network no guest can. Unset, a link names the address the device that made it uses. |
 | `MYCEL_WEB_DIR` | the image's | Where the built page of links lies (`npm run build -w @mycel/web` makes `packages/web/dist`). Leave it. |
 | `PORT` | `1234` | Published port. |
@@ -156,6 +157,26 @@ back until then - a vault you deleted only you take back, one its owner deleted 
 take back themselves. After that the server ends its shares - everyone in them keeps a
 copy, as when an account goes -, leaves the shares others made into it, and deletes its
 folder. Its record stays, marked as cleared: the id is never given out again.
+
+## Links
+
+With `MYCEL_LINKS=on` (1.1) a note or a folder can be shared through a link anyone opens in a browser, without an
+account - to read, or to edit, create, rename and move notes in a folder; nothing is deleted through a link. The guest's
+page is served by this server, at `/s/`; a link signs in there, reads its keys and pictures with a token for that share
+alone, and syncs over `/link/<id>`. Nothing readable reaches the server through a link either: the secret lies in
+the part of the address after `#`, which no browser sends.
+
+- **Reachable from wherever links are opened** - from the internet, most likely: the page, its sign-in and the
+  WebSocket. Set `MYCEL_PUBLIC_URL` when your devices reach the server by an address of your home network that no guest
+  can; a link then names that address.
+- **Behind a reverse proxy with TLS**, as for the devices: the proxy passes WebSocket upgrades on `/link/` as well, and a
+  link's page opens offline only from an `https://` address.
+- **The page comes from this server.** Whoever controls the server, its container or the proxy in front could serve a
+  page that reads the links opened on it, and with them what those links give - never an account, its other notes or
+  its keys. Keep the server and its host updated and safe.
+
+The installer asks about links, also when it keeps an older `.env`. Turned off again, links no longer open, and the
+plugin says the server does not allow them; their owners can still list and revoke them.
 
 ## Without Docker
 

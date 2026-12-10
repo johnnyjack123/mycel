@@ -284,6 +284,12 @@ try {
   const noteBytes = listed ? await carla.pictures.content(listed).catch(() => null) : null
   check(noteBytes !== null && Buffer.from(noteBytes).equals(Buffer.from(notePicture)), "the guest reads the picture through the note, from the owner's store")
   check(ben.attachment('nothing.png') === null, 'a picture the list does not name is not there')
+  {
+    // A print waits for the note's pictures (1.0.11): which they are, each once, never from someone's server.
+    const { picturesIn } = await import('../../web/src/view/embeds.js')
+    const found = picturesIn(['![[a.png]] and ![[a.png|200]]', '![b](b%20c.jpg "title")', '![x](https://elsewhere.example/x.png)', '![[note]]', '![[d.webp#x]]'].join('\n'))
+    check(JSON.stringify(found) === JSON.stringify(['a.png', 'b c.jpg', 'd.webp']), 'the pictures a print waits for: each once, none from an address elsewhere, no note', found)
+  }
 
   // --- a shared folder through a link (1.0.10) ------------------------------------------------
   const folders = A1.folders

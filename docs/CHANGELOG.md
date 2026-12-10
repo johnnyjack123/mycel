@@ -8,6 +8,43 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.0 - released (2026-12-05)
 
+- **1.0.11** (2026-12-10, branch `feat/link-export`; not released) - **1.1, stage 5: export, and links for the operator**
+  (`docs/PHASE9.md`, L9, Q2). Page, installer and documents; the server and the plugin are as in 1.0.10.
+  - **Download as Markdown and Print / save as PDF** above a note opened through a link, and beside a folder's note,
+    for every link - one that may only read, too, and one that ended. A download is the note's text as it is in the
+    browser, named after the note.
+  - **Printing:**
+    - The page has a print stylesheet of its own: the note alone, black on white, its text kept as text. Nothing of the
+      page around it is printed - bar, tree, buttons, banners, other people's carets.
+    - CodeMirror draws every line once printing starts, by itself.
+    - A print waits for the note's pictures first. Otherwise a picture never scrolled to was still being decrypted when
+      printing drew it, and was printed as its name. A picture's address is handed out at once once it is made
+      (`PictureResolver` may return it), so the print draws the picture itself.
+    - The PDF is named after the note: the page's title is the note's while it prints, also when printing through
+      Ctrl+P.
+  - **The installer asks about links:**
+    - whether to allow them, explained with what it means for the server;
+    - the address guests use (`MYCEL_PUBLIC_URL`), checked as the server checks it;
+    - that the proxy passes `/link/` and that offline needs https.
+
+    A `.env` it keeps from before links is asked once, and only the two lines are added.
+  - **README** (what links do, what they cannot protect against, as PHASE9 says it must) and `docs/SERVER.md` (a
+    section of its own).
+  - Verified:
+    - `test:link`: the pictures a print waits for - each once, none from an address with a scheme, no note.
+    - In a headless Edge, against a demo server, on a folder's note of 300 lines with a picture at line 281:
+      - the buttons beside the note's name, on a phone below it;
+      - the download, the note's text named `Journal.md`;
+      - the print button waiting for the picture and then printing;
+      - the page's title "Journal" while printing and back after it, also with a second print announced meanwhile;
+      - in print every one of the 303 lines drawn and the picture loaded, and the PDF 9 pages long.
+
+      Found there: the title went back wrong when a print was announced twice (printing to PDF announces one of its
+      own). Fixed.
+    - The installer run with answers in a scratch folder: links on, an address with a slash at the end taken without
+      it, the `.env` written. Not run: the path that keeps an older `.env`, since preparing one meant writing a `.env`,
+      which a permission rule here refuses. Read through instead.
+
 - **1.0.10** (2026-12-10, branch `feat/link-folders`; not released) - **1.1, stages 3 and 4: a shared folder through a
   link, pictures, and the page offline** (`docs/PHASE9.md`, L1, L4, L5, L8). Server, plugin and page. Both stages in one
   version: they changed the same files of the page, and the user tries them together.

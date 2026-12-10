@@ -1042,11 +1042,11 @@ A folder shared with people, everything added to it later included (0.8, spec
 
 `test:folders` runs it all with an owner, a writer and a reader, devices of each.
 
-### Links (1.1, being built)
+### Links (1.1, built; its audit to come)
 
 A note or a shared folder shared through a link that anyone opens in a browser, without an account (spec
 **`docs/PHASE9.md`**; stage 1, reading a note, built in 1.0.3; stage 2, editing it, in 1.0.4; stages 3 and 4, folders,
-pictures and offline, in 1.0.10).
+pictures and offline, in 1.0.10; stage 5, export, in 1.0.11).
 
 - **A link is a member without an account.** Its secret lies in the address's fragment (`/s/<linkId>#<secret>`),
   which no request carries. From it derive:
@@ -1096,6 +1096,11 @@ pictures and offline, in 1.0.10).
   the server's is taken - never uploaded on its own. Closing writes the outbox before the document is destroyed:
   y-indexeddb closes the database with the document. The service worker (`web/src/sw.ts`) keeps the page's files per
   build and answers only when the network does not.
+- **Export** (L9, 1.0.11): *Download as Markdown* and *Print / save as PDF* for the note shown, for every link. A print
+  is the editor itself under the page's print stylesheet - CodeMirror draws every line once printing starts -, after
+  the note's pictures were loaded (a picture's address is handed out at once once made, so the print draws it); the PDF
+  is named after the note through the page's title while it prints. The installer asks about links (`MYCEL_LINKS`,
+  `MYCEL_PUBLIC_URL`), also when it keeps an older `.env`.
 
 ### History and retention
 
@@ -1193,7 +1198,7 @@ npm run test:audit7    # every attack of the seventh audit (docs/AUDIT7.md)
 npm run test:audit8    # every attack of the eighth audit (docs/AUDIT8.md)
 npm run test:audit9    # every attack of the ninth audit (docs/AUDIT9.md)
 npm run test:audit10   # every attack of the tenth audit (docs/AUDIT10.md)
-npm run test:link      # a note shared through a link (1.1): made, listed, read live by guests built from the page's code, a second link's rotation, revoked, expired, the token's scope, a link nobody recorded, the page's headers; a link that edits, carets both ways with their marks, a reader's forged push refused, an expired link revoked by the owner's other device; a note's pictures; a shared folder through a link: read, edited, notes created and renamed, its picture, the token's reach, revoked, expired, ended with the share; offline: the guest's rooms in fake-indexeddb, opened with no network, typed offline and sent later, a log not the one kept held, an ended link's unsent changes, a folder's note sent unopened, the service worker served — in-process server
+npm run test:link      # a note shared through a link (1.1): made, listed, read live by guests built from the page's code, a second link's rotation, revoked, expired, the token's scope, a link nobody recorded, the page's headers; a link that edits, carets both ways with their marks, a reader's forged push refused, an expired link revoked by the owner's other device; a note's pictures; a shared folder through a link: read, edited, notes created and renamed, its picture, the token's reach, revoked, expired, ended with the share; offline: the guest's rooms in fake-indexeddb, opened with no network, typed offline and sent later, a log not the one kept held, an ended link's unsent changes, a folder's note sent unopened, the service worker served; the pictures a print waits for — in-process server
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
                        # restic on the PATH or named by MYCEL_RESTIC (where it lies here: docs/PROGRESS.md)
 npm run bench          # what a first sync, a restart, typing and a catch-up cost (docs/PERFORMANCE.md) — servers of its own
@@ -1255,7 +1260,8 @@ tooltip beside its bar, now drawn from the stylesheet; since 1.0.1 the file expl
 phone and behind a reverse proxy (in a headless Edge on the laptop it was looked at); since 1.0.4 a guest's caret in Obsidian's
 editor, and the page asking before it closes; since 1.0.10 the folder's links in its access window, *Show its pictures*,
 and the page offline on a phone and behind a reverse proxy (the folder's page, and offline with the network switched off,
-were looked at in a headless Edge); since 1.0.6 the list of files that stay on the device in the settings, and since 1.0.8 its exclusions, folded; since 1.0.9
+were looked at in a headless Edge); since 1.0.11 printing and downloading a note on a phone, and the installer keeping an
+older `.env` (printing and downloading were looked at in a headless Edge); since 1.0.6 the list of files that stay on the device in the settings, and since 1.0.8 its exclusions, folded; since 1.0.9
 WebKit closing the databases under Obsidian in the background (sent a `close` event or not), the sync started anew and its
 notice, and the window *Mycel stopped syncing*; since 1.0.7 the window of moves nobody saw, its *View*
 of two notes or pictures, the joining window's moved pairs, and the times in "Compare versions" (their workings are tested in

@@ -61,6 +61,36 @@ download() {
   fi
 }
 
+# ask_links - sets links ("on" or empty) and public_url (an address or empty).
+ask_links() {
+  heading "Links"
+  explain "A note or a folder can be shared through a link anyone opens in a browser, without an account - to read or"
+  explain "to edit, as its owner chooses. The server then serves the page such a link opens, and has to be reachable"
+  explain "from wherever links are opened: from the internet, most likely, through a reverse proxy with TLS (https)."
+  explain "That page comes from this server: one taken over could serve a page that reads the notes of the links"
+  explain "opened on it - never an account, its other notes or its keys."
+  links=""
+  public_url=""
+  if confirm "Allow sharing through links?" "n"; then
+    links="on"
+    explain "The address guests open links at, if it differs from the one your devices use - a device may reach the"
+    explain "server by an address of your home network that no guest can. Empty: the address of the device making a link."
+    while :; do
+      ask public_url "Address for guests (https://...)" ""
+      case "$public_url" in
+        '') break ;;
+        http://*\?* | https://*\?* | http://*\#* | https://*\#*) say "An address without ? or #, please." ;;
+        http://* | https://*) break ;;
+        *) say "An address starting with https://, or empty." ;;
+      esac
+    done
+    while [ "${public_url%/}" != "$public_url" ]; do public_url="${public_url%/}"; done
+    say ""
+    say "Behind a reverse proxy, let it pass WebSocket upgrades on /link/ as well. Opened offline, a link's page"
+    say "needs https: browsers keep a page for offline use only from a secure address."
+  fi
+}
+
 compose() {
   if docker compose version >/dev/null 2>&1; then docker compose "$@"
   elif command -v docker-compose >/dev/null 2>&1; then docker-compose "$@"
@@ -135,7 +165,7 @@ if [ "$keep_env" = false ]; then
     say ""
     say "Set up the proxy so that it:"
     say "  - forwards to port $port of this machine, plain http/ws (the server speaks no TLS itself);"
-    say "  - passes WebSocket upgrades on the paths /vault/ and /relay;"
+    say "  - passes WebSocket upgrades on the paths /vault/ and /relay (and /link/, with links on - asked below);"
     say "  - takes request bodies of 64 MB (nginx: client_max_body_size 64m;)."
   fi
 
@@ -146,6 +176,8 @@ if [ "$keep_env" = false ]; then
     ask registration "Registration (invite/open)" "invite"
     case "$registration" in invite|open) break ;; *) say "invite or open, please." ;; esac
   done
+
+  ask_links
 
   heading "Limits"
   explain "How much one account may store, in MB: its files and the history of its notes. Empty means no limit."
@@ -183,6 +215,10 @@ if [ "$keep_env" = false ]; then
     printf "MYCEL_TRUST_PROXY='%s'\n\n" "$trust_proxy"
     printf '# invite: accounts only with a code from "mycel invite"; open: anyone who reaches the server.\n'
     printf "MYCEL_REGISTRATION='%s'\n\n" "$registration"
+    printf '# on: notes and folders may be shared through a link anyone opens in a browser; off unless set.\n'
+    printf "MYCEL_LINKS='%s'\n\n" "$links"
+    printf '# The address guests open links at; empty: the one the device making a link uses.\n'
+    printf "MYCEL_PUBLIC_URL='%s'\n\n" "$public_url"
     printf '# What one account may store, in MB; empty: no limit.\n'
     printf "MYCEL_QUOTA_MB='%s'\n\n" "$quota"
     printf '# The largest file the server takes, in MB.\n'
@@ -198,6 +234,20 @@ if [ "$keep_env" = false ]; then
   umask 022
   say ""
   say "Settings written to $target/$ENV_FILE (readable only by you)."
+fi
+
+# A .env kept from before links (1.1) is asked about them once; everything else in it stays.
+if [ "$keep_env" = true ] && ! grep -q '^MYCEL_LINKS=' "$ENV_FILE"; then
+  ask_links
+  {
+    printf '\n# on: notes and folders may be shared through a link anyone opens in a browser; off unless set.\n'
+    printf "MYCEL_LINKS='%s'\n" "$links"
+    if ! grep -q '^MYCEL_PUBLIC_URL=' "$ENV_FILE"; then
+      printf '\n# The address guests open links at; empty: the one the device making a link uses.\n'
+      printf "MYCEL_PUBLIC_URL='%s'\n" "$public_url"
+    fi
+  } >>"$ENV_FILE"
+  say "Added to $target/$ENV_FILE."
 fi
 
 port_now=$(sed -n "s/^PORT='\{0,1\}\([0-9]*\)'\{0,1\}$/\1/p" "$ENV_FILE" | head -n 1)

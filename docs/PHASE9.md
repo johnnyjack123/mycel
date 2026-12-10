@@ -322,6 +322,16 @@ release.
 - **The service worker answers only when the network does not**, from the files of its own build. Online, every file
   comes from the server, so a page never runs an old build without knowing; it holds nothing of a note.
 
+**Stage 5, 1.0.11** (2026-12-10):
+
+- **Printing is the editor itself under a print stylesheet**, not a copy of the note made for it. CodeMirror draws every
+  line once the browser says it prints. A copy would have had to repeat how the editor shows Markdown and pictures.
+- **A print waits for the note's pictures** (at most 15 seconds), then prints. A note without pictures waiting prints at
+  once, while the click still counts as the guest's: some phones print only from one.
+- **Both buttons for every link**, one that may only read too: whoever reads a note can copy its text anyway.
+- **One note at a time** from a folder; a folder as a whole would need an archive, which L9 does not ask for.
+- **The installer also asks when it keeps an older `.env`**, since servers that ran before 1.1 have none of the lines.
+
 ## Later
 
 - **Taking links into an account - optional, no version** (the user, 2026-12-06: only an addition). Someone
