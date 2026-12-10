@@ -433,6 +433,12 @@ None (2026-12-06).
     the tombstone was not found; `VaultIndex.rename` revives one (`live()`) and is a candidate.
   - The test now holds P1's index frames back until P2 has started, the order of the failing
     log. It passes with that alone (twice locally), so another timing is needed as well.
+  - **Again on 2026-12-10**, in CI on `main` at 1.0.10's merge (the same tree passed on its branch and locally;
+    rerun). A new sign this time: after P2's index arrived with one note and the end was found "forked already",
+    P2 logged "two notes of different people lay here; efda4db8 moved to Shared/Shared (own copy).md" - the old
+    note, still the owner's, and the fork at one path -, then "adopt-local, file 48 chars" for `Shared/Shared.md`
+    and "carries on as 5f04d582, 128 B held here" for the copy. So the fork went on at the copy's path, and the test
+    looked for it at the old one. Still not chased: what keeps the old entry live beside the fork, as above.
 - **Seen only in CI, never locally: `test:backup` "the starting point (#1) does not fit the log
   (epoch from #2, head #1)"** (0.9.2, 0.9.3, three times for 0.9.6/0.9.7).
   - The case: a note created, and its folder shared without history a moment later. The server
