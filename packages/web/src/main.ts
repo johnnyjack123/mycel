@@ -886,6 +886,16 @@ async function start(): Promise<void> {
     await showVault(root, vault)
     return
   }
+  // Browsers hand out WebCrypto only on a secure address - https, or this computer itself. Over plain http no link
+  // opens, and the browser says only that a function is missing ("reading 'importKey'", 1.0.13).
+  if (!window.isSecureContext) {
+    message(
+      root,
+      'This link needs an https:// address',
+      `Browsers allow the encryption this page needs only on a secure address: https://, or this computer itself. This link was opened at ${location.origin}. Ask whoever sent it for its https:// address - the server's reverse proxy gives it one.`
+    )
+    return
+  }
   let secret = hash.replace(/^#/, '')
   let keys = await linkFromAddress(pathname, hash)
   if (!keys) {

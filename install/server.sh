@@ -241,6 +241,10 @@ ask_public_url() {
     esac
   done
   while [ "${public_url%/}" != "$public_url" ]; do public_url="${public_url%/}"; done
+  case "$public_url" in
+    http://localhost* | http://127.0.0.1* | 'http://[::1]'*) ;;
+    http://*) say "Note: over http:// a link's page loads and opens nothing - browsers allow its encryption only on https://." ;;
+  esac
 }
 write_public_url() {
   printf '# The address guests open links at; empty: the one the device making a link uses.\n'

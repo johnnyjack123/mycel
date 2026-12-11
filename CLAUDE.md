@@ -1344,6 +1344,9 @@ gone, a laptop asleep and a phone in the background (in `test:socket` a proxy sw
   CodeMirror uses a constructed stylesheet; the page's stylesheet is linked there again, and CodeMirror's sheet comes
   after it, so a rule of ours must outweigh CodeMirror's to win. Every file the page loads is in the server's fixed list.
   Look at the page in a headless Edge after changing it (as in `docs/CHANGELOG.md`, 1.0.3): jsdom applies no policy.
+  The page needs a secure address too: over plain http to another computer a browser has no `crypto.subtle`, and
+  every link failed with "reading 'importKey'" (1.0.13). `localhost` is secure; the laptop's own name is not - which
+  is how to see the page's message for it.
 - **A server setting is named in three places** (1.0.12): the installer (`install/server.sh` or `backup.sh`: its
   `SETTINGS` list and an `ask_`/`write_` pair), the compose file, and `docs/server.env` or `docs/backup.env`.
   `scripts/settings.mjs check` (build job) fails when one is missing. Run again, an installer asks every installation

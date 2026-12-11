@@ -2,7 +2,7 @@
 
 _Last updated: 2026-12-10 · **1.0.0 is released** (tagged `1.0.0`), 1.0.1 for the community directory's review. 0.9 - hardening and the security audits - was
 built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found from
-now on are fixed as they come (the user). Current version: **1.0.12** on `main`; released: **1.0.1**. A release is made from a
+now on are fixed as they come (the user). Current version: **1.0.13** on `main`; released: **1.0.1**. A release is made from a
 minor version alone (the user, 2026-12-06): the next is 1.1.0, after its audit._
 
 ## Where we are
@@ -84,6 +84,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.7 | 12-08 | Moves nobody saw (`docs/MOVES.md`): a note or file moved while Mycel was not running found by name at every start, held, and asked about - kept here or at the server's place, deleted, or brought back; pairs in the joining window; both last changes shown everywhere. |
 | 1.0.8 | 12-09 | Excluded notes and files listed under This device too, folded per exclusion. |
 | 1.0.9 | 12-10 | Found by the user on an iPad (1.0.1), the cause confirmed with them: the system closed the device's databases while the joining window waited two days, and the device never joined. A lost database is noticed, the sync started anew or a window says to restart Obsidian; a choice carried on keeps its moved pairs; a failed start names its reason. |
+| 1.0.13 | 12-11 | The sync starts once the recovery code's window is closed (the vault's window opened over it); a link at a plain http:// address says it needs https, and the link window and the installer warn of one; the card of a vault deleted on another server names that server. |
 | 1.0.12 | 12-10 | The installers ask which version to run (*stable*, *newest* - `MYCEL_TAG`, `MYCEL_BACKUP_TAG`), and run again they bring a `.env` up to date: only what it lacks is asked and added. A release's notes list the server settings new since the one before. |
 | 1.0.11 | 12-10 | 1.1, stage 5: *Download as Markdown* and *Print / save as PDF* on a link's page, with a print stylesheet; the installer asks about links; the README and `docs/SERVER.md` say what links do and what they cannot protect against. |
 | 1.0.10 | 12-10 | 1.1, stages 3 and 4: a shared folder through a link - made and revoked like a note's, listed in the folder's access window; the page's tree, creating, renaming and moving notes; pictures in notes and folders, read-only; the page offline - rooms kept in the browser, opened without a network, a banner, a server restored, an ended link's unsent changes as Markdown. |
@@ -183,6 +184,13 @@ What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newes
 The user tries 1.0.6 to 1.0.8 on a temporary server of the newest image (`edge`) first, never their productive one
 (2026-12-09). Their productive devices run only the release from the community directory (2026-12-10): 1.0.9 and the
 stages of 1.1 are tried together, before the audit before 1.1.0, so 1.1.0 brings the fixes out soon.
+- **1.0.13:**
+  - An account made in the settings, on a server whose vault is empty: the recovery code's window alone; the vault's
+    window only once it is closed.
+  - *Share via link…* on a server reached at a plain `http://` address of the home network, without `MYCEL_PUBLIC_URL`:
+    the window warns; the link opened shows "This link needs an https:// address". Through the reverse proxy's https
+    address the link opens.
+  - After a change of server, the card of the vault deleted on the server before names that server.
 - **1.0.12:** the installers on a machine with Docker (the temporary server, say):
   - Fresh, *newest*: `docker compose ps` shows the image `mycel-server:edge`.
   - Run again with the same two commands: only the version asked, *stable* chosen, the server restarted on `latest`.

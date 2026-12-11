@@ -275,6 +275,21 @@ export function linkAddress(publicUrl: string, linkId: string, encodedSecret: st
   return `${publicUrl.replace(/\/+$/, '')}${LINK_PAGE}${linkId}#${encodedSecret}`
 }
 
+/**
+ * Links would open at a plain http:// address of another computer, where browsers hand a page no WebCrypto: the page
+ * loads and opens nothing (1.0.13). This computer's own address is a secure one even over http.
+ */
+export function insecureLinkBase(publicUrl: string | null): boolean {
+  if (!publicUrl) return false
+  try {
+    const url = new URL(publicUrl)
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || url.hostname.endsWith('.localhost')
+    return url.protocol === 'http:' && !local
+  } catch {
+    return false
+  }
+}
+
 /** How long a vault deleted on the server can be restored, before its data goes (the user, 2026-11-21). */
 export const VAULT_DELETE_GRACE_MS = 7 * 24 * 60 * 60 * 1000
 
