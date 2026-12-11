@@ -434,7 +434,9 @@ export class DocHandle {
   setShared(shared: boolean): void {
     if (this.destroyed || shared === this.sharedNow) return
     this.sharedNow = shared
-    if (shared) this.awareness.setLocalStateField('user', this.user)
+    // Unsharing removed this device's state, announcing it gone, and `setLocalStateField` changes nothing on a state
+    // that is not there: shared again, the note sent no caret of this device until Obsidian restarted (1.0.16).
+    if (shared) this.awareness.setLocalState({ ...(this.awareness.getLocalState() ?? {}), user: this.user })
     this.socket.setAwareness(this.room, shared ? this.awareness : null)
   }
 

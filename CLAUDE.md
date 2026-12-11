@@ -937,7 +937,11 @@ set. Syncing your own devices never shows a caret: a note nobody else is in
 is not shared (the server tells the owner when the last one leaves, and
 `Sharing.refreshShared` clears the flag), and in a shared note a caret of the
 same account — the user's id in the awareness state is the account id, not
-the name, which is not unique — is never drawn. There is no global
+the name, which is not unique — is never drawn. Unsharing removes the device's
+own presence state, so the others stop drawing it; sharing again sets the state
+whole (`DocHandle.setShared`): y-protocols' `setLocalStateField` does nothing on
+a state that is not there, and a note unshared once sent no caret again until
+Obsidian restarted (1.0.16). There is no global
 "collaboration on/off" switch — that was built once and was wrong.
 
 - A share folder is only a **default landing spot**. Moving a note out keeps it
@@ -1100,8 +1104,11 @@ pictures and offline, in 1.0.10; stage 5, export, in 1.0.11).
   10). A log the server holds that is not the one kept is held, and the guest offered their version as Markdown before
   the server's is taken - never uploaded on its own. Closing writes the outbox before the document is destroyed:
   y-indexeddb closes the database with the document. The service worker (`web/src/sw.ts`) keeps the page's files per
-  build and answers only when the network does not.
-- **Export** (L9, 1.0.11): *Download as Markdown* and *Print / save as PDF* for the note shown, for every link. A print
+  build and answers only when the network does not. The page carries the same build (`build.mjs` writes it into both)
+  and asks a worker taking over for its own: only a page running another build is told to reload - online the page
+  comes from the network, and a worker new since the last visit brings the build it already runs (1.0.16).
+- **Export** (L9, 1.0.11): *Download as Markdown* and *Print / save as PDF* for the note shown, for every link, in the
+  menu at the bar's top right (1.0.16; on a folder's page while a note is open). A print
   is the editor itself under the page's print stylesheet - CodeMirror draws every line once printing starts -, after
   the note's pictures were loaded (a picture's address is handed out at once once made, so the print draws it); the PDF
   is named after the note through the page's title while it prints. The installer asks about links (`MYCEL_LINKS`,
@@ -1266,7 +1273,8 @@ tiles, picked by click and by keyboard - looked at in a headless Edge), and the 
 phone and behind a reverse proxy (in a headless Edge on the laptop it was looked at); since 1.0.4 a guest's caret in Obsidian's
 editor, and the page asking before it closes; since 1.0.10 the folder's links in its access window, *Show its pictures*,
 and the page offline on a phone and behind a reverse proxy (the folder's page, and offline with the network switched off,
-were looked at in a headless Edge); since 1.0.11 printing and downloading a note on a phone (looked at in a headless Edge); since 1.0.12 the
+were looked at in a headless Edge); since 1.0.11 printing and downloading a note on a phone (looked at in a headless Edge); since 1.0.16 the page's menu on a phone, and its notice of a new
+build after a real update of the server (both looked at in a headless Edge, the notice with builds swapped under it); since 1.0.12 the
 installers with a real Docker (run with a stand-in for `docker` that logs its calls); since 1.0.6 the list of files that stay on the device in the settings, and since 1.0.8 its exclusions, folded; since 1.0.9
 WebKit closing the databases under Obsidian in the background (sent a `close` event or not), the sync started anew and its
 notice, and the window *Mycel stopped syncing*; since 1.0.7 the window of moves nobody saw, its *View*

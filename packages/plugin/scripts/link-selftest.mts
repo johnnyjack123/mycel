@@ -547,6 +547,33 @@ try {
   await deleteKept(erin.linkId, docRoom(offlineDoc))
   check((await readKeptNote(erin.linkId, docRoom(offlineDoc)))?.text === '', 'removed from this browser, nothing of it is kept')
 
+  // Its last link revoked, the note is no longer shared, which takes the owner's presence away; shared through a link
+  // again, the owner's caret reaches the new guest - set only as the editor's binding sets it (1.0.16).
+  check(await eventually(() => A1.store?.isShared(offlineDoc) === false), 'its last link revoked, the note is no longer shared')
+  const again = await sharing.makeLink(offlineDoc, 'write', Date.now() + 30 * DAY, 'again')
+  const gwen = await guest(linkAddress(base, again.linkId, again.secret))
+  guests.push(gwen)
+  const offlineHandle = await A1.store?.handle(offlineDoc)
+  check(
+    (offlineHandle?.awareness.getLocalState()?.user as { id?: string } | undefined)?.id === A1.keys?.accountId,
+    "shared again, the owner's device announces itself in the note once more",
+    offlineHandle?.awareness.getLocalState()
+  )
+  const offlineText = offlineHandle?.doc.getText(CONTENT_FIELD)
+  if (offlineHandle && offlineText) {
+    const at = Y.createRelativePositionFromTypeIndex(offlineText, 0, -1)
+    offlineHandle.awareness.setLocalStateField('cursor', { anchor: at, head: at })
+  }
+  const ownerCaret = (state: unknown): boolean => {
+    const present = state as { user?: { id?: string }; cursor?: unknown }
+    return present.user?.id === A1.keys?.accountId && Boolean(present.cursor)
+  }
+  check(
+    await eventually(() => Array.from(gwen.awareness.getStates().values()).some(ownerCaret), 20_000),
+    "and the new guest sees the owner's caret",
+    Array.from(gwen.awareness.getStates().values())
+  )
+
   // A folder: a note written in offline is sent once the folder opens online, before the guest opens that note again.
   await A1.vault.userCreate('Travel/Route.md', 'route\n')
   check(await eventually(() => Boolean(A1.index?.docIdForPath('Travel/Route.md'))), 'the owner has a folder for the offline guest')
