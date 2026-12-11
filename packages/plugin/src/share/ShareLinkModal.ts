@@ -1,5 +1,5 @@
 import { App, ButtonComponent, Modal, Setting } from 'obsidian'
-import { linkAddress, type LinkInfo, type ShareRole } from '@mycel/shared'
+import { insecureLinkBase, linkAddress, type LinkInfo, type ShareRole } from '@mycel/shared'
 import { Notice } from '../notices.js'
 import { busy } from '../busy.js'
 import { renderQr } from '../account/TotpModals.js'
@@ -166,6 +166,15 @@ export class ShareLinkModal extends Modal {
           'The link carries the note\'s key after its "#", which the server never sees. It starts from the note as it is now: ' +
           'no earlier versions.'
     })
+    if (insecureLinkBase(this.base)) {
+      contentEl.createEl('p', {
+        cls: 'mycel-folder-warning',
+        text:
+          `Links open at ${this.base}, a plain http:// address. Browsers allow the encryption a link's page needs only ` +
+          'on https://, so no link opens there. Give the server an https:// address for guests: through its reverse ' +
+          'proxy, named as MYCEL_PUBLIC_URL (SERVER.md, "Links").'
+      })
+    }
     if (this.made) this.renderMade(contentEl, this.made)
     else this.renderNew(contentEl)
     this.renderList(contentEl)

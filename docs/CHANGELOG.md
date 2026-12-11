@@ -8,6 +8,30 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.0 - released (2026-12-05)
 
+- **1.0.13** (2026-12-11, branch `fix/windows-and-links`; not released) - **What the user found with 1.0.12.**
+  - **The vault's window over the recovery code.** An account made in the settings (not through the setup guide)
+    showed its recovery code and at once, over it, the window of a device new to the vault ("the vault on the server is
+    empty…"). `createAccount` opened the code's window and started the sync without waiting for it; the joining window
+    waited only for the setup guide. In 1.0.1 already. The sync now starts once the code's window is closed
+    (`RecoveryCodeModal.closed`), after a recovery too.
+  - **A link opened at a plain http:// address** showed "Something went wrong - Cannot read properties of undefined
+    (reading 'importKey')". Browsers hand out WebCrypto only on a secure address - https, or the computer itself -, and
+    a link made by a device that reaches the server by an address of its network, with no `MYCEL_PUBLIC_URL`, names
+    that address. Now:
+    - the page says so and what to do ("This link needs an https:// address"), before it touches a key;
+    - the link window warns when links would open at such an address (`insecureLinkBase` in `@mycel/shared`);
+    - the installer says it when the guests' address it is given starts with http://.
+  - **The card of a vault deleted on another server** read as if the vault were on the server the device uses now. It
+    names that server, and says that to sync the vault here again the server URL goes back to it. Taking it back
+    changes nothing on this device: it speaks to that server through the session kept for it.
+  - Verified:
+    - `test:link`: `insecureLinkBase` for addresses of another computer, https and this computer's own.
+    - In a headless Edge against a scratch server on port 1236: a link opened as `http://<the laptop's name>:1236`
+      shows the new message (`isSecureContext` false), and the same link at `http://localhost:1236` goes on as before
+      to "This link is incomplete" (its key was made up).
+    - The installer with `http://192.168.1.5:1234` as the guests' address: the note shown, the address written.
+    - Not run: the two windows in Obsidian's own window, and the card after a change of server - only on a device.
+
 - **1.0.12** (2026-12-10, branch `feat/installer-update`; not released) - **The installers: a version to choose, and a
   `.env` brought up to date** (the user's wish). The plugin and the servers are as in 1.0.11.
   - **Which version runs** is a setting now: `MYCEL_TAG` for the sync server, `MYCEL_BACKUP_TAG` for the backup server,

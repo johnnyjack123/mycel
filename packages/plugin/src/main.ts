@@ -904,16 +904,22 @@ export default class MycelPlugin extends Plugin {
     const { recoveryCode } = await this.session.register(username, password, invite)
     new Notice(`Mycel: account ${this.settings.username} created. Keep the password safe.`, 8_000)
     // Whatever the caller draws, signed in means syncing.
+    let shown: Promise<void> = Promise.resolve()
     try {
       if (showCode) showCode(recoveryCode)
       else {
-        new RecoveryCodeModal(
+        const modal = new RecoveryCodeModal(
           this.app,
           recoveryCode,
           'Your account is ready. If you ever forget your password - or the name you signed up with - this code gets you back in.'
-        ).open()
+        )
+        modal.open()
+        shown = modal.closed
       }
     } finally {
+      // Only once the code is gone: the first start asks about the vault in a window of its own, which opened over
+      // the code (1.0.13).
+      await shown
       await this.startSync()
     }
   }
@@ -964,7 +970,10 @@ export default class MycelPlugin extends Plugin {
     const offerTotp = totpWasOn
       ? () => this.openTotpSetup('Two-factor sign-in was on, and the recovery turned it off. Turn it on again, with your phone - or close this to do it later in the settings.')
       : null
-    new RecoveryCodeModal(this.app, recoveryCode, 'The code you used no longer works. This is your new one.', offerTotp).open()
+    const shown = new RecoveryCodeModal(this.app, recoveryCode, 'The code you used no longer works. This is your new one.', offerTotp)
+    shown.open()
+    // A device new to the vault would ask about it over the code otherwise, as after creating an account.
+    await shown.closed
     await this.startSync()
     void this.reconnectBackups(password)
   }

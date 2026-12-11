@@ -32,6 +32,10 @@ export function showRecoveryCode(containerEl: HTMLElement, code: string, noted: 
  * dialog otherwise is allowed - a new code can be made at any time.
  */
 export class RecoveryCodeModal extends Modal {
+  private settle: () => void = () => {}
+  /** Settled once the dialog is gone, however it was closed. */
+  readonly closed = new Promise<void>((resolve) => (this.settle = resolve))
+
   constructor(
     app: App,
     private readonly code: string,
@@ -65,6 +69,7 @@ export class RecoveryCodeModal extends Modal {
 
   onClose(): void {
     this.contentEl.empty()
+    this.settle()
     this.onDone?.()
   }
 }

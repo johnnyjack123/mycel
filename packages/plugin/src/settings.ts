@@ -459,8 +459,11 @@ export class MycelSettingTab extends PluginSettingTab {
     if (!state) return
     const name = state.name || 'A vault'
     const story = deletedStory(state, false)
+    // Kept through a change of server too: without the address it read as the server this device uses now (1.0.13).
+    const elsewhere = state.serverUrl !== this.plugin.settings.serverUrl
     const card = containerEl.createDiv({ cls: 'mycel-deleted-card' })
     card.createDiv({ cls: 'mycel-deleted-title', text: `"${name}" was deleted on the server` })
+    if (elsewhere) card.createEl('p', { text: `On ${state.serverUrl} - not the server this device uses now.` })
     card.createEl('p', { text: `${story.who} ${story.left}` })
     if (story.restorable && !state.token) {
       card.createEl('p', { text: `This device's session of ${state.username} has ended: sign in as ${state.username} to take it back.` })
@@ -469,7 +472,9 @@ export class MycelSettingTab extends PluginSettingTab {
       state.dormant
         ? `Or sign in below: as ${state.username} with another vault name, or as another account. This card stays, whatever you sign in to, until the vault's data is gone.`
         : story.restorable
-          ? `Taken back, it syncs again on the devices of ${state.username} that synced it. This one goes on as it is; to sync it here, sign in as ${state.username} with "${name}" as the vault on the server.`
+          ? elsewhere
+            ? `Taken back, it syncs again on the devices of ${state.username} that synced it. This one goes on with the server it uses now; to sync the vault here again, set the server URL back to ${state.serverUrl} and sign in as ${state.username} with "${name}" as the vault on the server.`
+            : `Taken back, it syncs again on the devices of ${state.username} that synced it. This one goes on as it is; to sync it here, sign in as ${state.username} with "${name}" as the vault on the server.`
           : ''
     )
     if (story.restorable && state.token) {

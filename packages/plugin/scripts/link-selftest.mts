@@ -290,6 +290,15 @@ try {
     const found = picturesIn(['![[a.png]] and ![[a.png|200]]', '![b](b%20c.jpg "title")', '![x](https://elsewhere.example/x.png)', '![[note]]', '![[d.webp#x]]'].join('\n'))
     check(JSON.stringify(found) === JSON.stringify(['a.png', 'b c.jpg', 'd.webp']), 'the pictures a print waits for: each once, none from an address elsewhere, no note', found)
   }
+  {
+    // Over plain http a browser hands the page no WebCrypto, so the link window warns of such an address (1.0.13).
+    const { insecureLinkBase } = await import('@mycel/shared')
+    const insecure = ['http://192.168.1.10:1234', 'http://notes.example.org'].filter(insecureLinkBase)
+    const secure = ['https://notes.example.org', 'http://localhost:1235', 'http://127.0.0.1:1235', 'http://[::1]:1235', 'http://mycel.localhost', ''].filter(
+      (base) => !insecureLinkBase(base)
+    )
+    check(insecure.length === 2 && secure.length === 6, 'the link window warns of a plain http:// address of another computer, never of https or this one', { insecure, secure })
+  }
 
   // --- a shared folder through a link (1.0.10) ------------------------------------------------
   const folders = A1.folders
