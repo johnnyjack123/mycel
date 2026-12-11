@@ -13,6 +13,9 @@ import { picturesIn, type PictureResolver } from './view/embeds.js'
 // The page a link opens (1.1, docs/PHASE9.md). Everything on it is made with the DOM's own methods: nothing of a note,
 // a title or a server's answer is ever read as HTML.
 
+/** The build this page belongs to, written in by `build.mjs` - its service worker names the same (`sw.ts`). */
+declare const PAGE_BUILD: string
+
 type Children = Array<Node | string | null | false>
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: { cls?: string; text?: string; attrs?: Record<string, string> } = {}, children: Children = []): HTMLElementTagNameMap[K] {
@@ -295,22 +298,107 @@ async function decoded(address: string): Promise<void> {
   await image.decode().catch(() => undefined)
 }
 
+/** The note the page's menu exports. */
+interface ExportTarget {
+  path: () => string
+  text: () => string
+  pictures: PictureResolver | null
+}
+
+/** The page's menu: kept in the bar's top right corner, shown while there is a note to export. */
+interface PageMenu {
+  el: HTMLElement
+  /** The note its items act on; null hides the menu - a folder showing a picture, or nothing yet. */
+  show(target: ExportTarget | null): void
+}
+
+/** Three lines, drawn rather than a character, which every font draws its own way. */
+function menuIcon(): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg'
+  const icon = document.createElementNS(ns, 'svg')
+  icon.setAttribute('viewBox', '0 0 24 24')
+  icon.setAttribute('aria-hidden', 'true')
+  for (const y of ['6', '12', '18']) {
+    const line = document.createElementNS(ns, 'line')
+    line.setAttribute('x1', '4')
+    line.setAttribute('x2', '20')
+    line.setAttribute('y1', y)
+    line.setAttribute('y2', y)
+    icon.append(line)
+  }
+  return icon
+}
+
 /**
- * *Download as Markdown* and *Print / save as PDF* for the note shown (L9). A print waits for the note's pictures: the
- * editor draws every line once printing starts, and a picture still being decrypted then would print as its name.
+ * *Download as Markdown* and *Print / save as PDF* for the note shown (L9), behind a menu button in the bar's top right
+ * corner (1.0.16): beside the note they stood in the way. Opened by a click, or the arrow key on the button; closed by
+ * Escape, a click elsewhere, or a choice. A print waits for the note's pictures: the editor draws every line once
+ * printing starts, and a picture still being decrypted then would print as its name.
  */
-function exportButtons(path: () => string, text: () => string, pictures: PictureResolver | null): HTMLElement[] {
-  const save = button('Download as Markdown', 'mycel-button mycel-export')
-  save.addEventListener('click', () => download(fileName(path()), text()))
-  const toPrint = button('Print / save as PDF', 'mycel-button mycel-export')
+function pageMenu(): PageMenu {
+  const toggle = el('button', {
+    cls: 'mycel-menu-button',
+    attrs: { type: 'button', 'aria-label': 'Download or print the note', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'mycel-menu-list' }
+  })
+  toggle.append(menuIcon())
+  const save = el('button', { cls: 'mycel-menu-item', text: 'Download as Markdown', attrs: { type: 'button', role: 'menuitem' } })
+  const toPrint = el('button', { cls: 'mycel-menu-item', text: 'Print / save as PDF', attrs: { type: 'button', role: 'menuitem' } })
+  const items = [save, toPrint]
+  const list = el('div', { cls: 'mycel-menu-list', attrs: { role: 'menu', id: 'mycel-menu-list', hidden: '' } }, items)
+  const menu = el('div', { cls: 'mycel-menu', attrs: { hidden: '' } }, [toggle, list])
+  let target: ExportTarget | null = null
+
+  const close = (focus: boolean): void => {
+    if (list.hidden) return
+    list.hidden = true
+    toggle.setAttribute('aria-expanded', 'false')
+    if (focus) toggle.focus()
+  }
+  const open = (): void => {
+    list.hidden = false
+    toggle.setAttribute('aria-expanded', 'true')
+    items.find((item) => !item.disabled)?.focus()
+  }
+  toggle.addEventListener('click', () => (list.hidden ? open() : close(false)))
+  toggle.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown') return
+    event.preventDefault()
+    open()
+  })
+  list.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' || event.key === 'Tab') {
+      if (event.key === 'Escape') event.preventDefault()
+      close(event.key === 'Escape')
+      return
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+    event.preventDefault()
+    const at = items.indexOf(document.activeElement as HTMLButtonElement)
+    items[(at + (event.key === 'ArrowDown' ? 1 : items.length - 1) + items.length) % items.length].focus()
+  })
+  document.addEventListener('pointerdown', (event) => {
+    if (!menu.contains(event.target as Node)) close(false)
+  })
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !list.hidden) close(true)
+  })
+
+  save.addEventListener('click', () => {
+    if (!target) return
+    download(fileName(target.path()), target.text())
+    close(true)
+  })
   toPrint.addEventListener('click', () => {
-    const waiting = pictures
-      ? picturesIn(text())
-          .map(pictures)
+    const current = target
+    if (!current) return
+    const waiting = current.pictures
+      ? picturesIn(current.text())
+          .map(current.pictures)
           .filter((each): each is Promise<string> => each instanceof Promise)
       : []
     // Nothing to wait for: printed at once, while the click still counts as the guest's - some phones ask for that.
     if (waiting.length === 0) {
+      close(true)
       window.print()
       return
     }
@@ -321,10 +409,18 @@ function exportButtons(path: () => string, text: () => string, pictures: Picture
     void Promise.race([loaded, new Promise((resolve) => window.setTimeout(resolve, PICTURES_WAIT_MS))]).then(() => {
       toPrint.disabled = false
       toPrint.textContent = label
+      close(true)
       window.print()
     })
   })
-  return [save, toPrint]
+  return {
+    el: menu,
+    show(next) {
+      target = next
+      menu.hidden = next === null
+      if (next === null) close(false)
+    }
+  }
 }
 
 /** What a share's page shows above its content, and keeps up to date. */
@@ -344,7 +440,7 @@ interface PageBar {
 /** A page that cannot reach the server for longer than this says so; a moment's reconnecting does not. */
 const OFFLINE_AFTER_MS = 3_000
 
-function pageBar(title: string, mayEdit: boolean, unsent: () => boolean, offlineText: () => string, extra: Children = []): PageBar {
+function pageBar(title: string, mayEdit: boolean, unsent: () => boolean, offlineText: () => string, menu: PageMenu, extra: Children = []): PageBar {
   const status = el('span', { cls: 'mycel-status', text: 'Connecting…' })
   const banner = el('div', { cls: 'mycel-banner', attrs: { hidden: '' } })
   const offline = el('div', { cls: 'mycel-banner mycel-offline', attrs: { hidden: '', role: 'status' } })
@@ -361,7 +457,8 @@ function pageBar(title: string, mayEdit: boolean, unsent: () => boolean, offline
     el('span', { cls: 'mycel-badge', text: mayEdit ? 'Can edit' : 'Read only' }),
     name,
     status,
-    vaultLink()
+    vaultLink(),
+    menu.el
   ])
   let state: 'connected' | 'connecting' | 'offline' = 'connecting'
   const refresh = (): void => {
@@ -501,10 +598,10 @@ async function showShare(root: HTMLElement, vault: GuestVault | null, keys: Addr
 async function showNote(root: HTMLElement, session: LinkSession, title: string, storage: RoomStorage, markEnded: () => void): Promise<void> {
   const mayEdit = session.role === 'write'
   let share: OpenShare | null = null
-  const page = pageBar(title, mayEdit, () => share?.unsent === true, () => waitingText(share?.persisted ?? false, null))
+  const menu = pageMenu()
+  const page = pageBar(title, mayEdit, () => share?.unsent === true, () => waitingText(share?.persisted ?? false, null), menu)
   const editor = el('div', { cls: 'mycel-editor' })
-  const tools = el('div', { cls: 'mycel-note-tools' })
-  root.replaceChildren(page.bar, page.offline, page.banner, el('main', { cls: 'mycel-note' }, [tools, editor]))
+  root.replaceChildren(page.bar, page.offline, page.banner, el('main', { cls: 'mycel-note' }, [editor]))
   printName = () => noteName(title)
   let hasEnded = false
   const ended = (why: string): void => {
@@ -558,7 +655,7 @@ async function showNote(root: HTMLElement, session: LinkSession, title: string, 
     const source = open.attachment(target)
     return source ? addresses.address(open.pictures, source, target) : null
   }
-  tools.replaceChildren(...exportButtons(() => title, () => open.text.toString(), pictures))
+  menu.show({ path: () => title, text: () => open.text.toString(), pictures })
   new NoteView(editor, open.text, { awareness: open.awareness, readOnly: !mayEdit, pictures })
 }
 
@@ -594,11 +691,13 @@ async function showFolder(root: HTMLElement, session: LinkSession, title: string
   const mayEdit = session.role === 'write'
   let folder: OpenFolder | null = null
   const toggle = button('Files', 'mycel-button mycel-drawer-toggle')
+  const menu = pageMenu()
   const page = pageBar(
     title,
     mayEdit,
     () => folder?.unsent === true,
     () => waitingText(folder?.persisted ?? false, folder ? folder.unsentNotes().length : 0),
+    menu,
     [toggle]
   )
   page.bar.classList.add('mycel-folder-bar')
@@ -667,7 +766,7 @@ async function showFolder(root: HTMLElement, session: LinkSession, title: string
   if (!open.known) await open.synced
 
   /** What the pane shows: a note, a picture, or nothing yet. */
-  let shown: { kind: 'note'; id: string; note: OpenFolderNote; view: NoteView | null; exports: HTMLElement[] } | { kind: 'picture' | 'file'; id: string } | null = null
+  let shown: { kind: 'note'; id: string; note: OpenFolderNote; view: NoteView | null } | { kind: 'picture' | 'file'; id: string } | null = null
   printName = () => (shown?.kind === 'note' ? noteName(open.index.note(shown.id)?.path ?? '') || null : null)
   nameField(page.name, identity, () => {
     if (shown?.kind === 'note') open.introduce(shown.note, identity)
@@ -679,6 +778,7 @@ async function showFolder(root: HTMLElement, session: LinkSession, title: string
       open.closeNote(shown.id)
     }
     shown = null
+    menu.show(null)
   }
 
   const showNothing = (text: string): void => {
@@ -711,9 +811,9 @@ async function showFolder(root: HTMLElement, session: LinkSession, title: string
       const source = open.resolveFile(target, notePath)
       return source ? addresses.address(open.pictures, source, source.path) : null
     }
-    const exports = exportButtons(() => open.index.note(docId)?.path ?? 'note.md', () => note.text.toString(), pictures)
-    const current = { kind: 'note' as const, id: docId, note, view: null as NoteView | null, exports }
+    const current = { kind: 'note' as const, id: docId, note, view: null as NoteView | null }
     shown = current
+    menu.show({ path: () => open.index.note(docId)?.path ?? 'note.md', text: () => note.text.toString(), pictures })
     drawTree()
     drawHeading(heading, docId)
     if (!note.known) await note.synced
@@ -753,13 +853,12 @@ async function showFolder(root: HTMLElement, session: LinkSession, title: string
   const drawHeading = (heading: HTMLElement, docId: string): void => {
     const path = open.index.note(docId)?.path ?? ''
     const titleEl = el('h2', { cls: 'mycel-pane-title', text: path.replace(/\.md$/i, '') })
-    const exports = shown?.kind === 'note' && shown.id === docId ? shown.exports : []
     if (!editing) {
-      heading.replaceChildren(titleEl, ...exports)
+      heading.replaceChildren(titleEl)
       return
     }
     const rename = button('Rename or move', 'mycel-button mycel-edit')
-    heading.replaceChildren(titleEl, ...exports, rename)
+    heading.replaceChildren(titleEl, rename)
     rename.addEventListener('click', () => {
       const field = el('input', { cls: 'mycel-path', attrs: { type: 'text', 'aria-label': 'New name, with folders separated by /' } })
       field.value = path.replace(/\.md$/i, '')
@@ -860,18 +959,28 @@ async function showFolder(root: HTMLElement, session: LinkSession, title: string
 
 /**
  * Keeps the page's files for opening a link offline (L8, `sw.ts`). A new version is said, never swapped in under a guest
- * typing: the page goes on with what it loaded until they reload.
+ * typing: the page goes on with what it loaded until they reload. Said only when the worker taking over keeps another
+ * build than the page runs: online the page comes from the network, so a worker new since the last visit usually
+ * brings the very build the page already runs - and the notice, taken for news of the note, changed nothing (1.0.16).
  */
 function keepForOffline(): void {
   if (!('serviceWorker' in navigator)) return
   const workers = navigator.serviceWorker
-  const had = workers.controller !== null
-  workers.register(`${LINK_PAGE}sw.js`, { scope: LINK_PAGE }).catch(() => undefined)
-  workers.addEventListener('controllerchange', () => {
-    if (!had || document.querySelector('.mycel-update')) return
+  const registered = workers.register(`${LINK_PAGE}sw.js`, { scope: LINK_PAGE }).catch(() => null)
+  workers.addEventListener('message', (event: MessageEvent) => {
+    const build = (event.data as { build?: unknown } | null)?.build
+    if (typeof build !== 'string' || build === PAGE_BUILD || document.querySelector('.mycel-update')) return
     const reload = button('Reload')
     reload.addEventListener('click', () => location.reload())
-    document.body.append(el('div', { cls: 'mycel-update', attrs: { role: 'status' } }, [el('span', { text: 'A new version of this page is here.' }), reload]))
+    document.body.append(
+      el('div', { cls: 'mycel-update', attrs: { role: 'status' } }, [el('span', { text: 'This page was updated on the server. Reload to use the new version.' }), reload])
+    )
+  })
+  workers.startMessages()
+  workers.addEventListener('controllerchange', () => workers.controller?.postMessage('build'))
+  // Opened offline, the page is the kept one; back online, the server may have a newer one.
+  window.addEventListener('online', () => {
+    void registered.then((registration) => registration?.update()).catch(() => undefined)
   })
 }
 

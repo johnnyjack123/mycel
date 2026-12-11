@@ -8,6 +8,35 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.0 - released (2026-12-05)
 
+- **1.0.16** (2026-12-11, branch `fix/link-page`; not released) - **The owner's caret on a link's page, and the page
+  itself** (found by the user on the temporary server).
+  - **The owner's caret reached a guest only until a note was unshared once.** Revoking a note's last link (or its
+    last member leaving) unshares it, and unsharing removes this device's presence state, so the others stop drawing
+    its caret. Shared again, `DocHandle.setShared` set the user with `setLocalStateField`, which y-protocols ignores
+    on a state that is not there: the device sent no caret in that note again until Obsidian restarted, while it still
+    drew everyone else's. The user had revoked a link and made a new one twice that day (the test vault's log).
+    `setShared` now sets the state whole. `test:link` revokes a note's last link, makes another, and checks that the
+    owner's device announces itself and the new guest sees its caret - set only as the editor's binding sets it.
+    Checked by putting the bug back: both new checks failed, nothing else.
+  - **"A new version of this page is here" came when there was none.** Online, the page always comes from the
+    network, so after the server was updated the page already ran the new build, and the new service worker taking
+    over announced it all the same; reloading changed nothing. The page now carries its build as the worker does
+    (`build.mjs` writes it into both), asks the worker taking over which build it keeps, and says so only when that
+    differs: "This page was updated on the server. Reload to use the new version." Back online, it looks for a newer
+    build once.
+  - **Download and print in a menu** (the user): a button with three lines in the bar's top right corner, however the
+    bar wraps, with *Download as Markdown* and *Print / save as PDF*; on a folder's page only while a note is open.
+    Opened by a click or the down arrow, moved through with the arrow keys, closed by Escape, a click elsewhere or a
+    choice.
+  - **The guest's own caret** was black on the dark page: CodeMirror's light theme names the caret's colour at the
+    same weight as the page's rule and after it. One class more, and it takes the text's colour.
+  - Verified: `test:link`. In a headless Edge with a scratch server (port 1238) and a device of the harness as owner,
+    shared through a link without its presence set by hand: the owner's caret drawn as "· owner"; the menu opened,
+    moved through, closed by Escape and by a click elsewhere, on a desktop and a phone; on a folder's page the menu
+    hidden until a note is open and again for a picture; the own caret in the dark scheme the text's colour (before:
+    black). The service worker: the first visit says nothing, a page reloaded onto a new build with its new worker
+    says nothing, a newer build found while the page is open says to reload.
+
 - **1.0.15** (2026-12-11, branch `fix/emptied-note-backup`; not released) - **A note emptied elsewhere keeps a copy.**
   - Found by CI: `test:vault` failed once on 1.0.14's branch ("keeping a backup of the text it had") and passed run
     again. A device that was away while another emptied a note took the empty text in one of two ways, by timing

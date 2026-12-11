@@ -2,7 +2,7 @@
 
 _Last updated: 2026-12-10 · **1.0.0 is released** (tagged `1.0.0`), 1.0.1 for the community directory's review. 0.9 - hardening and the security audits - was
 built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found from
-now on are fixed as they come (the user). Current version: **1.0.15** on `main`; released: **1.0.1**. A release is made from a
+now on are fixed as they come (the user). Current version: **1.0.16** on `main`; released: **1.0.1**. A release is made from a
 minor version alone (the user, 2026-12-06): the next is 1.1.0, after its audit._
 
 ## Where we are
@@ -84,6 +84,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.7 | 12-08 | Moves nobody saw (`docs/MOVES.md`): a note or file moved while Mycel was not running found by name at every start, held, and asked about - kept here or at the server's place, deleted, or brought back; pairs in the joining window; both last changes shown everywhere. |
 | 1.0.8 | 12-09 | Excluded notes and files listed under This device too, folded per exclusion. |
 | 1.0.9 | 12-10 | Found by the user on an iPad (1.0.1), the cause confirmed with them: the system closed the device's databases while the joining window waited two days, and the device never joined. A lost database is noticed, the sync started anew or a window says to restart Obsidian; a choice carried on keeps its moved pairs; a failed start names its reason. |
+| 1.0.16 | 12-11 | Found by the user on a link's page: the owner's caret is sent again in a note unshared and shared again (a link revoked, another made); the page says it was updated only when it runs an older build; download and print in a menu at the bar's top right; the guest's own caret no longer black on the dark page. |
 | 1.0.15 | 12-11 | A note emptied on another device keeps a copy of its text on every device it reaches, live or coming back - before, a device that was away kept one or not by timing alone (a CI run caught it). |
 | 1.0.14 | 12-11 | One share window: the contacts as tiles in their carets' colour, several picked at once; the links as "Anyone with the link" below them, *Share via link…* gone from the menus; the folder's window alike. |
 | 1.0.13 | 12-11 | The sync starts once the recovery code's window is closed (the vault's window opened over it); a link at a plain http:// address says it needs https, and the link window and the installer warn of one; the card of a vault deleted on another server names that server. |
@@ -186,6 +187,14 @@ What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newes
 The user tries 1.0.6 to 1.0.8 on a temporary server of the newest image (`edge`) first, never their productive one
 (2026-12-09). Their productive devices run only the release from the community directory (2026-12-10): 1.0.9 and the
 stages of 1.1 are tried together, before the audit before 1.1.0, so 1.1.0 brings the fixes out soon.
+- **1.0.16:** on a link's page, with a plugin of 1.0.16:
+  - Revoke a note's link, make another, open it: the caret of Obsidian's editor shows on the page ("· owner"), without
+    restarting Obsidian.
+  - The menu with three lines at the top right: *Download as Markdown* and *Print / save as PDF* from it, on a desktop
+    and a phone; on a folder's page once a note is open.
+  - The own caret on the page in the dark scheme: light, not black.
+  - After the server's image is updated, a link opened again says nothing about a new version; open while it is
+    updated, it says "This page was updated on the server" once the browser finds the new build.
 - **1.0.14:**
   - *Share…* on a note and *Share the folder…*: the tiles, their colours and initials, picking two and sharing with both,
     "Share again" for someone who has it, a contact whose keys changed greyed out; on a phone too.

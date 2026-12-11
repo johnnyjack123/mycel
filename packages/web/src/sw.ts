@@ -15,10 +15,17 @@ interface RequestEvent extends WaitingEvent {
   respondWith(response: Promise<Response>): void
 }
 
+/** A page asking something of the worker; it answers where the question came from. */
+interface PageMessage extends Event {
+  readonly data: unknown
+  readonly source: { postMessage(message: unknown): void } | null
+}
+
 interface WorkerScope {
   readonly location: Location
   addEventListener(type: 'install' | 'activate', listener: (event: WaitingEvent) => void): void
   addEventListener(type: 'fetch', listener: (event: RequestEvent) => void): void
+  addEventListener(type: 'message', listener: (event: PageMessage) => void): void
   skipWaiting(): Promise<void>
   readonly clients: { claim(): Promise<void> }
 }
@@ -48,6 +55,11 @@ scope.addEventListener('activate', (event) => {
       .then((names) => Promise.all(names.filter((name) => name.startsWith(PREFIX) && name !== CACHE).map((name) => caches.delete(name))))
       .then(() => scope.clients.claim())
   )
+})
+
+// A page asks which build this worker keeps, once it took over: told to reload only when it runs another (1.0.16).
+scope.addEventListener('message', (event) => {
+  if (event.data === 'build') event.source?.postMessage({ build: BUILD })
 })
 
 scope.addEventListener('fetch', (event) => {
