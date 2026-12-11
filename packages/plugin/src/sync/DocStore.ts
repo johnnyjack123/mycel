@@ -948,6 +948,9 @@ export class DocStore {
         await this.reconcileFile(docId, file)
         return
       }
+      // A note emptied elsewhere keeps a copy here, always: on a device that was away the emptying came through
+      // here or through the reconcile by timing alone, and only the reconcile kept one (1.0.15).
+      if (text.length === 0) await this.backups.write(file.path, 'local', current)
       await this.writeFile(docId, file, text, true)
       await this.recordAgreement(docId, file, text)
     } catch (error) {
@@ -1225,8 +1228,9 @@ export class DocStore {
         // Text this device wrote itself a moment ago needs no copy, nor does a
         // save the document went on from, and while someone types elsewhere
         // every write is superseded by the next one - a backup each time
-        // would bury the real ones.
-        if (!(local === base && (local === this.recentWrite(docId) || this.heldBefore(docId, local)))) {
+        // would bury the real ones. A note emptied elsewhere keeps its copy all the same, as `writeToFile` (1.0.15).
+        const emptied = remote.length === 0 && local.length > 0
+        if (emptied || !(local === base && (local === this.recentWrite(docId) || this.heldBefore(docId, local)))) {
           await this.backups.write(file.path, 'local', local)
         }
         const before = Date.now()

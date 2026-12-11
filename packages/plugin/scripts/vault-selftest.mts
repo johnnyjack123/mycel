@@ -1572,8 +1572,11 @@ try {
       // since: Yjs takes it for known and does nothing, so the device has to
       // insert its text itself - or its file was emptied, without a backup.
       const note = files['Existing/One.md']
+      const followedBefore = E2.vault.adapter.backups().length
       await E1.vault.userWrite('Existing/One.md', '')
       check(await eventually(() => E2.vault.text('Existing/One.md') === ''), 'E1 empties a note, E2 follows')
+      // Live, the emptied text reaches the file through the write-back, which kept no copy until 1.0.15.
+      check(E2.vault.adapter.backups().length > followedBefore, 'keeping a copy of the text the note had there too')
       const E3 = new Device(erin, false, { 'Existing/One.md': note })
       try {
         check(await E3.boot(), 'a device with an old copy of it starts')

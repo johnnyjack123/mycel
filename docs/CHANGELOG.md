@@ -8,6 +8,21 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.0 - released (2026-12-05)
 
+- **1.0.15** (2026-12-11, branch `fix/emptied-note-backup`; not released) - **A note emptied elsewhere keeps a copy.**
+  - Found by CI: `test:vault` failed once on 1.0.14's branch ("keeping a backup of the text it had") and passed run
+    again. A device that was away while another emptied a note took the empty text in one of two ways, by timing
+    alone: the start's reconcile, which backs the file's text up, or the write-back of a change from the server, which
+    did not. Since 1.0.x a start opens only notes that changed, and when the server's frames came before the reconcile,
+    the write-back came first. The text was never lost - the note's history and the Time Machine hold it - but the
+    backup was there only sometimes.
+  - Now, the user's choice: a note emptied elsewhere keeps a copy of its text on every device it reaches, through the
+    write-back (`DocStore.writeToFile`) and the reconcile alike (`applyOutcome`, `adopt-remote`, also for text this
+    device wrote itself a moment ago). Other changes from elsewhere still leave no backup each: while someone types,
+    every write is superseded by the next.
+  - Verified: `test:vault` on a scratch server (port 1237) - the check that failed, and a new one for a device online
+    while the note is emptied, which always takes the write-back -; `test:folders` the same way. Every other check
+    that no backup is buried held.
+
 - **1.0.14** (2026-12-11, branch `feat/share-dialog`; not released) - **One share window, the contacts as tiles** (the
   user's design: tiles picked several at once, the links as a section below the people, the folder's window alike).
   - *Share…* and *Share the folder…* show the contacts as tiles instead of a list to pick from: their initials on the
