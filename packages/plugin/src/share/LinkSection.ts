@@ -1,9 +1,10 @@
-import { App, ButtonComponent, Modal, Setting } from 'obsidian'
+import { ButtonComponent, Setting } from 'obsidian'
 import { insecureLinkBase, linkAddress, type LinkInfo, type ShareRole } from '@mycel/shared'
 import { Notice } from '../notices.js'
 import { busy } from '../busy.js'
 import { renderQr } from '../account/TotpModals.js'
 import type { ShareLinkRecord } from '../sync/AccountSettings.js'
+import { renderChoice } from './PeoplePicker.js'
 import type { Sharing } from './Sharing.js'
 import { log } from '../log.js'
 
@@ -60,17 +61,18 @@ export interface LinkTarget {
   revoke(linkId: string): Promise<void>
   /**
    * A note's pictures and files going along with it (`Sharing.setAttachmentsShared`): one choice for everyone the note
-   * is shared with, guests included. A folder's go along always.
+   * is shared with, guests included, made in the share window above the links (1.0.14). `wanted` is null when that
+   * choice stands as it is. A folder's go along always.
    */
-  pictures?: { get(): Promise<boolean | null>; set(shared: boolean): Promise<void> }
+  pictures?: { wanted(): boolean | null; set(shared: boolean): Promise<void> }
 }
 
 /**
- * Share a note or a folder through a link (1.1, `docs/PHASE9.md`): anyone holding the link opens it in a browser,
- * without an account. The link carries its key after the `#`, which no browser sends anywhere; the server sees only
- * its id.
+ * Sharing a note or a folder through a link, a section of its share window (1.1, `docs/PHASE9.md`; a window of its own
+ * until 1.0.14): anyone holding the link opens it in a browser, without an account. The link carries its key after the
+ * `#`, which no browser sends anywhere; the server sees only its id.
  */
-export class ShareLinkModal extends Modal {
+export class LinkSection {
   private expiry = '30'
   private label = ''
   private role: ShareRole = 'read'
@@ -78,38 +80,25 @@ export class ShareLinkModal extends Modal {
   private base: string | null = null
   private listed: LinkInfo[] | null = null
   private recorded: ShareLinkRecord[] = []
-  /** The link just made: shown with its QR code until the dialog closes. */
+  /** The link just made: shown with its QR code until it is put away. */
   private made: ShareLinkRecord | null = null
+  /** The form for a new link is open. */
+  private composing = false
   private failed: string | null = null
-
   /** How far making a folder's link is: its rooms' starting points. */
   private progress: string | null = null
-  /** Whether the note's pictures go along: as chosen for it before, else yes. */
-  private withPictures = true
-  private picturesChosen: boolean | null = null
 
   constructor(
-    app: App,
+    private readonly el: HTMLElement,
     private readonly sharing: Sharing,
     private readonly target: LinkTarget
-  ) {
-    super(app)
-  }
+  ) {}
 
-  async onOpen(): Promise<void> {
-    this.titleEl.setText(`Share "${this.target.name}" via link`)
-    this.render()
-    await this.load()
-  }
-
-  private async load(): Promise<void> {
+  async load(): Promise<void> {
+    if (this.base === null) this.render()
     try {
       this.base = (await this.sharing.linkBase()) ?? ''
       const room = this.target.room()
-      if (this.target.pictures && this.base !== '') {
-        this.picturesChosen = await this.target.pictures.get().catch(() => null)
-        if (this.picturesChosen !== null) this.withPictures = this.picturesChosen
-      }
       if (this.base !== '' && room) {
         const { listed, recorded } = await this.sharing.linksOf(room)
         this.sharing.forgetEndedLinks(room, listed)
@@ -139,35 +128,27 @@ export class ShareLinkModal extends Modal {
   }
 
   private render(): void {
-    const { contentEl } = this
-    contentEl.empty()
-    if (this.failed) {
-      contentEl.createEl('p', { text: this.failed })
-      return
+    const { el } = this
+    el.empty()
+    new Setting(el).setName('Anyone with the link').setHeading()
+    const say = (text: string): void => {
+      el.createEl('p', { cls: 'setting-item-description', text })
     }
-    if (this.base === null) {
-      contentEl.createEl('p', { text: 'Asking the server…' })
-      return
-    }
-    if (this.base === '') {
-      contentEl.createEl('p', {
-        text: 'Your server does not allow sharing through a link. Whoever runs it can turn it on (MYCEL_LINKS=on, see SERVER.md).'
-      })
-      return
-    }
+    if (this.failed) return say(this.failed)
+    if (this.base === null) return say('Asking the server…')
+    if (this.base === '') return say('Your server does not allow sharing through a link. Whoever runs it can turn it on (MYCEL_LINKS=on, see SERVER.md).')
 
     const folder = this.target.kind === 'folder'
-    contentEl.createEl('p', {
-      text: folder
-        ? 'Anyone with the link can open this folder in a browser, without an account: every note in it, and the pictures ' +
-          'they show - and keep a copy of what they read. The link carries the folder\'s key after its "#", which the server ' +
-          'never sees. It starts from the folder as it is now: no earlier versions.'
-        : 'Anyone with the link can open this note in a browser, without an account - and keep a copy of what they read. ' +
-          'The link carries the note\'s key after its "#", which the server never sees. It starts from the note as it is now: ' +
-          'no earlier versions.'
-    })
+    say(
+      folder
+        ? 'Opens the folder in a browser, without an account: every note in it and the pictures they show. Guests start ' +
+            'from the folder as it is now and can keep a copy of what they read. The key travels after the link\'s "#", which ' +
+            'the server never sees.'
+        : 'Opens the note in a browser, without an account. Guests start from the note as it is now and can keep a copy of ' +
+            'what they read. The key travels after the link\'s "#", which the server never sees.'
+    )
     if (insecureLinkBase(this.base)) {
-      contentEl.createEl('p', {
+      el.createEl('p', {
         cls: 'mycel-folder-warning',
         text:
           `Links open at ${this.base}, a plain http:// address. Browsers allow the encryption a link's page needs only ` +
@@ -175,44 +156,65 @@ export class ShareLinkModal extends Modal {
           'proxy, named as MYCEL_PUBLIC_URL (SERVER.md, "Links").'
       })
     }
-    if (this.made) this.renderMade(contentEl, this.made)
-    else this.renderNew(contentEl)
-    this.renderList(contentEl)
+    if (this.made) this.renderMade(this.made)
+    const listed = this.listed ?? []
+    renderLinkRows(el, listed, this.recorded, {
+      copy: (record) => this.copy(record),
+      revoke: (button, linkId) => void this.revoke(button, linkId)
+    })
+    if (this.composing) this.renderNew()
+    else if (!this.made) {
+      new Setting(el).addButton((button) =>
+        button.setButtonText('New link…').onClick(() => {
+          this.composing = true
+          this.render()
+        })
+      )
+    }
   }
 
-  private renderNew(contentEl: HTMLElement): void {
-    new Setting(contentEl)
+  private renderNew(): void {
+    const form = this.el.createDiv({ cls: 'mycel-link-form' })
+    const access = new Setting(form)
       .setName('Access')
       .setDesc(
         this.target.kind === 'folder'
           ? 'Whoever may edit types into its notes live, makes new notes and renames or moves them - and deletes nothing. The history keeps every version.'
-          : 'Whoever may edit types into the note live, with their caret shown as a guest; the note\'s history keeps every version.'
+          : "Whoever may edit types into the note live, with their caret shown as a guest; the note's history keeps every version."
       )
-      .addDropdown((dropdown) => {
-        dropdown.addOption('read', 'Read only')
-        dropdown.addOption('write', 'Can edit')
-        dropdown.setValue(this.role).onChange((value) => (this.role = value === 'write' ? 'write' : 'read'))
-      })
-    new Setting(contentEl).setName('Ends after').setDesc('You can revoke it at any time.').addDropdown((dropdown) => {
+    renderChoice(
+      access.controlEl,
+      'Access through the link',
+      [
+        { value: 'read', label: 'Can read' },
+        { value: 'write', label: 'Can edit' }
+      ],
+      this.role,
+      (value) => (this.role = value)
+    )
+    new Setting(form).setName('Ends after').setDesc('You can revoke it at any time.').addDropdown((dropdown) => {
       for (const option of EXPIRIES) dropdown.addOption(option.value, option.label)
       dropdown.setValue(this.expiry).onChange((value) => (this.expiry = value))
     })
-    if (this.target.pictures) {
-      new Setting(contentEl)
-        .setName('Show its pictures')
-        .setDesc('The pictures and files the note embeds go along, read only - for everyone the note is shared with.')
-        .addToggle((toggle) => toggle.setValue(this.withPictures).onChange((value) => (this.withPictures = value)))
-    }
-    new Setting(contentEl)
+    new Setting(form)
       .setName('Note for yourself')
       .setDesc('Who you gave it to - only you see it.')
       .addText((text) => text.setPlaceholder('optional').setValue(this.label).onChange((value) => (this.label = value)))
-    const create = new Setting(contentEl).addButton((button) =>
-      button
-        .setButtonText('Create link')
-        .setCta()
-        .onClick(() => void this.create(button, create))
-    )
+    const create = new Setting(form)
+    if (this.target.pictures) create.setDesc('Its pictures and files go along as chosen under "Share its attachments" above.')
+    create
+      .addButton((button) =>
+        button.setButtonText('Cancel').onClick(() => {
+          this.composing = false
+          this.render()
+        })
+      )
+      .addButton((button) =>
+        button
+          .setButtonText('Create link')
+          .setCta()
+          .onClick(() => void this.create(button, create))
+      )
     if (this.progress) create.setDesc(this.progress)
   }
 
@@ -225,8 +227,10 @@ export class ShareLinkModal extends Modal {
           row.setDesc(this.progress)
         })
         this.label = ''
-        if (this.target.pictures && this.withPictures !== this.picturesChosen) {
-          await this.target.pictures.set(this.withPictures).catch((error: unknown) => {
+        this.composing = false
+        const pictures = this.target.pictures?.wanted() ?? null
+        if (this.target.pictures && pictures !== null) {
+          await this.target.pictures.set(pictures).catch((error: unknown) => {
             log.warn(`${this.target.name}: choosing whether its pictures go along failed`, error)
             new Notice('The link was made, but whether its pictures go along could not be set. Try again under "Share…".', 10_000)
           })
@@ -243,36 +247,26 @@ export class ShareLinkModal extends Modal {
     })
   }
 
-  private renderMade(contentEl: HTMLElement, record: ShareLinkRecord): void {
-    const box = contentEl.createDiv({ cls: 'mycel-link-made' })
+  private renderMade(record: ShareLinkRecord): void {
+    const box = this.el.createDiv({ cls: 'mycel-link-made' })
     box.createEl('p', { text: `Send this link to whoever should ${record.role === 'write' ? 'edit' : 'read'} the ${this.target.kind}:` })
     const field = box.createEl('input', { cls: 'mycel-link-address', attr: { type: 'text', readonly: 'true' } })
     field.value = this.address(record)
     field.addEventListener('focus', () => field.select())
     new Setting(box)
       .addButton((button) =>
+        button.setButtonText('Done').onClick(() => {
+          this.made = null
+          this.render()
+        })
+      )
+      .addButton((button) =>
         button
           .setButtonText('Copy')
           .setCta()
           .onClick(() => this.copy(record))
       )
-      .addButton((button) =>
-        button.setButtonText('Another link').onClick(() => {
-          this.made = null
-          this.render()
-        })
-      )
     renderQr(box, this.address(record), 'QR code of the link')
-  }
-
-  private renderList(contentEl: HTMLElement): void {
-    const listed = this.listed
-    if (!listed || listed.length === 0) return
-    new Setting(contentEl).setName(`Links to this ${this.target.kind}`).setHeading()
-    renderLinkRows(contentEl, listed, this.recorded, {
-      copy: (record) => this.copy(record),
-      revoke: (button, linkId) => void this.revoke(button, linkId)
-    })
   }
 
   private async revoke(button: ButtonComponent, linkId: string): Promise<void> {

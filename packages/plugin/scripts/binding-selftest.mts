@@ -874,5 +874,68 @@ check(
   join.close()
 }
 
+/// --- The share windows' people (1.0.14): tiles picked several at once, what the choice means, the access as buttons ---
+{
+  const { choiceSummary, initials, peopleOf, renderChoice, renderPeople } = await import('../src/share/PeoplePicker.js')
+  const { userColor } = await import('@mycel/shared')
+  check(
+    [initials('Anna Kurz'), initials('anna'), initials('max_mustermann'), initials('  Ö  '), initials('')].join() === 'AK,An,MM,Ö,?',
+    'initials: the first letters of two words, the first two of one',
+    [initials('Anna Kurz'), initials('anna'), initials('max_mustermann'), initials('  Ö  '), initials('')]
+  )
+  const contact = (accountId: string, name: string, localName?: string) =>
+    ({ accountId, name, localName, publicKey: '', signingKey: '', addedAt: 0 }) as import('../src/sync/AccountSettings.js').Contact
+  const contacts = [contact('k', 'kim'), contact('a', 'anna', 'Anna Kurz'), contact('m', 'max'), contact('x', '')]
+  const members = new Map<string, 'read' | 'write'>([
+    ['a', 'write'],
+    ['k', 'read']
+  ])
+  const people = peopleOf(contacts, members, (account) => account === 'm')
+  check(people.map((person) => person.name).join() === 'Anna Kurz,kim,max', "contacts by the names given them, none whose device never answered", people)
+  check(people[0]?.color === userColor('anna').color, "a tile's colour is that of their carets: by the name they gave themselves, not the one given them")
+  check(people[0]?.has === 'write' && people[1]?.has === 'read' && people[2]?.has === null, 'who has it, with their access')
+  check(people[2]?.blocked !== null && people[0]?.blocked === null, 'a contact whose keys changed cannot be picked')
+
+  const chosen = new Set<string>()
+  const root = document.createElement('div')
+  document.body.appendChild(root)
+  const draw = (): void => {
+    root.replaceChildren()
+    renderPeople(root, people, chosen, (account) => {
+      if (!chosen.delete(account)) chosen.add(account)
+      draw()
+    })
+  }
+  draw()
+  const tile = (account: string): HTMLButtonElement | undefined =>
+    Array.from(root.querySelectorAll<HTMLButtonElement>('button.mycel-person')).find((each) => each.getAttribute('data-account') === account)
+  check(root.querySelectorAll('button.mycel-person').length === 3 && tile('m')?.disabled === true, 'a tile each, the blocked one disabled')
+  check(tile('a')?.querySelector('.mycel-avatar')?.textContent === 'AK' && tile('a')?.querySelector('.mycel-person-access')?.textContent === 'can edit', "a tile shows the initials and the access they have")
+  check(choiceSummary(people, chosen, 'note').button === 'Share' && choiceSummary(people, chosen, 'note').text.startsWith('Pick'), 'nothing picked: the button asks for someone')
+  tile('a')?.click()
+  check(chosen.has('a') && tile('a')?.getAttribute('aria-pressed') === 'true' && tile('a')?.querySelector('.mycel-avatar-check') !== null, 'a click picks a tile and marks it')
+  check(document.activeElement === tile('a'), 'the tile clicked keeps the focus, drawn anew')
+  check(choiceSummary(people, chosen, 'note').button === 'Share again', 'one picked who has it: sharing again')
+  tile('k')?.click()
+  const both = choiceSummary(people, chosen, 'note')
+  check(both.button === 'Share again with 2' && both.text.includes('Anna Kurz and kim have the note already'), 'two picked who have it, said so', both)
+  tile('a')?.click()
+  check(!chosen.has('a') && chosen.has('k'), 'a second click lets a tile go')
+  chosen.add('a')
+  const folder = choiceSummary([...people, { accountId: 'n', name: 'Nina', color: '', has: null, blocked: null }], new Set(['a', 'n']), 'folder')
+  check(folder.button === 'Share the folder with 2' && folder.text.startsWith('Anna Kurz has the folder already'), 'one of two who has it: a share for two, the one who has it named', folder)
+  tile('m')?.click()
+  check(!chosen.has('m'), 'a blocked tile cannot be picked')
+
+  let picked = ''
+  const choice = document.createElement('div')
+  renderChoice(choice, 'Access', [{ value: 'write', label: 'Can edit' }, { value: 'read', label: 'Can read' }], 'write', (value) => (picked = value))
+  const options = Array.from(choice.querySelectorAll<HTMLButtonElement>('button'))
+  check(options[0]?.classList.contains('is-active') === true && options[1]?.getAttribute('aria-checked') === 'false', 'the access starts as given, marked')
+  options[1]?.click()
+  check(picked === 'read' && options[1]?.classList.contains('is-active') === true && !options[0]?.classList.contains('is-active'), 'a click moves the mark and says the choice')
+  root.remove()
+}
+
 console.log(failures.length === 0 ? '\nALL PASS' : `\n${failures.length} FAILED: ${failures.join(', ')}`)
 process.exit(failures.length === 0 ? 0 : 1)

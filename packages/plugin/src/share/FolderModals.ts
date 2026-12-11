@@ -3,7 +3,8 @@ import { Notice } from '../notices.js'
 import { folderRoom, linkAddress, type FolderStateResponse, type LinkInfo, type ShareRole } from '@mycel/shared'
 import { busy } from '../busy.js'
 import type { Contact, ShareLinkRecord } from '../sync/AccountSettings.js'
-import { renderLinkRows } from './ShareLinkModal.js'
+import { LinkSection, renderLinkRows } from './LinkSection.js'
+import { choiceSummary, nameList, peopleOf, renderChoice, renderPeople } from './PeoplePicker.js'
 import type { Folders, MoveInAnswer, MoveInQuestion, OutsideQuestion } from './Folders.js'
 import type { LinkedNote } from './LinkedNotes.js'
 import type { Sharing } from './Sharing.js'
@@ -23,18 +24,19 @@ function notes(count: number): string {
 }
 
 /**
- * Share a folder: with whom, what they may do, whether they see the past -
- * and, before anything is shared, that everything put into it later goes
- * along, and that a note deleted in it is deleted for everyone in it.
+ * Share a folder (1.0.14, one window for both): with people - the contacts picked as tiles, what they may do, whether
+ * they see the past, and, before anything is shared, that everything put into it later goes along and that a note
+ * deleted in it is deleted for everyone in it - and through links.
  */
 export class ShareFolderModal extends Modal {
-  private person = ''
+  private readonly chosen = new Set<string>()
   private role: ShareRole = 'write'
+  private roleChosen = false
   private withHistory = false
   private linkedFiles: boolean
   private withLinked = false
-  private state: FolderStateResponse | null = null
-  private roleChosen = false
+  private members: Map<string, ShareRole> | null = null
+  private peopleEl: HTMLElement | null = null
 
   constructor(
     app: App,
@@ -42,6 +44,8 @@ export class ShareFolderModal extends Modal {
     private readonly sharing: Sharing,
     private readonly path: string,
     private readonly contacts: Contact[],
+    /** A contact whose keys changed and who was not confirmed since: nothing is sealed to them. */
+    private readonly unconfirmed: (account: string) => boolean,
     /** The notes outside the folder its notes link to, following their links. */
     private readonly linked: LinkedNote[] = []
   ) {
@@ -50,117 +54,134 @@ export class ShareFolderModal extends Modal {
   }
 
   async onOpen(): Promise<void> {
-    this.titleEl.setText(`Share the folder "${baseName(this.path)}"`)
+    const { folders, path } = this
+    this.titleEl.setText(`Share the folder "${baseName(path)}"`)
+    this.modalEl.addClass('mycel-share-modal')
+    if (folders.preview(path).nested) {
+      this.contentEl.createEl('p', {
+        text: 'This folder lies inside a shared folder, or holds one. Share the outer folder instead.'
+      })
+      return
+    }
+    this.peopleEl = this.contentEl.createDiv()
     this.render()
+    void new LinkSection(this.contentEl.createDiv({ cls: 'mycel-link-section' }), this.sharing, {
+      kind: 'folder',
+      name: baseName(path),
+      room: () => {
+        const shared = folders.folderAt(path)
+        return shared ? folderRoom(shared.folderId) : null
+      },
+      make: (role, expires, label, progress) => folders.makeLink(path, role, expires, label, progress),
+      revoke: async (linkId) => {
+        const shared = folders.folderAt(path)
+        if (shared) await folders.revokeLink(shared.folderId, linkId)
+      }
+    }).load()
+    await this.loadMembers()
+    this.render()
+  }
+
+  private async loadMembers(): Promise<void> {
     const shared = this.folders.folderAt(this.path)
-    if (!shared) return
-    this.state = await this.folders.members(shared.folderId).catch(() => null)
-    const current = this.state?.members.find((member) => member.account === this.person)
-    if (current && !this.roleChosen) this.role = current.role
+    const state = shared ? await this.folders.members(shared.folderId).catch(() => null) : null
+    this.members = state ? new Map(state.members.map((member) => [member.account, member.role])) : null
+    this.followTheirs()
+  }
+
+  /** One person picked who has the folder: the access starts from theirs, as sharing again is how it changes. */
+  private followTheirs(): void {
+    if (this.roleChosen || this.chosen.size !== 1) return
+    const theirs = this.members?.get([...this.chosen][0] ?? '')
+    if (theirs) this.role = theirs
+  }
+
+  private toggle(account: string): void {
+    if (!this.chosen.delete(account)) this.chosen.add(account)
+    this.followTheirs()
     this.render()
   }
 
   private render(): void {
-    const { contentEl } = this
-    contentEl.empty()
-    const people = this.contacts.filter((contact) => contact.name || contact.localName)
+    const el = this.peopleEl
+    if (!el) return
+    el.empty()
+    new Setting(el).setName('People').setHeading()
+    const people = peopleOf(this.contacts, this.members, this.unconfirmed)
     if (people.length === 0) {
-      contentEl.createEl('p', { text: 'Folders are shared with contacts. Add one under Settings → Mycel → Contacts first.' })
-      return
-    }
-    const preview = this.folders.preview(this.path)
-    if (preview.nested) {
-      contentEl.createEl('p', {
-        text: 'This folder lies inside a shared folder, or holds one. Share the outer folder with that person instead.'
+      el.createEl('p', {
+        cls: 'setting-item-description',
+        text: 'Folders are shared with contacts. Add one under Settings → Mycel → Contacts first - a link, below, needs none.'
       })
       return
     }
-    this.person ||= people[0]?.accountId ?? ''
-    const current = this.state?.members.find((member) => member.account === this.person)
+    renderPeople(el, people, this.chosen, (account) => this.toggle(account))
+    const summary = choiceSummary(people, this.chosen, 'folder')
+    if (summary.text) el.createEl('p', { cls: 'setting-item-description mycel-people-summary', text: summary.text })
 
-    const person = new Setting(contentEl).setName('Person').addDropdown((dropdown) => {
-      for (const contact of people) dropdown.addOption(contact.accountId, contact.localName || contact.name)
-      dropdown.setValue(this.person).onChange((value) => {
-        this.person = value
-        const theirs = this.state?.members.find((member) => member.account === value)
-        if (theirs) {
-          this.role = theirs.role
-          this.roleChosen = false
-        }
-        this.render()
-      })
-    })
-    if (current) {
-      person.setDesc(
-        `${this.sharing.nameOf(this.person)} already has this folder and can ${current.role === 'read' ? 'only read' : 'edit'} it. Sharing again gives them the access chosen below; what they have stays with them.`
-      )
-    }
-
-    new Setting(contentEl).setName('Access').addDropdown((dropdown) =>
-      dropdown
-        .addOption('write', 'Can edit, add and delete')
-        .addOption('read', 'Can read')
-        .setValue(this.role)
-        .onChange((value) => {
-          this.role = value as ShareRole
-          this.roleChosen = true
-        })
+    const access = new Setting(el).setName('Access')
+    renderChoice(
+      access.controlEl,
+      'Access',
+      [
+        { value: 'write', label: 'Can edit, add and delete' },
+        { value: 'read', label: 'Can read' }
+      ],
+      this.role,
+      (value) => {
+        this.role = value
+        this.roleChosen = true
+      }
     )
 
-    new Setting(contentEl)
+    new Setting(el)
       .setName('Include the history')
       .setDesc(
-        "On: they can see and restore every earlier version of the notes in it. Off: they start from the notes as they are now. A note moved into the folder later is shared from then on, either way."
+        'On: they can see and restore every earlier version of the notes in it. Off: they start from the notes as they are now. A note moved into the folder later is shared from then on, either way.'
       )
-      .addToggle((toggle) =>
-        toggle.setValue(this.withHistory).onChange((value) => {
-          this.withHistory = value
-        })
-      )
+      .addToggle((toggle) => toggle.setValue(this.withHistory).onChange((value) => (this.withHistory = value)))
 
-    new Setting(contentEl)
+    new Setting(el)
       .setName('Files outside the folder that its notes embed or link')
       .setDesc(
         "On: they go along too, and so do those linked later; they land in each share folder's Attachments. Files inside the folder always go along. Applies to everyone the folder is shared with."
       )
-      .addToggle((toggle) =>
-        toggle.setValue(this.linkedFiles).onChange((value) => {
-          this.linkedFiles = value
-        })
-      )
-    this.renderLinked(contentEl)
+      .addToggle((toggle) => toggle.setValue(this.linkedFiles).onChange((value) => (this.linkedFiles = value)))
+    this.renderLinked(el)
 
-    const warning = contentEl.createDiv({ cls: 'mycel-folder-warning' })
+    const preview = this.folders.preview(this.path)
+    const warning = el.createDiv({ cls: 'mycel-folder-warning' })
     warning.createEl('p', {
-      text: `Everything in this folder is shared with them - ${notes(preview.notes)} now, and its files - and everything added to it later, by you or by anyone who may edit it, goes along by itself.`
+      text: `Everything in this folder is shared - ${notes(preview.notes)} now, and its files - and everything added to it later, by you or by anyone who may edit it, goes along by itself.`
     })
     warning.createEl('p', {
-      text: 'A note deleted in the folder is deleted for everyone in it. It stays in the folder\'s deleted notes for as long as the history is kept, and can be brought back from there.'
+      text: "A note deleted in the folder is deleted for everyone in it. It stays in the folder's deleted notes for as long as the history is kept, and can be brought back from there."
     })
     if (preview.others.length > 0) {
-      contentEl.createEl('p', { text: `${notes(preview.others.length)} in it belong to someone else and stay out:` })
-      const others = contentEl.createEl('ul', { cls: 'mycel-linked-notes' })
+      el.createEl('p', { text: `${notes(preview.others.length)} in it belong to someone else and stay out:` })
+      const others = el.createEl('ul', { cls: 'mycel-linked-notes' })
       for (const path of preview.others) others.createEl('li', { text: path })
     }
-    contentEl.createEl('p', {
+    el.createEl('p', {
       cls: 'setting-item-description',
       text: 'Whatever they receive stays with them: taking access away later stops new changes from reaching them, but the copy they have is theirs.'
     })
 
-    const status = contentEl.createEl('p', { cls: 'setting-item-description mycel-follow-status' })
-    new Setting(contentEl).addButton((button) =>
+    const status = el.createEl('p', { cls: 'setting-item-description mycel-follow-status' })
+    new Setting(el).addButton((button) =>
       button
-        .setButtonText(current ? 'Share again' : 'Share the folder')
+        .setButtonText(summary.button)
         .setCta()
+        .setDisabled(this.chosen.size === 0)
         .onClick(() => void busy(button, () => this.submit(status)))
     )
   }
 
   /** Only when its notes link to notes outside it; those that cannot go along are listed with the reason. */
-  private renderLinked(contentEl: HTMLElement): void {
+  private renderLinked(el: HTMLElement): void {
     if (this.linked.length === 0) return
     const shareable = this.linked.filter((note) => note.docId).length
-    const setting = new Setting(contentEl).setName('Also share the notes outside the folder that its notes link to')
+    const setting = new Setting(el).setName('Also share the notes outside the folder that its notes link to')
     if (shareable === 0) {
       setting.setDesc(`Its notes link to ${notes(this.linked.length)} outside it, none of which can be shared:`)
     } else {
@@ -168,52 +189,66 @@ export class ShareFolderModal extends Modal {
         .setDesc(
           `The ${notes(shareable)} outside the folder its notes link to go along - now, once, with the same access and history; notes linked later do not. They land in the share folder at the path of their link.`
         )
-        .addToggle((toggle) =>
-          toggle.setValue(this.withLinked).onChange((value) => {
-            this.withLinked = value
-          })
-        )
+        .addToggle((toggle) => toggle.setValue(this.withLinked).onChange((value) => (this.withLinked = value)))
     }
-    const list = contentEl.createEl('ul', { cls: 'mycel-linked-notes' })
+    const list = el.createEl('ul', { cls: 'mycel-linked-notes' })
     for (const note of this.linked) {
       const item = list.createEl('li', { text: note.path })
       if (note.reason) item.createSpan({ cls: 'mycel-linked-reason', text: ` - ${note.reason}` })
     }
   }
 
+  /** One after the other: each share moves the folder's epoch, and each waits for the last. */
   private async submit(status: HTMLElement): Promise<void> {
-    if (!this.person) return
-    const name = this.sharing.nameOf(this.person)
-    const had = this.state?.members.find((member) => member.account === this.person)
-    try {
-      status.setText('Sharing…')
-      await this.folders.share(
-        this.path,
-        this.person,
-        this.role,
-        this.withHistory,
-        (done, total) => {
-          status.setText(`Preparing the notes: ${done} of ${total}…`)
-        },
-        this.linkedFiles
-      )
-      let alongside = ''
-      if (this.withLinked) {
-        status.setText('Sharing the notes it links to…')
-        const outcome = await this.sharing.shareLinked(this.linked, this.person, this.role, this.withHistory, this.linkedFiles)
-        alongside = ` ${notes(outcome.shared)} it links to went along${outcome.failed > 0 ? `; ${notes(outcome.failed)} could not be shared, see the log` : ''}.`
+    const accounts = [...this.chosen]
+    if (accounts.length === 0) return
+    const role = this.role
+    const done: Array<{ name: string; had: ShareRole | null }> = []
+    let along = { shared: 0, failed: 0 }
+    let failed = 0
+    for (const account of accounts) {
+      const name = this.sharing.nameOf(account)
+      try {
+        status.setText(accounts.length > 1 ? `Sharing with ${name}…` : 'Sharing…')
+        await this.folders.share(
+          this.path,
+          account,
+          role,
+          this.withHistory,
+          (count, total) => status.setText(`Preparing the notes${accounts.length > 1 ? ` for ${name}` : ''}: ${count} of ${total}…`),
+          this.linkedFiles
+        )
+        if (this.withLinked) {
+          status.setText('Sharing the notes it links to…')
+          const outcome = await this.sharing.shareLinked(this.linked, account, role, this.withHistory, this.linkedFiles)
+          along = { shared: along.shared + outcome.shared, failed: along.failed + outcome.failed }
+        }
+        done.push({ name, had: this.members?.get(account) ?? null })
+        this.chosen.delete(account)
+      } catch (error) {
+        failed += 1
+        log.error(`sharing the folder with ${account} failed`, error)
+        new Notice(`Sharing the folder with ${name} failed: ${error instanceof Error ? error.message : String(error)}`, 10_000)
       }
-      new Notice(
-        had
-          ? `${name} can ${this.role === 'read' ? 'only read' : 'edit'} the folder ${baseName(this.path)} now.${alongside}`
-          : `The folder ${baseName(this.path)} is shared with ${name}. Everything added to it later goes along.${alongside}`
-      )
-      this.close()
-    } catch (error) {
-      log.error('sharing a folder failed', error)
-      status.setText('')
-      new Notice(`Sharing the folder failed: ${error instanceof Error ? error.message : String(error)}`)
     }
+    status.setText('')
+    if (done.length > 0) {
+      const alongside = this.withLinked
+        ? ` ${notes(along.shared)} it links to went along${along.failed > 0 ? `; ${notes(along.failed)} could not be shared, see the log` : ''}.`
+        : ''
+      const [only] = done
+      new Notice(
+        done.length === 1 && only?.had
+          ? `${only.name} can ${role === 'read' ? 'only read' : 'edit'} the folder ${baseName(this.path)} now.${alongside}`
+          : `The folder ${baseName(this.path)} is shared with ${nameList(done.map((person) => person.name))}. Everything added to it later goes along.${alongside}`
+      )
+    }
+    if (failed === 0) {
+      this.close()
+      return
+    }
+    await this.loadMembers()
+    this.render()
   }
 
   onClose(): void {

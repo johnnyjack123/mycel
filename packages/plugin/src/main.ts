@@ -17,8 +17,6 @@ import { gateApp } from './guard.js'
 import {
   VAULT_DELETE_GRACE_MS,
   roomKind,
-  docRoom,
-  folderRoom,
   roomSubject,
   type AccountBundle,
   type OwnerVaultDeleted,
@@ -66,7 +64,6 @@ import { FolderAccessModal, MoveInModal, OutsideModal, ShareFolderModal } from '
 import type { DeletedBatch, FolderNews, Folders } from './share/Folders'
 import { IncomingModal } from './share/IncomingModal'
 import { ShareModal } from './share/ShareModal'
-import { ShareLinkModal } from './share/ShareLinkModal'
 import { linkedNotes, linkedOutside, type ForeignLink } from './share/LinkedNotes'
 import type { LinkClaims, LinkPerson, LinkQuestion } from './share/LinkClaims'
 import { describeTheirs, guardLinkOpening, linkGuardExtension, markRendered, type LinkGuardHost } from './share/LinkGuard'
@@ -629,7 +626,6 @@ export default class MycelPlugin extends Plugin {
     })
     this.addCommand({ id: 'backup-now', name: 'Back up this vault now, on every backup server', callback: () => void this.backUpNow() })
     this.addCommand({ id: 'share-note', name: 'Share this note…', callback: () => this.openShare() })
-    this.addCommand({ id: 'share-note-link', name: 'Share this note via link…', callback: () => this.openShareLink() })
     this.addCommand({ id: 'note-access', name: 'Who has access to this note', callback: () => this.openAccess() })
     this.addCommand({ id: 'shared-with-me', name: 'Notes shared with me', callback: () => this.openIncoming() })
     this.addCommand({
@@ -3071,54 +3067,17 @@ export default class MycelPlugin extends Plugin {
     const files = this.attachments?.isReady && this.sharedFiles ? this.sharedFiles.summary(note.file) : null
     const sharing = this.sharing
     const linked = linkedNotes(this.app.metadataCache, this.store, note.file, (account) => sharing.nameOf(account), this.foreignLink)
-    new ShareModal(this.app, sharing, note.file, note.docId, this.contactList(), files, linked).open()
-  }
-
-  private openShareLink(file?: TFile): void {
-    const note = this.activeNote(file)
-    if (!note || !this.sharing || !this.store) return
-    const entry = this.store.entry(note.docId)
-    if (entry?.owner) {
-      new Notice(`This note belongs to ${this.sharing.nameOf(entry.owner)}; only they can share it.`)
-      return
-    }
-    if (entry?.folder) {
-      new Notice('This note is in a shared folder: share the folder through a link instead, from its menu.')
-      return
-    }
-    const sharing = this.sharing
-    const docId = note.docId
-    new ShareLinkModal(this.app, sharing, {
-      kind: 'note',
-      name: note.file.basename,
-      room: () => docRoom(docId),
-      make: (role, expires, label) => sharing.makeLink(docId, role, expires, label),
-      revoke: (linkId) => sharing.revokeLink(docId, linkId),
-      pictures: this.attachments?.isReady
-        ? { get: () => sharing.attachmentsShared(docId), set: (shared) => sharing.setAttachmentsShared(docId, shared) }
-        : undefined
-    }).open()
-  }
-
-  /** A folder of this vault's through a link (1.0.10): made a shared folder first if it is none yet. */
-  private openShareFolderLink(path: string): void {
-    const folders = this.folders
-    if (!folders || !this.sharing || !this.store?.ready) {
-      new Notice(this.settings.username ? 'Mycel is not connected yet.' : 'Sign in to Mycel first.')
-      return
-    }
-    new ShareLinkModal(this.app, this.sharing, {
-      kind: 'folder',
-      name: path.slice(path.lastIndexOf('/') + 1),
-      room: () => {
-        const shared = folders.folderAt(path)
-        return shared ? folderRoom(shared.folderId) : null
-      },
-      make: (role, expires, label, progress) => folders.makeLink(path, role, expires, label, progress),
-      revoke: async (linkId) => {
-        const shared = folders.folderAt(path)
-        if (shared) await folders.revokeLink(shared.folderId, linkId)
-      }
+    // A note of a shared folder is shared through the folder's link (1.0.10).
+    const inFolder = this.folders?.folderOf(note.docId) ?? null
+    const folderName = inFolder ? inFolder.folder.path.slice(inFolder.folder.path.lastIndexOf('/') + 1) : ''
+    new ShareModal(this.app, sharing, {
+      file: note.file,
+      docId: note.docId,
+      contacts: this.contactList(),
+      unconfirmed: (account) => this.contactUnconfirmed(account) !== null,
+      files,
+      linked,
+      noLink: inFolder ? `This note lies in the shared folder "${folderName}": a link to the folder opens it - "Share the folder…" in the folder's menu.` : null
     }).open()
   }
 
@@ -3237,8 +3196,6 @@ export default class MycelPlugin extends Plugin {
       }
     } else {
       actions.push({ title: 'Share…', icon: 'share-2', run: () => this.openShare(file) })
-      // A note of a shared folder is shared through the folder's link (1.0.10).
-      if (!inFolder) actions.push({ title: 'Share via link…', icon: 'link', run: () => this.openShareLink(file) })
       if (entry?.shared && !inFolder) actions.push({ title: 'Who has access', icon: 'users', run: () => this.openAccess(file) })
     }
     actions.push({ title: 'Time Machine', icon: 'history', run: () => this.openNoteTimeMachine(file) })
@@ -3267,8 +3224,8 @@ export default class MycelPlugin extends Plugin {
     // Inside someone else's folder, or inside one of this vault's shared ones: shared as part of that.
     const around = folders.placeOf(`${path}/x`)
     if (!shared && around) return []
-    const actions: MenuAction[] = [{ title: shared ? 'Share the folder again…' : 'Share the folder…', icon: 'share-2', run: () => this.openShareFolder(path) }]
-    actions.push({ title: 'Share via link…', icon: 'link', run: () => this.openShareFolderLink(path) })
+    // People and links in one window (1.0.14).
+    const actions: MenuAction[] = [{ title: 'Share the folder…', icon: 'share-2', run: () => this.openShareFolder(path) }]
     if (shared) actions.push({ title: 'Who has the folder', icon: 'users', run: () => this.openFolderAccess(path) })
     return actions
   }
@@ -3281,7 +3238,7 @@ export default class MycelPlugin extends Plugin {
     const sharing = this.sharing
     const inside = this.app.vault.getMarkdownFiles().filter((file) => file.path.startsWith(`${path}/`))
     const linked = linkedOutside(this.app.metadataCache, this.store, inside, path, (account) => sharing.nameOf(account), this.foreignLink)
-    new ShareFolderModal(this.app, this.folders, sharing, path, this.contactList(), linked).open()
+    new ShareFolderModal(this.app, this.folders, sharing, path, this.contactList(), (account) => this.contactUnconfirmed(account) !== null, linked).open()
   }
 
   private openFolderAccess(path: string): void {

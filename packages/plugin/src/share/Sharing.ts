@@ -348,7 +348,7 @@ export class Sharing {
     const unknown = listed.filter((linkId) => linkId !== except && !recorded.some((link) => link.linkId === linkId))
     if (unknown.length > 0) {
       log.error(`${room}: the server lists ${unknown.length} link(s) this account never made; nothing sealed`)
-      throw new Error('The server lists a link you never made; nothing was sealed. Revoke it under "Share via link…".')
+      throw new Error('The server lists a link you never made; nothing was sealed. Revoke it under "Share…".')
     }
     for (const link of recorded) {
       if (link.linkId === except || !listed.includes(link.linkId)) continue

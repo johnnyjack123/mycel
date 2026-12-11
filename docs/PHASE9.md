@@ -332,6 +332,13 @@ release.
 - **One note at a time** from a folder; a folder as a whole would need an archive, which L9 does not ask for.
 - **The installer also asks when it keeps an older `.env`**, since servers that ran before 1.1 have none of the lines.
 
+**One share window, 1.0.14** (2026-12-11, the user's design): *Share via link…* was a window and a menu entry of its own
+beside *Share…*, which took room in every note's and folder's menu. Now *Share…* and *Share the folder…* hold both:
+the contacts as tiles above - their initials in their carets' colour, several picked at once, each given the same
+access in turn -, and "Anyone with the link" below, listing the links with *Copy* and *Revoke* and opening the form for
+a new one. A note's pictures follow its one choice, "Share its attachments", for people and links alike, instead of a
+second switch for the same thing. A note in a shared folder says there that the folder's link opens it.
+
 ## Later
 
 - **Taking links into an account - optional, no version** (the user, 2026-12-06: only an addition). Someone
