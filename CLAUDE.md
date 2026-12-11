@@ -58,6 +58,8 @@ someone's notes. Treat them as rules, not preferences.
    `DocHandle.whenRemoteReady()` returning `false` means *unknown*, not *empty*.
 2. **Never delete text without a backup first.** Every branch in
    `DocStore.applyOutcome` that can remove content writes to `BackupStore` first.
+   And a note emptied elsewhere keeps a copy on every device it reaches, by the
+   write-back too (`writeToFile`, 1.0.15): which of the two took it was timing.
 3. **Without a base, never delete.** "Missing here" and "added there" are
    indistinguishable without the last agreed text. `Reconciler` falls back to an
    additive union, which can duplicate but cannot destroy.
