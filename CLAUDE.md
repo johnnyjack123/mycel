@@ -884,9 +884,12 @@ out of `update` (invariant 6's reason applies to every exception there).
 
 ### Sharing
 
-Per note, in the UI: "Share this note…" picks a contact, read or write, with or
+Per note, in the UI: "Share this note…" picks contacts, read or write, with or
 without history (`share/Sharing.ts`, `docs/PHASE2.md`). The recipient's plugin
-adds the note to its own index under the share folder.
+adds the note to its own index under the share folder. The window (1.0.14,
+`ShareModal`, `ShareFolderModal`) shows the contacts as tiles, several picked at
+once and shared with one after the other (`share/PeoplePicker.ts`), and the links
+below them (`share/LinkSection.ts`) - no window of their own any more.
 
 - **Only contacts, and their keys are pinned.** Two accounts become contacts
   when one redeems the other's one-time friend code (`share/Contacts.ts`,
@@ -1256,7 +1259,8 @@ driven over the DevTools protocol showed it with a real mouse and a finger, but 
 device alone, and *Undo in the Time Machine…* landing at the moment before; since 0.9.40 the card of a vault deleted on
 the server and the log in the settings; since 1.0.0 remote carets and selections in their colours and the Time Machine's
 tooltip beside its bar, now drawn from the stylesheet; since 1.0.1 the file explorer's marks from a constructed stylesheet
-(`RuleSheet`, `document.adoptedStyleSheets`); since 1.0.3 *Share via link…* and its QR code, and the link's page on a
+(`RuleSheet`, `document.adoptedStyleSheets`); since 1.0.3 *Share via link…* and its QR code (since 1.0.14 "Anyone with the link" in *Share…*, below the contacts as
+tiles, picked by click and by keyboard - looked at in a headless Edge), and the link's page on a
 phone and behind a reverse proxy (in a headless Edge on the laptop it was looked at); since 1.0.4 a guest's caret in Obsidian's
 editor, and the page asking before it closes; since 1.0.10 the folder's links in its access window, *Show its pictures*,
 and the page offline on a phone and behind a reverse proxy (the folder's page, and offline with the network switched off,

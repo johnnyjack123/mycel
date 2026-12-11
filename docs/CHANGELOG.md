@@ -8,6 +8,33 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.0 - released (2026-12-05)
 
+- **1.0.14** (2026-12-11, branch `feat/share-dialog`; not released) - **One share window, the contacts as tiles** (the
+  user's design: tiles picked several at once, the links as a section below the people, the folder's window alike).
+  - *Share…* and *Share the folder…* show the contacts as tiles instead of a list to pick from: their initials on the
+    colour of their carets (`userColor` of the name they gave themselves, as their devices draw it), under it the
+    name given them and the access they have. A click picks or lets go of a tile; the button says how many
+    ("Share with 2", "Share again" when everyone picked has it), and a line says who has it already and gets the
+    access chosen anew. Shared one after the other, each as before; one that fails is said by name and stays picked,
+    the window open. A contact whose keys changed shows "keys changed" and cannot be picked. The access is two
+    buttons side by side instead of a list.
+  - **"Anyone with the link"** below the people, in the same window: the links with *Copy* and *Revoke*, *New link…*
+    opening the form (access, end, a note for yourself), the made link with its QR code. *Share via link…* is gone
+    from the menus and the command palette, and so is *Share the folder again…* (*Share the folder…* says who has it).
+    A note's pictures go along with a link by "Share its attachments" in the same window, the one choice for everyone
+    in it, instead of a second switch. A note in a shared folder says there that the folder's link opens it. Links
+    work without a contact too: a window without contacts says so above and offers the link below.
+  - Code: `share/PeoplePicker.ts` (tiles, initials, the summary, the two buttons), `share/LinkSection.ts` (what
+    `ShareLinkModal` was, as a section), both windows rebuilt on them.
+  - Verified:
+    - `test:sync` in jsdom: initials, the contacts in order with their access and colour, a tile picked and let go
+      with its mark and the focus kept, the blocked one, the summary and the button for one, two and a folder, the
+      access buttons.
+    - In a headless Edge with the real stylesheet and Obsidian's look stood in for, desktop and a phone's width: two
+      tiles clicked with real mouse events ("Share with 2", the line about who has it), the link list and *New link…*
+      opened.
+    - Obsidian's lint rules: no errors.
+    - Not run: the window in Obsidian itself, on a desktop and a phone, sharing with several for real.
+
 - **1.0.13** (2026-12-11, branch `fix/windows-and-links`; not released) - **What the user found with 1.0.12.**
   - **The vault's window over the recovery code.** An account made in the settings (not through the setup guide)
     showed its recovery code and at once, over it, the window of a device new to the vault ("the vault on the server is

@@ -993,6 +993,144 @@ body.mycel-tm-active .workspace-tabs.mycel-tm-beside-strip > .workspace-tab-cont
   font-size: var(--font-ui-smaller);
 }
 
+/* The share windows' people (1.0.14): a tile each, picked as in a contacts app, several at once. */
+.mycel-people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 6px;
+  margin: 4px 0 8px;
+  max-height: 17em;
+  overflow-y: auto;
+}
+
+.mycel-people button.mycel-person {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  height: auto;
+  min-width: 0;
+  padding: 10px 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background-color: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.mycel-people button.mycel-person:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.mycel-people button.mycel-person.is-chosen {
+  border-color: var(--interactive-accent);
+  background-color: var(--background-modifier-hover);
+}
+
+.mycel-people button.mycel-person:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.mycel-people button.mycel-person:focus-visible {
+  box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+}
+
+/* The colour of their carets, dark letters on it: every colour of the palette is a light one. */
+.mycel-avatar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background-color: var(--mycel-avatar-color, var(--interactive-accent));
+  color: #1d1d1f;
+  font-size: 1.05em;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.mycel-avatar-check {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--background-primary);
+  border-radius: 50%;
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.mycel-avatar-check svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 3px;
+}
+
+.mycel-person-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--font-ui-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mycel-person-access {
+  min-height: 1.3em;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mycel-people-summary {
+  margin: 0 0 8px;
+}
+
+/* A choice of two, side by side. */
+.mycel-segmented {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background-color: var(--background-secondary);
+}
+
+.mycel-segmented button {
+  height: auto;
+  padding: 4px 12px;
+  border-radius: 6px;
+  background-color: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.mycel-segmented button.is-active {
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+/* Links below the people, in the same window. */
+.mycel-link-section {
+  margin-top: 12px;
+  padding-top: 4px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.mycel-link-form {
+  margin: 4px 0 8px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background-color: var(--background-secondary);
+}
+
 .mycel-recovery-code {
   font-size: 1.3em;
   letter-spacing: 0.05em;

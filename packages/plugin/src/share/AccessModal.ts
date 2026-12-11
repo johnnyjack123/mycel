@@ -3,7 +3,7 @@ import { Notice } from '../notices.js'
 import { docRoom, linkAddress, type LinkInfo, type ShareMembersResponse, type ShareRole } from '@mycel/shared'
 import { busy } from '../busy.js'
 import type { Sharing } from './Sharing.js'
-import { renderLinkRows } from './ShareLinkModal.js'
+import { renderLinkRows } from './LinkSection.js'
 import type { ShareLinkRecord } from '../sync/AccountSettings.js'
 import { log } from '../log.js'
 
