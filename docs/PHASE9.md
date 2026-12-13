@@ -191,10 +191,18 @@ presence signed by their author and certified by the owner, revoking as a new ep
   account).
 - **Rendering:** nothing from a note becomes HTML. The editor shows its text; decorations are made with the
   DOM's methods; a link opens only `http:`, `https:` and `mailto:`, in a new tab, `noopener noreferrer`;
+  a link to another note of a shared folder opens that note in the page (1.0.17);
   pictures only from the share's own files (`blob:`), never from elsewhere - the CSP forbids it too, and a
   picture from a stranger's server would tell it who reads. Paths from the folder document pass
   `vaultPathProblem` (invariant 31) before they are shown or used.
 - **Export (L9):** a print stylesheet for *Print / save as PDF*; *Download as Markdown* from the note's text.
+- **As in Obsidian (1.0.17, the user's choices):** the **live preview** by default - the marks of what the cursor is in
+  shown as written while the editor has the focus, everything else drawn -, switchable to the **source** and the
+  **reading view** in the three-dots menu, the choice kept in the browser; a link that may only read opens to read and
+  has no live preview; a print is the reading view. **Formulas** through KaTeX, as MathML only (no fonts, no inline
+  styles, `trust: false`), letters in a look of their own written as their Unicode letters. **The explorer** at the
+  page's left lists every share this browser opened - a folder's notes and files below its row; `/s/` is the same
+  page with nothing open.
 
 ### In the plugin
 

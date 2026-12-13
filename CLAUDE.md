@@ -941,7 +941,10 @@ the name, which is not unique — is never drawn. Unsharing removes the device's
 own presence state, so the others stop drawing it; sharing again sets the state
 whole (`DocHandle.setShared`): y-protocols' `setLocalStateField` does nothing on
 a state that is not there, and a note unshared once sent no caret again until
-Obsidian restarted (1.0.16). There is no global
+Obsidian restarted (1.0.16). Someone new in a note is answered with this device's
+presence at once, once (`VaultSocket.applyAwareness`): left to the renewal every
+15 seconds, a guest opening a link saw the owner's caret only that much later
+(1.0.17). There is no global
 "collaboration on/off" switch — that was built once and was wrong.
 
 - A share folder is only a **default landing spot**. Moving a note out keeps it
@@ -1075,7 +1078,13 @@ pictures and offline, in 1.0.10; stage 5, export, in 1.0.11).
   (`LinkRoomCrypto`). A key is taken only when the bundle's owner sealed and signed it; every frame is checked by
   `frameVerdict` against the owner's key from the bundle. Nothing from a note becomes HTML: CodeMirror shows the
   text, and the page's DOM is built with `textContent`. The links opened in a browser are kept in its IndexedDB
-  (`mycel-guest`), listed at `/s/`.
+  (`mycel-guest`), listed in the explorer at the page's left (1.0.17; `/s/` is the page with nothing open).
+- **A note looks as in Obsidian** (1.0.17, the user's choices, `docs/PHASE9.md`): Obsidian's syntax read by the parser
+  (`view/markdown.ts`: wikilinks, embeds, `$` and `$$`, highlights, tags, `%%`, the properties), the live
+  preview, the source and the reading view in the three-dots menu (`view/livePreview.ts`, one `StateField` for the
+  whole note, its widgets built with the DOM's methods), formulas through KaTeX as MathML only (`view/math.ts`; its
+  letters' looks written as Unicode letters, `trust: false`). The marks under the cursor show only while the editor
+  has the focus. A link to another note of a folder opens it (`OpenFolder.resolveNote`).
 - **A link that may edit** gets every epoch's key with the owner's writer certificate for its signing key
   (`Sharing.linkRecipients`, by the record's role, which never changes - another role is another link). The page
   types through the plugin's own binding (`editorSyncExtension`, with an Obsidian `createSpan` for it,
@@ -1192,7 +1201,7 @@ covered, and all of it must stay green.
 npm run test:merge     # merge/reconcile/identity and the crypto — no server, no DOM
 npm run test:load      # the built bundle imports, onload/start/unload run, a disconnect carried on at the start, a deleted vault's kept session at the start, Obsidian stubbed; current and versioned
 npm run test:rooms     # accounts, access, epochs, sharing, compaction, restart, a vault deleted and cleared — in-process
-npm run test:sync      # the editor binding in real CodeMirror, jsdom, in-process relay; the merge window in jsdom, lines dragged in it too; the moves window, both versions side by side, the joining window's moved pairs
+npm run test:sync      # the editor binding in real CodeMirror, jsdom, in-process relay; the merge window in jsdom, lines dragged in it too; the moves window, both versions side by side, the joining window's moved pairs; the link page's live preview and reading view
 npm run test:recovery  # a server that lost its data, one restored from a backup, cleaning up blobs — in-process server
 npm run test:account   # the account with real devices: signing the other devices out, the recovery code (and checking one without spending it), 2FA, a vault deleted on the server — in-process server
 npm run test:rollback  # rolling a vault or folder back from the history, the gate, undoing it, swaps on other devices, the Time Machine's timeline — in-process server
@@ -1274,7 +1283,9 @@ phone and behind a reverse proxy (in a headless Edge on the laptop it was looked
 editor, and the page asking before it closes; since 1.0.10 the folder's links in its access window, *Show its pictures*,
 and the page offline on a phone and behind a reverse proxy (the folder's page, and offline with the network switched off,
 were looked at in a headless Edge); since 1.0.11 printing and downloading a note on a phone (looked at in a headless Edge); since 1.0.16 the page's menu on a phone, and its notice of a new
-build after a real update of the server (both looked at in a headless Edge, the notice with builds swapped under it); since 1.0.12 the
+build after a real update of the server (both looked at in a headless Edge, the notice with builds swapped under it); since 1.0.17
+the page's live preview, its modes and formulas, and the explorer and its drawer on a phone (looked at in a headless Edge, light and dark;
+the preview's workings tested in jsdom, `test:sync`); since 1.0.12 the
 installers with a real Docker (run with a stand-in for `docker` that logs its calls); since 1.0.6 the list of files that stay on the device in the settings, and since 1.0.8 its exclusions, folded; since 1.0.9
 WebKit closing the databases under Obsidian in the background (sent a `close` event or not), the sync started anew and its
 notice, and the window *Mycel stopped syncing*; since 1.0.7 the window of moves nobody saw, its *View*

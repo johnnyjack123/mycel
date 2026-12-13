@@ -7,7 +7,7 @@ import { LinkRefusedError, LinkSession, LinkUnreachableError, linkFromAddress, t
 import { OpenFolder, OpenShare, type FolderItem, type GuestIdentity, type OpenFolderNote } from './core/share.js'
 import { browserStorage, deleteKept, memoryStorage, readKept, type RoomStorage } from './core/storage.js'
 import { pictureType, type Pictures } from './core/pictures.js'
-import { NoteView } from './view/noteView.js'
+import { NoteView, type NoteMode } from './view/noteView.js'
 import { picturesIn, type PictureResolver } from './view/embeds.js'
 
 // The page a link opens (1.1, docs/PHASE9.md). Everything on it is made with the DOM's own methods: nothing of a note,
@@ -157,38 +157,21 @@ function divergedWindow(what: 'note' | 'folder', items: Keepable[], take: () => 
   takeIt.focus()
 }
 
-/** `/s/`: every share opened in this browser. */
-async function showVault(root: HTMLElement, vault: GuestVault | null): Promise<void> {
+/** `/s/`: the page without a share open - every share this browser opened, in the explorer. */
+function showVault(root: HTMLElement, vault: GuestVault | null): void {
   document.title = 'Your shares - Mycel'
-  const links = vault ? await vault.list() : []
-  const list = el('ul', { cls: 'mycel-shares' })
-  for (const link of links) {
-    const remove = button('Remove from this browser')
-    const folder = roomKind(link.room) === 'fld'
-    const item = el('li', {}, [
-      el('a', { text: link.title || (folder ? 'Shared folder' : 'Shared note'), attrs: { href: `${LINK_PAGE}${link.linkId}#${link.secret}` } }),
-      el('span', {
-        cls: 'mycel-muted',
-        text: ` ${folder ? 'folder' : 'note'} · ${link.role === 'write' ? 'to edit' : 'to read'} · opened ${when(link.openedAt)}${link.endedAt ? ' · ended' : ''}`
-      }),
-      remove
-    ])
-    remove.addEventListener('click', () => {
-      if (vault) void removeShare(vault, link, item, remove)
-    })
-    list.append(item)
-  }
-  root.replaceChildren(
-    el('main', { cls: 'mycel-message' }, [
-      el('h1', { text: 'Your shares' }),
-      el('p', {
-        text: links.length
-          ? 'Notes and folders shared with you through a link, kept in this browser only. Removing one here does not end the link.'
-          : 'No shares in this browser yet. Open a link someone sent you.'
-      }),
-      links.length ? list : null
+  const layout = pageLayout(vault, null)
+  const bar = el('header', { cls: 'mycel-bar' }, [layout.toggle, el('h1', { cls: 'mycel-title', text: 'Your shares' })])
+  layout.pane.append(
+    el('div', { cls: 'mycel-empty' }, [
+      el('p', { cls: 'mycel-muted', text: 'Notes and folders shared with you through a link are listed on the left, kept in this browser only.' }),
+      el('p', { cls: 'mycel-muted', text: 'Removing one there does not end the link: opening it again brings it back.' })
     ])
   )
+  // Nothing else to see here: on a phone the list is open at once.
+  layout.el.dataset.explorer = 'open'
+  root.replaceChildren(bar, layout.el)
+  layout.placed()
 }
 
 /** The notes of a share this browser holds changes of that never reached the server, with their names. */
@@ -219,14 +202,14 @@ async function keptUnsent(link: GuestLink): Promise<Keepable[]> {
 }
 
 /** *Remove from this browser*: everything kept of the share goes - after offering what never reached the server. */
-async function removeShare(vault: GuestVault, link: GuestLink, item: HTMLElement, remove: HTMLButtonElement): Promise<void> {
+async function removeShare(vault: GuestVault, link: GuestLink, into: HTMLElement, remove: HTMLButtonElement, removed: () => void): Promise<void> {
   remove.disabled = true
-  const unsent = item.dataset.asked === 'true' ? [] : await keptUnsent(link).catch(() => [])
+  const unsent = into.dataset.asked === 'true' ? [] : await keptUnsent(link).catch(() => [])
   if (unsent.length > 0) {
-    item.dataset.asked = 'true'
+    into.dataset.asked = 'true'
     remove.disabled = false
     remove.textContent = 'Remove anyway'
-    item.append(
+    into.append(
       el('div', { cls: 'mycel-unsent' }, [
         el('p', { text: 'What you wrote in these notes never reached the server. Download it to keep it:' }),
         downloadButtons(unsent)
@@ -236,7 +219,175 @@ async function removeShare(vault: GuestVault, link: GuestLink, item: HTMLElement
   }
   for (const room of link.rooms ?? []) await deleteKept(link.linkId, room)
   await vault.remove(link.linkId)
-  item.remove()
+  removed()
+}
+
+/** The share open in the page, as the explorer lists it. */
+interface CurrentShare {
+  linkId: string
+  title: string
+  folder: boolean
+}
+
+const SVG = 'http://www.w3.org/2000/svg'
+
+/** An icon of the page, drawn rather than a character, which every font draws its own way. */
+function icon(parts: Array<[string, Record<string, string>]>): SVGSVGElement {
+  const svg = document.createElementNS(SVG, 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('aria-hidden', 'true')
+  for (const [tag, attributes] of parts) {
+    const part = document.createElementNS(SVG, tag)
+    for (const [name, value] of Object.entries(attributes)) part.setAttribute(name, value)
+    svg.append(part)
+  }
+  return svg
+}
+
+/** Three dots in a row, or in a column - Obsidian's "more options". */
+function dots(vertical: boolean): SVGSVGElement {
+  return icon(['5', '12', '19'].map((at) => ['circle', vertical ? { cx: '12', cy: at, r: '1.7' } : { cx: at, cy: '12', r: '1.7' }]))
+}
+
+/** A panel at the left, as Obsidian's button for its sidebar draws it. */
+function sidebarIcon(): SVGSVGElement {
+  return icon([
+    ['rect', { x: '3', y: '4', width: '18', height: '16', rx: '2' }],
+    ['line', { x1: '9', x2: '9', y1: '4', y2: '20' }]
+  ])
+}
+
+/** What a share is to the guest, in a word or three. */
+function shareInfo(link: GuestLink): string {
+  const folder = roomKind(link.room) === 'fld'
+  return `${folder ? 'Folder' : 'Note'} · ${link.role === 'write' ? 'to edit' : 'to read'} · opened ${when(link.openedAt)}${link.endedAt ? ' · ended' : ''}`
+}
+
+/**
+ * The explorer at the page's left (1.0.17), as Obsidian has one: every share this browser opened - another opens as a
+ * page of its own -, and below the one open, a folder's notes and files. Removing a share sits behind its "more" button.
+ */
+class Explorer {
+  readonly nav: HTMLElement
+  /** Where the folder open in the page draws its notes and files, below its row. */
+  readonly inner: HTMLElement
+  private readonly list: HTMLElement
+
+  constructor(
+    private readonly vault: GuestVault | null,
+    private readonly current: CurrentShare | null,
+    private readonly picked: () => void
+  ) {
+    this.inner = el('div', { cls: 'mycel-explorer-inner' })
+    this.list = el('ul', { cls: 'mycel-tree mycel-share-list' })
+    this.nav = el('nav', { cls: 'mycel-explorer', attrs: { id: 'mycel-explorer', 'aria-label': 'Shares in this browser' } }, [
+      el('div', { cls: 'mycel-explorer-head', text: 'Shares in this browser' }),
+      this.list
+    ])
+    this.list.append(this.currentRow())
+    void this.draw()
+  }
+
+  private currentRow(): HTMLElement {
+    const share = this.current
+    if (!share) return el('li', { cls: 'mycel-muted mycel-explorer-note', text: 'Loading…' })
+    if (!share.folder) {
+      return el('li', { cls: 'mycel-share' }, [el('span', { cls: 'mycel-tree-item mycel-share-row', text: share.title, attrs: { 'aria-current': 'page' } })])
+    }
+    const row = el('button', { cls: 'mycel-tree-item mycel-share-row mycel-share-folder', text: share.title, attrs: { type: 'button', 'aria-expanded': 'true' } })
+    row.addEventListener('click', () => {
+      this.inner.hidden = !this.inner.hidden
+      row.setAttribute('aria-expanded', String(!this.inner.hidden))
+    })
+    return el('li', { cls: 'mycel-share', attrs: { 'data-current': 'true' } }, [row, this.inner])
+  }
+
+  private otherRow(link: GuestLink, vault: GuestVault): HTMLElement {
+    const folder = roomKind(link.room) === 'fld'
+    const title = link.title || (folder ? 'Shared folder' : 'Shared note')
+    const open = el('a', {
+      cls: `mycel-tree-item mycel-share-row${folder ? ' mycel-share-folder' : ''}`,
+      text: title,
+      attrs: { href: `${LINK_PAGE}${link.linkId}#${link.secret}`, title: shareInfo(link) }
+    })
+    if (link.endedAt) open.append(el('span', { cls: 'mycel-muted mycel-share-ended', text: ' · ended' }))
+    open.addEventListener('click', () => this.picked())
+    const more = el('button', {
+      cls: 'mycel-share-more',
+      attrs: { type: 'button', 'aria-label': `More about ${title}`, 'aria-expanded': 'false' }
+    })
+    more.append(dots(false))
+    const remove = button('Remove from this browser')
+    const details = el('div', { cls: 'mycel-share-details', attrs: { hidden: '' } }, [el('p', { cls: 'mycel-muted', text: shareInfo(link) }), remove])
+    more.addEventListener('click', () => {
+      details.hidden = !details.hidden
+      more.setAttribute('aria-expanded', String(!details.hidden))
+    })
+    remove.addEventListener('click', () => void removeShare(vault, link, details, remove, () => void this.draw()))
+    return el('li', { cls: 'mycel-share' }, [el('div', { cls: 'mycel-share-line' }, [open, more]), details])
+  }
+
+  /** The list again, from what this browser keeps; the share open keeps its place and its tree. */
+  async draw(): Promise<void> {
+    const links = this.vault ? await this.vault.list().catch(() => []) : []
+    const isFolder = (link: GuestLink): boolean => roomKind(link.room) === 'fld'
+    // Folders first, then notes, each by name - as Obsidian sorts its explorer.
+    links.sort((a, b) => Number(isFolder(b)) - Number(isFolder(a)) || a.title.localeCompare(b.title))
+    const rows: HTMLElement[] = []
+    let currentPlaced = false
+    for (const link of links) {
+      if (link.linkId === this.current?.linkId) {
+        rows.push(this.currentRow())
+        currentPlaced = true
+      } else if (this.vault) rows.push(this.otherRow(link, this.vault))
+    }
+    if (this.current && !currentPlaced) rows.unshift(this.currentRow())
+    if (rows.length === 0) rows.push(el('li', { cls: 'mycel-muted mycel-explorer-note', text: 'No shares in this browser yet. Open a link someone sent you.' }))
+    this.list.replaceChildren(...rows)
+  }
+}
+
+/** The page below its bar: the explorer at the left - a drawer on a phone - and what is open beside it. */
+interface Layout {
+  el: HTMLElement
+  explorer: Explorer
+  pane: HTMLElement
+  /** Shows and hides the explorer; it goes into the bar. */
+  toggle: HTMLButtonElement
+  /** Something in the explorer was chosen: on a phone the drawer closes. */
+  picked(): void
+  /** The layout is in the page: the toggle says what it shows. */
+  placed(): void
+}
+
+const PHONE = '(max-width: 720px)'
+
+function pageLayout(vault: GuestVault | null, current: CurrentShare | null): Layout {
+  const pane = el('main', { cls: 'mycel-pane' })
+  const toggle = el('button', {
+    cls: 'mycel-explorer-toggle',
+    attrs: { type: 'button', 'aria-label': 'Show or hide the shares and files', 'aria-controls': 'mycel-explorer', 'aria-expanded': 'false' }
+  })
+  toggle.append(sidebarIcon())
+  // Open by default on a wide screen and closed on a phone; the button says the other, whichever it is now.
+  const shown = (): boolean => getComputedStyle(explorer.nav).display !== 'none'
+  const mark = (): void => toggle.setAttribute('aria-expanded', String(shown()))
+  const picked = (): void => {
+    if (window.matchMedia(PHONE).matches) layoutEl.dataset.explorer = ''
+    mark()
+  }
+  const explorer = new Explorer(vault, current, picked)
+  const layoutEl = el('div', { cls: 'mycel-layout' }, [explorer.nav, pane])
+  toggle.addEventListener('click', () => {
+    layoutEl.dataset.explorer = shown() ? 'closed' : 'open'
+    mark()
+  })
+  // A phone turned, a window made narrower: the drawer shut whatever it was.
+  window.matchMedia(PHONE).addEventListener('change', () => {
+    layoutEl.dataset.explorer = ''
+    mark()
+  })
+  return { el: layoutEl, explorer, pane, toggle, picked, placed: mark }
 }
 
 /** Pictures turned into addresses an `<img>` may load - `blob:` ones, made once per content and page. */
@@ -273,10 +424,19 @@ function noteName(path: string): string {
 /** What the note shown is called when printed; null prints under the page's own title. */
 let printName: (() => string | null) | null = null
 
-/** The browser names a PDF by the page's title: during a print, it is the note's. Ctrl+P too. */
+/**
+ * The browser names a PDF by the page's title: during a print, it is the note's. Ctrl+P too. And a note prints as read,
+ * as Obsidian exports one - rendered, its comments left out -, whichever way it is shown.
+ */
 function namePrints(): void {
   let before: string | null = null
+  let modeBefore: NoteMode | null = null
   window.addEventListener('beforeprint', () => {
+    const view = shownTarget?.view() ?? null
+    if (view && modeBefore === null && view.mode !== 'reading') {
+      modeBefore = view.mode
+      view.setMode('reading')
+    }
     const name = printName?.()
     if (!name) return
     // A second print announced before the first ended (a preview redrawn) keeps the page's own title to go back to.
@@ -284,6 +444,9 @@ function namePrints(): void {
     document.title = name
   })
   window.addEventListener('afterprint', () => {
+    const view = shownTarget?.view() ?? null
+    if (view && modeBefore !== null) view.setMode(modeBefore)
+    modeBefore = null
     if (before !== null) document.title = before
     before = null
   })
@@ -298,11 +461,28 @@ async function decoded(address: string): Promise<void> {
   await image.decode().catch(() => undefined)
 }
 
-/** The note the page's menu exports. */
+/** The note the page's menu acts on: how it is shown, and what is exported. */
 interface ExportTarget {
   path: () => string
   text: () => string
   pictures: PictureResolver | null
+  /** The editor showing it, once it is drawn. */
+  view: () => NoteView | null
+  mayEdit: boolean
+}
+
+/** The note the menu acts on now - printing shows it as read. */
+let shownTarget: ExportTarget | null = null
+
+// How a note is shown (1.0.17, the user's choice): the live preview, the source or the reading view, as in Obsidian -
+// kept in this browser, apart for links that may only read, whose notes open to read.
+const MODE_KEY = 'mycel-mode'
+const READ_MODE_KEY = 'mycel-mode-read'
+
+function preferredMode(mayEdit: boolean): NoteMode {
+  const kept = stored(mayEdit ? MODE_KEY : READ_MODE_KEY)
+  if (kept === 'source' || kept === 'reading' || (kept === 'live' && mayEdit)) return kept
+  return mayEdit ? 'live' : 'reading'
 }
 
 /** The page's menu: kept in the bar's top right corner, shown while there is a note to export. */
@@ -312,41 +492,58 @@ interface PageMenu {
   show(target: ExportTarget | null): void
 }
 
-/** Three lines, drawn rather than a character, which every font draws its own way. */
-function menuIcon(): SVGSVGElement {
-  const ns = 'http://www.w3.org/2000/svg'
-  const icon = document.createElementNS(ns, 'svg')
-  icon.setAttribute('viewBox', '0 0 24 24')
-  icon.setAttribute('aria-hidden', 'true')
-  for (const y of ['6', '12', '18']) {
-    const line = document.createElementNS(ns, 'line')
-    line.setAttribute('x1', '4')
-    line.setAttribute('x2', '20')
-    line.setAttribute('y1', y)
-    line.setAttribute('y2', y)
-    icon.append(line)
-  }
-  return icon
-}
-
 /**
- * *Download as Markdown* and *Print / save as PDF* for the note shown (L9), behind a menu button in the bar's top right
- * corner (1.0.16): beside the note they stood in the way. Opened by a click, or the arrow key on the button; closed by
- * Escape, a click elsewhere, or a choice. A print waits for the note's pictures: the editor draws every line once
- * printing starts, and a picture still being decrypted then would print as its name.
+ * The note's menu in the bar's top right corner (1.0.16; three dots as in Obsidian, 1.0.17): how the note is shown -
+ * live preview, source, reading -, *Download as Markdown* and *Print / save as PDF* (L9). Opened by a click, or the
+ * arrow key on the button; closed by Escape, a click elsewhere, or a choice. A print waits for the note's pictures: the
+ * editor draws every line once printing starts, and a picture still being decrypted then would print as its name.
  */
 function pageMenu(): PageMenu {
   const toggle = el('button', {
     cls: 'mycel-menu-button',
-    attrs: { type: 'button', 'aria-label': 'Download or print the note', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'mycel-menu-list' }
+    attrs: { type: 'button', 'aria-label': 'More options', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'mycel-menu-list' }
   })
-  toggle.append(menuIcon())
+  toggle.append(dots(true))
+  const modes = (
+    [
+      ['live', 'Live preview'],
+      ['source', 'Source mode'],
+      ['reading', 'Reading view']
+    ] as Array<[NoteMode, string]>
+  ).map(([mode, label]) => ({
+    mode,
+    item: el('button', { cls: 'mycel-menu-item mycel-menu-mode', text: label, attrs: { type: 'button', role: 'menuitemradio', 'aria-checked': 'false' } })
+  }))
   const save = el('button', { cls: 'mycel-menu-item', text: 'Download as Markdown', attrs: { type: 'button', role: 'menuitem' } })
   const toPrint = el('button', { cls: 'mycel-menu-item', text: 'Print / save as PDF', attrs: { type: 'button', role: 'menuitem' } })
-  const items = [save, toPrint]
-  const list = el('div', { cls: 'mycel-menu-list', attrs: { role: 'menu', id: 'mycel-menu-list', hidden: '' } }, items)
+  const allItems = [...modes.map(({ item }) => item), save, toPrint]
+  const list = el('div', { cls: 'mycel-menu-list', attrs: { role: 'menu', id: 'mycel-menu-list', hidden: '' } }, [
+    ...modes.map(({ item }) => item),
+    el('div', { cls: 'mycel-menu-separator', attrs: { role: 'separator' } }),
+    save,
+    toPrint
+  ])
   const menu = el('div', { cls: 'mycel-menu', attrs: { hidden: '' } }, [toggle, list])
   let target: ExportTarget | null = null
+  /** The items a keyboard moves over: a link that may only read has no live preview. */
+  let items = allItems
+  const checkModes = (): void => {
+    const now = target?.view()?.mode ?? preferredMode(target?.mayEdit ?? false)
+    for (const { mode, item } of modes) {
+      item.hidden = mode === 'live' && !target?.mayEdit
+      item.setAttribute('aria-checked', String(mode === now))
+    }
+    items = allItems.filter((item) => !item.hidden)
+  }
+  for (const { mode, item } of modes) {
+    item.addEventListener('click', () => {
+      if (!target) return
+      store(target.mayEdit ? MODE_KEY : READ_MODE_KEY, mode)
+      target.view()?.setMode(mode)
+      checkModes()
+      close(true)
+    })
+  }
 
   const close = (focus: boolean): void => {
     if (list.hidden) return
@@ -355,6 +552,7 @@ function pageMenu(): PageMenu {
     if (focus) toggle.focus()
   }
   const open = (): void => {
+    checkModes()
     list.hidden = false
     toggle.setAttribute('aria-expanded', 'true')
     items.find((item) => !item.disabled)?.focus()
@@ -417,6 +615,8 @@ function pageMenu(): PageMenu {
     el: menu,
     show(next) {
       target = next
+      shownTarget = next
+      checkModes()
       menu.hidden = next === null
       if (next === null) close(false)
     }
@@ -457,7 +657,6 @@ function pageBar(title: string, mayEdit: boolean, unsent: () => boolean, offline
     el('span', { cls: 'mycel-badge', text: mayEdit ? 'Can edit' : 'Read only' }),
     name,
     status,
-    vaultLink(),
     menu.el
   ])
   let state: 'connected' | 'connecting' | 'offline' = 'connecting'
@@ -590,18 +789,21 @@ async function showShare(root: HTMLElement, vault: GuestVault | null, keys: Addr
     entry.endedAt ??= Date.now()
     save()
   }
-  if (folder) await showFolder(root, session, title, storage, markEnded)
-  else await showNote(root, session, title, storage, markEnded)
+  if (folder) await showFolder(root, vault, session, title, storage, markEnded)
+  else await showNote(root, vault, session, title, storage, markEnded)
 }
 
 /** A note shared through a link, live. */
-async function showNote(root: HTMLElement, session: LinkSession, title: string, storage: RoomStorage, markEnded: () => void): Promise<void> {
+async function showNote(root: HTMLElement, vault: GuestVault | null, session: LinkSession, title: string, storage: RoomStorage, markEnded: () => void): Promise<void> {
   const mayEdit = session.role === 'write'
   let share: OpenShare | null = null
   const menu = pageMenu()
-  const page = pageBar(title, mayEdit, () => share?.unsent === true, () => waitingText(share?.persisted ?? false, null), menu)
+  const layout = pageLayout(vault, { linkId: session.linkId, title, folder: false })
+  const page = pageBar(title, mayEdit, () => share?.unsent === true, () => waitingText(share?.persisted ?? false, null), menu, [layout.toggle])
   const editor = el('div', { cls: 'mycel-editor' })
-  root.replaceChildren(page.bar, page.offline, page.banner, el('main', { cls: 'mycel-note' }, [editor]))
+  layout.pane.append(editor)
+  root.replaceChildren(page.bar, page.offline, page.banner, layout.el)
+  layout.placed()
   printName = () => noteName(title)
   let hasEnded = false
   const ended = (why: string): void => {
@@ -655,8 +857,10 @@ async function showNote(root: HTMLElement, session: LinkSession, title: string, 
     const source = open.attachment(target)
     return source ? addresses.address(open.pictures, source, target) : null
   }
-  menu.show({ path: () => title, text: () => open.text.toString(), pictures })
-  new NoteView(editor, open.text, { awareness: open.awareness, readOnly: !mayEdit, pictures })
+  let view: NoteView | null = null
+  menu.show({ path: () => title, text: () => open.text.toString(), pictures, view: () => view, mayEdit })
+  // A note shared alone links to none of its owner's notes: such links lead nowhere here.
+  view = new NoteView(editor, open.text, { awareness: open.awareness, readOnly: !mayEdit, pictures, mode: preferredMode(mayEdit), hasNote: () => false })
 }
 
 /** A folder's items as a tree: its subfolders, notes and files, each a row. */
@@ -686,28 +890,28 @@ function treeOf(notes: FolderItem[], files: FolderItem[]): TreeNode {
   return top
 }
 
-/** A shared folder through a link (1.0.10): its notes and pictures on the left - a drawer on a phone -, the one open on the right. */
-async function showFolder(root: HTMLElement, session: LinkSession, title: string, storage: RoomStorage, markEnded: () => void): Promise<void> {
+/**
+ * A shared folder through a link (1.0.10): its notes and pictures in the explorer at the left - below its row among the
+ * browser's shares (1.0.17), a drawer on a phone -, the one open on the right.
+ */
+async function showFolder(root: HTMLElement, vault: GuestVault | null, session: LinkSession, title: string, storage: RoomStorage, markEnded: () => void): Promise<void> {
   const mayEdit = session.role === 'write'
   let folder: OpenFolder | null = null
-  const toggle = button('Files', 'mycel-button mycel-drawer-toggle')
   const menu = pageMenu()
+  const layout = pageLayout(vault, { linkId: session.linkId, title, folder: true })
   const page = pageBar(
     title,
     mayEdit,
     () => folder?.unsent === true,
     () => waitingText(folder?.persisted ?? false, folder ? folder.unsentNotes().length : 0),
     menu,
-    [toggle]
+    [layout.toggle]
   )
   page.bar.classList.add('mycel-folder-bar')
-  const explorer = el('nav', { cls: 'mycel-explorer', attrs: { 'aria-label': 'Notes and files of the folder' } })
-  const pane = el('main', { cls: 'mycel-pane' })
-  const layout = el('div', { cls: 'mycel-folder' }, [explorer, pane])
-  root.replaceChildren(page.bar, page.offline, page.banner, layout)
-  toggle.addEventListener('click', () => {
-    layout.dataset.explorer = layout.dataset.explorer === 'open' ? '' : 'open'
-  })
+  const explorer = layout.explorer.inner
+  const pane = layout.pane
+  root.replaceChildren(page.bar, page.offline, page.banner, layout.el)
+  layout.placed()
   // Ended, the folder stays as it was for reading - nothing new is made or renamed in it.
   let editing = mayEdit
   let hasEnded = false
@@ -789,7 +993,7 @@ async function showFolder(root: HTMLElement, session: LinkSession, title: string
 
   const showFolderNote = async (docId: string): Promise<void> => {
     leave()
-    layout.dataset.explorer = ''
+    layout.picked()
     const item = open.noteList().find((candidate) => candidate.id === docId)
     if (!item) {
       showNothing('That note is no longer in the folder.')
@@ -813,19 +1017,32 @@ async function showFolder(root: HTMLElement, session: LinkSession, title: string
     }
     const current = { kind: 'note' as const, id: docId, note, view: null as NoteView | null }
     shown = current
-    menu.show({ path: () => open.index.note(docId)?.path ?? 'note.md', text: () => note.text.toString(), pictures })
+    menu.show({ path: () => open.index.note(docId)?.path ?? 'note.md', text: () => note.text.toString(), pictures, view: () => current.view, mayEdit })
     drawTree()
     drawHeading(heading, docId)
     if (!note.known) await note.synced
     if (shown !== current) return
     if (mayEdit) open.introduce(note, identity)
     editor.replaceChildren()
-    current.view = new NoteView(editor, note.text, { awareness: note.awareness, readOnly: !mayEdit, pictures, path: docId })
+    // A link to another note of the folder opens it here, found as Obsidian finds it.
+    const linked = (target: string): FolderItem | null => open.resolveNote(target, open.index.note(docId)?.path ?? '')
+    current.view = new NoteView(editor, note.text, {
+      awareness: note.awareness,
+      readOnly: !mayEdit,
+      pictures,
+      path: docId,
+      mode: preferredMode(mayEdit),
+      hasNote: (target) => linked(target) !== null,
+      openNote: (target) => {
+        const found = linked(target)
+        if (found) void showFolderNote(found.id)
+      }
+    })
   }
 
   const showFile = (item: FolderItem, kind: 'picture' | 'file'): void => {
     leave()
-    layout.dataset.explorer = ''
+    layout.picked()
     shown = { kind, id: item.id }
     drawTree()
     const name = item.path.slice(item.path.lastIndexOf('/') + 1)
@@ -992,7 +1209,7 @@ async function start(): Promise<void> {
   const vault = await GuestVault.open().catch(() => null)
   const { pathname, hash } = location
   if (pathname === LINK_PAGE || pathname === LINK_PAGE.slice(0, -1)) {
-    await showVault(root, vault)
+    showVault(root, vault)
     return
   }
   // Browsers hand out WebCrypto only on a secure address - https, or this computer itself. Over plain http no link

@@ -12,6 +12,8 @@
   --quote: #8a8f98;
   --warn-bg: #fff4e5;
   --warn-text: #7a4a00;
+  --highlight: rgb(255 208 0 / 40%);
+  --tag-bg: rgb(122 90 245 / 12%);
   --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
 }
@@ -28,6 +30,8 @@
     --quote: #8f939c;
     --warn-bg: #3a2c12;
     --warn-text: #f3c77a;
+    --highlight: rgb(255 208 0 / 28%);
+    --tag-bg: rgb(164 140 255 / 15%);
   }
 }
 
@@ -48,6 +52,13 @@ body {
   min-height: 100%;
   display: flex;
   flex-direction: column;
+}
+
+/* A share open, or the list of them (1.0.17): the page is a frame as Obsidian's window is - bar on top, explorer and
+   note beside each other, each scrolled on its own. */
+#app:has(> .mycel-layout) {
+  height: 100%;
+  min-height: 0;
 }
 
 a {
@@ -173,10 +184,7 @@ a {
 .mycel-menu-button svg {
   width: 1.25rem;
   height: 1.25rem;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
+  fill: currentColor;
 }
 
 .mycel-menu-list {
@@ -219,6 +227,35 @@ a {
 .mycel-menu-item:disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+.mycel-menu-item[hidden] {
+  display: none;
+}
+
+/* How the note is shown: the one chosen ticked. */
+.mycel-menu-mode {
+  padding-left: 1.9rem;
+  position: relative;
+}
+
+.mycel-menu-mode[aria-checked='true']::before {
+  content: '';
+  position: absolute;
+  left: 0.8rem;
+  top: 50%;
+  width: 0.3rem;
+  height: 0.6rem;
+  margin-top: -0.4rem;
+  border-right: 2px solid var(--accent);
+  border-bottom: 2px solid var(--accent);
+  transform: rotate(45deg);
+}
+
+.mycel-menu-separator {
+  height: 1px;
+  margin: 0.3rem 0.2rem;
+  background: var(--border);
 }
 
 .mycel-banner {
@@ -310,14 +347,6 @@ a {
   box-shadow: 0 0.4rem 1.2rem rgb(0 0 0 / 20%);
 }
 
-.mycel-note {
-  flex: 1;
-  width: 100%;
-  max-width: 46rem;
-  margin: 0 auto;
-  padding: 1.5rem 1rem 4rem;
-}
-
 .mycel-message {
   max-width: 40rem;
   margin: 3rem auto;
@@ -335,20 +364,6 @@ a {
 
 .mycel-muted {
   color: var(--muted);
-}
-
-.mycel-shares {
-  list-style: none;
-  padding: 0;
-}
-
-.mycel-shares li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.5rem;
-  padding: 0.6rem 0;
-  border-bottom: 1px solid var(--border);
 }
 
 .mycel-button {
@@ -383,14 +398,12 @@ a {
   outline: none;
 }
 
-.mycel-editor .cm-content {
-  font-family: var(--font);
-  padding: 0;
-}
-
 /* The guest's own caret, in the text's colour: CodeMirror's light theme says black, at two classes and after this
-   sheet - on the dark page it was black on near-black (1.0.16). */
+   sheet - on the dark page it was black on near-black (1.0.16). And room above the first line for the name on someone's
+   caret there (1.0.17): the editor's scroller cuts off whatever reaches above its content. */
 .mycel-editor .cm-editor .cm-content {
+  font-family: var(--font);
+  padding: 1.3rem 0 2rem;
   caret-color: var(--text);
 }
 
@@ -432,24 +445,35 @@ a {
   padding: 0;
 }
 
+/* Headings in Obsidian's sizes. */
 .mycel-h {
   font-weight: 700;
+  line-height: 1.3;
 }
 
 .mycel-h1 {
-  font-size: 1.8em;
+  font-size: 1.802em;
 }
 
 .mycel-h2 {
-  font-size: 1.45em;
+  font-size: 1.602em;
 }
 
 .mycel-h3 {
-  font-size: 1.2em;
+  font-size: 1.424em;
 }
 
 .mycel-h4 {
-  font-size: 1.05em;
+  font-size: 1.266em;
+}
+
+.mycel-h5 {
+  font-size: 1.125em;
+}
+
+.mycel-h6 {
+  font-size: 1em;
+  color: var(--muted);
 }
 
 .mycel-strong {
@@ -475,9 +499,9 @@ a {
   color: var(--accent);
 }
 
+/* A quote's text as any other, as Obsidian draws it: the line at its left says it is quoted. */
 .mycel-quote {
-  color: var(--quote);
-  font-style: italic;
+  color: inherit;
 }
 
 .mycel-mark,
@@ -486,10 +510,229 @@ a {
   color: var(--muted);
 }
 
-/* A shared folder (1.0.10): its notes and pictures on the left, the one open on the right; on a phone the list is a
-   drawer the "Files" button opens. */
+/* What Obsidian adds to Markdown, as the source shows it and the preview keeps it. */
+.mycel-highlight {
+  background: var(--highlight);
+  border-radius: 2px;
+}
 
-.mycel-folder {
+.mycel-tag {
+  padding: 0.05em 0.45em;
+  font-size: 0.9em;
+  color: var(--accent);
+  background: var(--tag-bg);
+  border-radius: 999px;
+}
+
+.mycel-math-source,
+.mycel-frontmatter {
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+
+.mycel-frontmatter {
+  color: var(--muted);
+}
+
+/* The live preview and the reading view (1.0.17): what Markdown draws, drawn - as in Obsidian. */
+.mycel-reading .cm-cursor,
+.mycel-reading .cm-dropCursor {
+  display: none;
+}
+
+.mycel-link-rendered {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: from-font;
+  cursor: pointer;
+}
+
+.mycel-link-rendered.mycel-unresolved {
+  opacity: 0.6;
+  text-decoration-style: dotted;
+  cursor: default;
+}
+
+.mycel-embed-note::before {
+  content: '\2197\00a0';
+  text-decoration: none;
+  display: inline-block;
+}
+
+.mycel-bullet {
+  display: inline-block;
+  min-width: 0.9em;
+  color: var(--muted);
+}
+
+.mycel-task {
+  width: 0.95em;
+  height: 0.95em;
+  margin: 0 0.35em 0 0;
+  vertical-align: -0.1em;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.mycel-task:disabled {
+  cursor: default;
+}
+
+.mycel-task-done {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.mycel-hr {
+  display: inline-block;
+  width: 100%;
+  vertical-align: middle;
+  border-top: 2px solid var(--border);
+}
+
+.mycel-editor .cm-line.mycel-quote-line {
+  padding-left: 1em;
+  border-left: 3px solid var(--accent);
+}
+
+.mycel-editor .cm-line.mycel-codeblock {
+  padding: 0 0.8em;
+  font-family: var(--mono);
+  font-size: 0.88em;
+  background: var(--code-bg);
+}
+
+/* Callouts: a box in the colour of their kind, the first line its title. */
+.mycel-editor .cm-line.mycel-callout {
+  --callout: 8 109 221;
+  padding: 0 0.9em;
+  background: rgb(var(--callout) / 10%);
+  border-left: 3px solid rgb(var(--callout));
+}
+
+.mycel-editor .cm-line.mycel-callout-title {
+  padding-top: 0.45em;
+  font-weight: 600;
+  color: rgb(var(--callout));
+  border-radius: 0 4px 0 0;
+}
+
+.mycel-editor .cm-line.mycel-callout-last {
+  padding-bottom: 0.45em;
+  border-radius: 0 0 4px 0;
+}
+
+.mycel-editor .cm-line.mycel-callout-title.mycel-callout-last {
+  border-radius: 0 4px 4px 0;
+}
+
+.mycel-editor .cm-line.mycel-callout:is([data-callout='tip'], [data-callout='hint'], [data-callout='important'], [data-callout='success'], [data-callout='check'], [data-callout='done']) {
+  --callout: 8 185 78;
+}
+
+.mycel-editor .cm-line.mycel-callout:is([data-callout='warning'], [data-callout='caution'], [data-callout='attention'], [data-callout='question'], [data-callout='help'], [data-callout='faq']) {
+  --callout: 236 117 0;
+}
+
+.mycel-editor .cm-line.mycel-callout:is([data-callout='danger'], [data-callout='error'], [data-callout='failure'], [data-callout='fail'], [data-callout='missing'], [data-callout='bug']) {
+  --callout: 233 49 71;
+}
+
+.mycel-editor .cm-line.mycel-callout:is([data-callout='example']) {
+  --callout: 120 82 238;
+}
+
+.mycel-editor .cm-line.mycel-callout:is([data-callout='quote'], [data-callout='cite']) {
+  --callout: 158 158 158;
+}
+
+.mycel-editor .cm-line.mycel-callout:is([data-callout='abstract'], [data-callout='summary'], [data-callout='tldr'], [data-callout='todo']) {
+  --callout: 0 191 188;
+}
+
+.mycel-table-wrap {
+  overflow-x: auto;
+  padding: 0.3rem 0;
+}
+
+.mycel-table {
+  border-collapse: collapse;
+  font-size: 0.95em;
+}
+
+.mycel-table th,
+.mycel-table td {
+  padding: 0.3em 0.75em;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.mycel-table th {
+  font-weight: 600;
+  background: var(--code-bg);
+}
+
+.mycel-table .mycel-align-center {
+  text-align: center;
+}
+
+.mycel-table .mycel-align-right {
+  text-align: right;
+}
+
+.mycel-table code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  background: var(--code-bg);
+  border-radius: 3px;
+}
+
+/* Formulas, drawn by the browser from KaTeX's MathML. */
+.mycel-math math {
+  font-size: 1.1em;
+}
+
+.mycel-math-display {
+  display: block;
+  padding: 0.4em 0;
+  overflow-x: auto;
+  text-align: center;
+}
+
+.mycel-math-error {
+  font-family: var(--mono);
+  color: var(--warn-text);
+}
+
+/* The properties at the top of a note. */
+.mycel-properties {
+  display: grid;
+  grid-template-columns: minmax(6rem, max-content) 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0.2rem 0 0.6rem;
+  padding: 0.6rem 0.8rem;
+  font-size: 0.9em;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.mycel-property-key {
+  color: var(--muted);
+}
+
+.mycel-property-value {
+  overflow-wrap: anywhere;
+}
+
+.mycel-callout-name {
+  font-weight: 600;
+}
+
+/* The explorer (1.0.17): every share of this browser on the left, a folder's notes and files below its row, the one
+   open on the right; on a phone the list is a drawer the button at the bar's left opens. */
+
+.mycel-layout {
   flex: 1;
   display: flex;
   min-height: 0;
@@ -497,25 +740,187 @@ a {
 
 .mycel-explorer {
   flex: 0 0 16rem;
-  padding: 0.75rem 0.5rem 2rem;
+  padding: 0.6rem 0.4rem 2rem;
   border-right: 1px solid var(--border);
   background: var(--bg-bar);
   overflow-y: auto;
 }
 
+.mycel-layout[data-explorer='closed'] .mycel-explorer {
+  display: none;
+}
+
+.mycel-explorer-head {
+  padding: 0.2rem 0.5rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.mycel-explorer-note {
+  padding: 0.25rem 0.5rem;
+  font-size: 0.9rem;
+}
+
+.mycel-explorer-inner {
+  padding-left: 0.9rem;
+}
+
+.mycel-explorer-inner[hidden] {
+  display: none;
+}
+
 .mycel-explorer-tools {
-  padding: 0 0.25rem 0.5rem;
+  padding: 0.3rem 0.25rem 0.4rem;
 }
 
 .mycel-explorer-tools .mycel-button {
   margin-left: 0;
 }
 
+.mycel-share-line {
+  display: flex;
+  align-items: center;
+}
+
+.mycel-share-row {
+  font-weight: 500;
+}
+
+a.mycel-share-row {
+  text-decoration: none;
+}
+
+span.mycel-share-row {
+  cursor: default;
+}
+
+/* A folder's row: a chevron, turned down while open. */
+.mycel-share-folder::before,
+.mycel-tree summary::before {
+  content: '';
+  display: inline-block;
+  width: 0.38em;
+  height: 0.38em;
+  margin: 0 0.55em 0.12em 0.1em;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  opacity: 0.7;
+}
+
+.mycel-share-folder[aria-expanded='true']::before,
+.mycel-tree details[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.mycel-tree summary {
+  list-style: none;
+}
+
+.mycel-tree summary::-webkit-details-marker {
+  display: none;
+}
+
+.mycel-share-more {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.mycel-share-line:hover .mycel-share-more,
+.mycel-share-more:focus-visible,
+.mycel-share-more[aria-expanded='true'] {
+  opacity: 1;
+}
+
+.mycel-share-more:hover {
+  background: var(--code-bg);
+}
+
+.mycel-share-more svg,
+.mycel-explorer-toggle svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.mycel-share-more svg {
+  fill: currentColor;
+}
+
+.mycel-share-details {
+  padding: 0.2rem 0.5rem 0.6rem;
+  font-size: 0.85rem;
+}
+
+.mycel-share-details p {
+  margin: 0 0 0.4rem;
+}
+
+.mycel-share-details .mycel-button {
+  margin-left: 0;
+}
+
+.mycel-share-ended {
+  font-weight: 400;
+}
+
+.mycel-explorer-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  margin: -0.3rem 0;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.mycel-explorer-toggle:hover {
+  color: var(--text);
+  background: var(--code-bg);
+}
+
+.mycel-explorer-toggle:focus-visible,
+.mycel-share-more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.mycel-explorer-toggle svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+/* What is open, at a readable width in the middle, as Obsidian keeps it. */
 .mycel-pane {
   flex: 1;
   min-width: 0;
-  max-width: 50rem;
   padding: 1rem 1.25rem 4rem;
+  overflow-y: auto;
+}
+
+.mycel-pane > * {
+  max-width: 46rem;
+  margin-left: auto;
+  margin-right: auto;
 }
 
 .mycel-pane-head {
@@ -591,11 +996,6 @@ a {
   color: var(--muted);
 }
 
-.mycel-drawer-toggle {
-  display: none;
-  margin-left: 0;
-}
-
 /* Naming a new note, or a note anew. */
 .mycel-inline {
   display: flex;
@@ -658,11 +1058,7 @@ a {
 }
 
 @media (max-width: 720px) {
-  .mycel-drawer-toggle {
-    display: inline-block;
-  }
-
-  .mycel-folder {
+  .mycel-layout {
     position: relative;
   }
 
@@ -675,8 +1071,13 @@ a {
     box-shadow: 0 0 1.5rem rgb(0 0 0 / 25%);
   }
 
-  .mycel-folder[data-explorer='open'] .mycel-explorer {
+  .mycel-layout[data-explorer='open'] .mycel-explorer {
     display: block;
+  }
+
+  /* No pointer resting on a row: its "more" button always shows. */
+  .mycel-share-more {
+    opacity: 1;
   }
 
   .mycel-pane {
@@ -687,10 +1088,6 @@ a {
   .mycel-pane-title {
     flex-basis: 100%;
   }
-}
-
-.mycel-shares .mycel-unsent {
-  flex-basis: 100%;
 }
 
 /* Printing, or saving as PDF (L9): the note alone, black on white, its text as text. The editor draws every line for
@@ -711,7 +1108,8 @@ a {
 
   html,
   body,
-  #app {
+  #app,
+  #app:has(> .mycel-layout) {
     height: auto;
     min-height: 0;
     display: block;
@@ -745,14 +1143,19 @@ a {
     font-size: 1.4rem;
   }
 
-  .mycel-folder {
+  .mycel-layout {
     display: block;
   }
 
-  .mycel-note,
-  .mycel-pane {
+  .mycel-pane,
+  .mycel-pane > * {
     max-width: none;
     margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .mycel-editor .cm-editor .cm-content {
     padding: 0;
   }
 

@@ -573,6 +573,18 @@ try {
     "and the new guest sees the owner's caret",
     Array.from(gwen.awareness.getStates().values())
   )
+  // A guest opening the link while nothing moves: the owner's device answers the newcomer at once - waiting for its
+  // presence to renew, the page drew the owner's caret only up to 15 seconds after opening (1.0.17). The page introduces
+  // a guest who may edit as it opens; one who may only read sends nothing, and waits for the renewal.
+  const hank = await guest(linkAddress(base, again.linkId, again.secret))
+  guests.push(hank)
+  const opened = Date.now()
+  hank.introduce({ name: 'Hank', color: '#1971c2' })
+  check(
+    await eventually(() => Array.from(hank.awareness.getStates().values()).some(ownerCaret), 3_000),
+    "a guest opening the note sees the owner's caret at once, not at the owner's next renewal",
+    { afterMs: Date.now() - opened }
+  )
 
   // A folder: a note written in offline is sent once the folder opens online, before the guest opens that note again.
   await A1.vault.userCreate('Travel/Route.md', 'route\n')
