@@ -13,6 +13,7 @@ const { docRoom } = await import('@mycel/shared')
 const { KeyRing } = await import('../src/account/KeyRing.js')
 const { NoteHistory } = await import('../src/history/NoteHistory.js')
 const { UnknownMembersError } = await import('../src/share/Sharing.js')
+const { accessOf, describeAccess, describeSharedWithMe, sharedItems } = await import('../src/share/Overview.js')
 
 const serverUrl = process.argv[2] ?? process.env.MYCEL_URL ?? 'ws://localhost:1234'
 useServer(serverUrl)
@@ -575,6 +576,45 @@ try {
     await delay(600)
     check(!Q.vault.text('Shared/Notes/PiaRef.md'), 'but not someone the writer has no contact with')
     P1.moveInWithLinked = false
+  }
+
+  // --- the settings' overview of what is shared (1.0.18) -----------------------------------------
+  {
+    const folderId = folderOf(O1, 'Projects/Y/Renamed.md') as string
+    const refId = O1.index?.docIdForPath('Shared/Notes/PiaRef.md') ?? ''
+    const names = (account: string): string => (account === O1.accountId ? 'Olga' : account === P1.accountId ? 'Pia' : account === Q.accountId ? 'Quinn' : account)
+    const owner = sharedItems(O1.index as NonNullable<typeof O1.index>)
+    const folder = owner.mine.find((item) => item.kind === 'folder' && item.id === folderId)
+    check(folder?.path === 'Projects/Y', "the owner's overview lists the shared folder among their own, at its place", owner.mine)
+    check(
+      !owner.mine.some((item) => item.kind === 'note' && item.path.startsWith('Projects/Y/')),
+      "and not the folder's notes one by one: their people are the folder's",
+      owner.mine
+    )
+    const fromPia = owner.theirs.find((item) => item.id === refId)
+    check(fromPia?.kind === 'note' && fromPia.owner === P1.accountId && fromPia.role === 'write', 'a note shared with the owner is listed as shared with them, whose and to edit', owner.theirs)
+    check(fromPia !== undefined && describeSharedWithMe(fromPia, names) === "Pia's - you can edit.", 'and described so', fromPia && describeSharedWithMe(fromPia, names))
+    const access = folder ? await accessOf(folder, O1.sharing as NonNullable<typeof O1.sharing>, O1.folders) : null
+    const roles = (access?.members ?? []).map((member) => `${names(member.account)}:${member.role}`).sort().join()
+    check(roles === 'Pia:write,Quinn:read', 'who has the folder is asked of the server', roles)
+    check(access !== null && describeAccess(access, names) === 'Pia can edit, Quinn can read.', 'and said in a line', access && describeAccess(access, names))
+    const pia = sharedItems(P1.index as NonNullable<typeof P1.index>)
+    check(
+      pia.theirs.some((item) => item.kind === 'folder' && item.id === folderId && item.owner === O1.accountId && item.role === 'write' && item.path === 'Shared/X'),
+      "the writer's overview lists the folder as shared with them, at their place",
+      pia.theirs
+    )
+    const ref = pia.mine.find((item) => item.kind === 'note' && item.path === 'Notes/PiaRef.md')
+    check(ref !== undefined, "and the note they shared from outside it among their own", pia.mine)
+    const refAccess = ref ? await accessOf(ref, P1.sharing as NonNullable<typeof P1.sharing>, P1.folders) : null
+    check(refAccess !== null && describeAccess(refAccess, names) === 'Olga can edit.', 'with who has it', refAccess && describeAccess(refAccess, names))
+    const quinn = sharedItems(Q.index as NonNullable<typeof Q.index>)
+    // The notes outside the folder its notes link to were shared with them on their own (E8): listed after the folder.
+    check(
+      quinn.mine.length === 0 && quinn.theirs[0]?.kind === 'folder' && quinn.theirs.slice(1).every((item) => item.kind === 'note') && quinn.theirs.every((item) => item.role === 'read'),
+      "the reader's lists the folder first, then the notes shared with them on their own, all to read",
+      quinn
+    )
   }
 
   // --- a note shared on its own as well, and revoking ------------------------------------------
