@@ -160,6 +160,16 @@ try {
   check(await eventually(() => ben.text.toString().endsWith('fourth line\n')), 'the other guest reads on under the epoch the revocation moved to', ben.text.toString())
   check(!anna.text.toString().includes('fourth line'), 'the revoked guest reads nothing written after it')
   check(A1.store?.isShared(docId) === true, 'the note is still shared while a link stands')
+  {
+    // The settings' overview (1.0.18): a note shared through a link alone is shared, and says by what.
+    const { accessOf, describeAccess, sharedItems } = await import('../src/share/Overview.js')
+    const mine = sharedItems(A1.index as NonNullable<typeof A1.index>).mine
+    const item = mine.find((candidate) => candidate.id === docId)
+    check(item?.kind === 'note' && item.path === 'Plan.md' && !mine.some((candidate) => candidate.path === 'Other.md'), "the settings' overview lists a note shared through a link alone, and not one never shared", mine)
+    const access = item ? await accessOf(item, sharing, A1.folders) : null
+    const said = access ? describeAccess(access, (account) => account) : null
+    check(said === 'A link to read, never ends.', 'with its link: what it gives and when it ends', said)
+  }
 
   // --- a link that may edit (stage 2) ----------------------------------------------------
   const editing = await sharing.makeLink(docId, 'write', Date.now() + 30 * DAY, 'for Carla')

@@ -19,6 +19,7 @@ import type { TickChoice } from './history/TimeMachine'
 import type MycelPlugin from './main'
 import { NewKeysError, type OpenCode } from './share/Contacts'
 import { NewKeysModal } from './share/NewKeysModal'
+import { describeAccess, describeSharedWithMe, type ShareAccess, type SharedItem } from './share/Overview'
 import type { Contact, SharedSettings } from './sync/AccountSettings'
 import { log, logEntries } from './log'
 import type { DeletedVaultState } from './account/deletedVault'
@@ -184,12 +185,13 @@ export const MOBILE_DOWNLOAD_LIMIT_MB = 10
 /** Signed out, the account box leads to one of these forms, each a screen of its own. */
 type Screen = 'overview' | 'sign-in' | 'create' | 'recover'
 
-type Tab = 'account' | 'contacts' | 'backups' | 'device' | 'all'
+type Tab = 'account' | 'contacts' | 'shares' | 'backups' | 'device' | 'all'
 
 /** `signedIn`: only there once signed in - the others mean nothing without an account. */
 const TABS: ReadonlyArray<{ id: Tab; label: string; signedIn: boolean }> = [
   { id: 'account', label: 'Account', signedIn: false },
   { id: 'contacts', label: 'Contacts', signedIn: true },
+  { id: 'shares', label: 'Shared', signedIn: true },
   { id: 'backups', label: 'Backups', signedIn: true },
   { id: 'device', label: 'This device', signedIn: false },
   { id: 'all', label: 'All devices', signedIn: true }
@@ -215,6 +217,8 @@ export class MycelSettingTab extends PluginSettingTab {
   private readonly backupsAsked = new Set<string>()
   /** Backup servers whose repository password is shown, until the tab closes. */
   private readonly passwordsShown = new Set<string>()
+  /** Who has each of this account's shares, asked once while the settings are open (Shared), by room. */
+  private readonly accessLoads = new Map<string, Promise<ShareAccess>>()
   /** The exclusions whose files are unfolded under This device, until the tab closes. */
   private readonly openExclusions = new Set<string>()
   private busy = false
@@ -273,6 +277,7 @@ export class MycelSettingTab extends PluginSettingTab {
     if (this.screen !== 'overview') this.accountForm(containerEl)
     else if (this.tab === 'account') this.account(containerEl)
     else if (this.tab === 'contacts') this.contactsSection(containerEl)
+    else if (this.tab === 'shares') this.sharesSection(containerEl)
     else if (this.tab === 'backups') this.backupSection(containerEl)
     else if (this.tab === 'device') this.device(containerEl)
     else this.shared(containerEl)
@@ -353,6 +358,7 @@ export class MycelSettingTab extends PluginSettingTab {
   /** Asked again every time the settings open: the server may have come up meanwhile. */
   hide(): void {
     this.shown = false
+    this.accessLoads.clear()
     this.stopLogView?.()
     this.stopLogView = null
     if (this.probeTimer !== null) window.clearTimeout(this.probeTimer)
@@ -817,6 +823,73 @@ export class MycelSettingTab extends PluginSettingTab {
         this.gated.push(button)
       })
       .addButton((button) => button.setButtonText('I already have an account').onClick(() => this.go('sign-in')))
+  }
+
+  /**
+   * Everything shared in this vault in one place (1.0.18): this account's notes and folders with who has them - people
+   * and links -, then what others share with it. Who has what is asked of the server once while the settings are open,
+   * and again for a share whose access window was closed.
+   */
+  private sharesSection(containerEl: HTMLElement): void {
+    const overview = this.plugin.sharedOverview()
+    if (!overview) {
+      containerEl.createEl('p', { cls: 'setting-item-description', text: 'Shares are shown while this vault syncs.' })
+      return
+    }
+    const nameOf = (account: string): string => this.plugin.contactName(account)
+    new Setting(containerEl).setName('Shared by you').setHeading()
+    containerEl.createEl('p', {
+      cls: 'setting-item-description',
+      text: 'Your notes and folders that others have, through you sharing them with a contact or through a link. Access… changes what someone may do or removes them, and copies or revokes a link.'
+    })
+    if (overview.mine.length === 0) containerEl.createEl('p', { cls: 'setting-item-description', text: 'Nothing of yours is shared.' })
+    for (const item of overview.mine) {
+      const row = this.sharedRow(containerEl, item)
+      row.setDesc('Asking the server who has it…')
+      this.accessOf(item).then(
+        (access) => row.setDesc(describeAccess(access, nameOf)),
+        (error: unknown) => {
+          log.warn(`${item.path}: listing who has it failed`, error)
+          row.setDesc('Could not ask the server who has it.')
+        }
+      )
+    }
+
+    new Setting(containerEl).setName('Shared with you').setHeading()
+    if (overview.theirs.length === 0) containerEl.createEl('p', { cls: 'setting-item-description', text: 'Nothing anyone shares with you is in this vault.' })
+    for (const item of overview.theirs) this.sharedRow(containerEl, item).setDesc(describeSharedWithMe(item, nameOf))
+    new Setting(containerEl)
+      .setName('Not added yet')
+      .setDesc('Notes and folders shared with you that are in none of your vaults yet: with more than one vault, you choose where each goes.')
+      .addButton((button) => button.setButtonText('Show…').onClick(() => this.plugin.openIncoming()))
+  }
+
+  /** A shared note or folder: its path, *Open* for a note, *Access…* for both. */
+  private sharedRow(containerEl: HTMLElement, item: SharedItem): Setting {
+    const row = new Setting(containerEl).setName(item.kind === 'folder' ? `${item.path}/` : item.path.replace(/\.md$/i, ''))
+    if (item.kind === 'note') row.addButton((button) => button.setButtonText('Open').onClick(() => this.plugin.openSharedNote(item)))
+    row.addButton((button) =>
+      button.setButtonText('Access…').onClick(() =>
+        this.plugin.manageShare(item, () => {
+          // What the window changed: asked anew.
+          this.accessLoads.delete(`${item.kind}:${item.id}`)
+          this.refresh()
+        })
+      )
+    )
+    return row
+  }
+
+  private accessOf(item: SharedItem): Promise<ShareAccess> {
+    const key = `${item.kind}:${item.id}`
+    let load = this.accessLoads.get(key)
+    if (!load) {
+      load = this.plugin.accessOf(item)
+      this.accessLoads.set(key, load)
+      // A failure is asked again when the tab is drawn next.
+      load.catch(() => this.accessLoads.delete(key))
+    }
+    return load
   }
 
   private contactsSection(containerEl: HTMLElement): void {

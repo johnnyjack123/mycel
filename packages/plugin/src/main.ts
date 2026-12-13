@@ -70,6 +70,7 @@ import { describeTheirs, guardLinkOpening, linkGuardExtension, markRendered, typ
 import type { Contacts, OpenCode } from './share/Contacts'
 import { endedBecause, type MemberPlace, type Sharing } from './share/Sharing'
 import { UnknownMembersModal } from './share/UnknownMembersModal'
+import { accessOf, sharedItems, type ShareAccess, type SharedItem } from './share/Overview'
 import type { SharedFiles } from './share/SharedFiles'
 import { AccountSettings, DEFAULT_SHARED_SETTINGS, type Contact, type RollbackRecord, type SharedSettings } from './sync/AccountSettings'
 import type { AttachmentOptions, AttachmentStore, AttachmentSyncState } from './sync/AttachmentStore'
@@ -3114,11 +3115,59 @@ export default class MycelPlugin extends Plugin {
     else new Notice(outcome.shared > 0 ? `${path} is shared - the link leads to it now.` : `${path} was shared with them already.`, 6_000)
   }
 
-  private openAccess(file?: TFile): void {
+  private openAccess(file?: TFile, closed?: () => void): void {
     const note = this.activeNote(file)
     if (!note || !this.sharing) return
     const decidesFiles = Boolean(this.attachments?.isReady) && !this.store?.entry(note.docId)?.owner
-    new AccessModal(this.app, this.sharing, note.file, note.docId, decidesFiles).open()
+    const modal = new AccessModal(this.app, this.sharing, note.file, note.docId, decidesFiles)
+    if (closed) afterClosing(modal, closed)
+    modal.open()
+  }
+
+  /** What is shared in this vault, for the settings' Shared tab (1.0.18); null until the sync knows the index. */
+  sharedOverview(): { mine: SharedItem[]; theirs: SharedItem[] } | null {
+    return this.index && this.store?.ready ? sharedItems(this.index) : null
+  }
+
+  /** Who has one of this account's own shares, as the server lists them - people, and links where the server has any. */
+  accessOf(item: SharedItem): Promise<ShareAccess> {
+    if (!this.sharing) return Promise.reject(new Error('Mycel is not connected yet.'))
+    return accessOf(item, this.sharing, this.folders)
+  }
+
+  /**
+   * Opens a shared note from the Shared tab, in the active tab as a click in the file explorer would, and closes the
+   * settings over it - Obsidian has no public way to, so they stay open where that fails.
+   */
+  openSharedNote(item: SharedItem): void {
+    const file = this.app.vault.getAbstractFileByPath(item.path)
+    if (!(file instanceof TFile)) {
+      new Notice(`${item.path} is not in this vault right now.`)
+      return
+    }
+    try {
+      ;(this.app as unknown as { setting?: { close?: () => void } }).setting?.close?.()
+    } catch {
+      // The note opens behind them.
+    }
+    void this.app.workspace.getLeaf(false).openFile(file)
+  }
+
+  /** The access window of a shared note or folder, from the Shared tab; `closed` once it closes, to list it anew. */
+  manageShare(item: SharedItem, closed: () => void): void {
+    if (item.kind === 'folder') {
+      if (!this.folders || !this.sharing) return
+      const modal = new FolderAccessModal(this.app, this.folders, this.sharing, item.id, item.path)
+      afterClosing(modal, closed)
+      modal.open()
+      return
+    }
+    const file = this.app.vault.getAbstractFileByPath(item.path)
+    if (!(file instanceof TFile)) {
+      new Notice(`${item.path} is not in this vault right now.`)
+      return
+    }
+    this.openAccess(file, closed)
   }
 
   /**
@@ -3293,7 +3342,7 @@ export default class MycelPlugin extends Plugin {
     ).open()
   }
 
-  private openIncoming(): void {
+  openIncoming(): void {
     if (!this.sharing || !this.store?.ready) {
       new Notice('Sign in to Mycel first.')
       return
@@ -3683,5 +3732,14 @@ export default class MycelPlugin extends Plugin {
       log.error('resync failed', error)
       new Notice('Resync failed; see the console.')
     }
+  }
+}
+
+/** Runs `then` once a window closed, after its own closing. */
+function afterClosing(modal: { onClose(): void }, then: () => void): void {
+  const own = modal.onClose.bind(modal)
+  modal.onClose = () => {
+    own()
+    then()
   }
 }

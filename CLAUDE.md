@@ -839,8 +839,11 @@ people: whoever runs it can read the vaults on it.
   too, once, after a restart as well (0.8.15) - a closure would not survive one. A second
   tab lists the account's rollbacks and restores, never cleared, each with *Undo…*, which
   opens the Time Machine at the moment before it (0.8.16).
-- **The settings are in tabs** - Account, Contacts, Backups, This device, All
-  devices; signed out only Account and This device. What concerns the whole vault - its id,
+- **The settings are in tabs** - Account, Contacts, Shared, Backups, This device, All
+  devices; signed out only Account and This device. *Shared* (1.0.18, `share/Overview.ts`) lists everything shared
+  in the vault, from the index: this account's notes and folders with who has them - people and links, asked of the
+  server once while the settings are open -, then what others share with it; a note in a shared folder is the folder's.
+  *Access…* opens the access window of each. What concerns the whole vault - its id,
   deleting it on the server - is under All devices (0.9.29). *Sign out* keeps what the device knows
   of the sync, to carry on where it stood; *Disconnect this vault* (This device, 0.9.30) leaves none
   of it (invariant 36). Signed in means syncing; the *Sync this vault* switch is the pause.
@@ -1285,7 +1288,8 @@ and the page offline on a phone and behind a reverse proxy (the folder's page, a
 were looked at in a headless Edge); since 1.0.11 printing and downloading a note on a phone (looked at in a headless Edge); since 1.0.16 the page's menu on a phone, and its notice of a new
 build after a real update of the server (both looked at in a headless Edge, the notice with builds swapped under it); since 1.0.17
 the page's live preview, its modes and formulas, and the explorer and its drawer on a phone (looked at in a headless Edge, light and dark;
-the preview's workings tested in jsdom, `test:sync`); since 1.0.12 the
+the preview's workings tested in jsdom, `test:sync`); since 1.0.18 the Shared tab in the settings (what it lists tested with real
+shares, `test:folders` and `test:link`); since 1.0.12 the
 installers with a real Docker (run with a stand-in for `docker` that logs its calls); since 1.0.6 the list of files that stay on the device in the settings, and since 1.0.8 its exclusions, folded; since 1.0.9
 WebKit closing the databases under Obsidian in the background (sent a `close` event or not), the sync started anew and its
 notice, and the window *Mycel stopped syncing*; since 1.0.7 the window of moves nobody saw, its *View*

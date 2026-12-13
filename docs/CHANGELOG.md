@@ -8,6 +8,22 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.0 - released (2026-12-05)
 
+- **1.0.18** (2026-12-13, branch `feat/shared-overview`; not released) - **Everything shared, in one place** (asked for by
+  the user after trying 1.0.16; they chose their own shares and those shared with them).
+  - A tab **Shared** in the settings, after Contacts. *Shared by you*: every note and folder of this account's that
+    someone has, folders first, each with who has it as the server lists it - "Anna can edit, Ben can read. A link to
+    read, ends 5 Jan 2027." -, asked once while the settings are open and again for a share whose access window was
+    closed. A note in a shared folder is the folder's and not listed of its own; a note shared through a link alone is
+    listed too. *Shared with you*: whose each is and what this account may do with it, from the vault index alone.
+    Every row has *Access…* - the window the note's or folder's menu opens, where someone is removed, their role
+    changed, a link copied or revoked -, a note *Open* as well, which closes the settings over it. *Not added yet*
+    opens "Notes shared with me", for what waits for a vault (an account with more than one).
+  - What it lists comes from `share/Overview.ts` (`sharedItems`, `accessOf`, `describeAccess`), checked with real
+    shares: `test:folders` - the owner's shared folder at its place, not its notes one by one, a note shared with them
+    by the writer, who has the folder in a line; the writer's and the reader's lists -, `test:link` - a note shared
+    through a link alone, and not one never shared, with what its link gives and when it ends. The tab itself only on a
+    device. `test:merge`, `test:load`, `test:sync` too.
+
 - **1.0.17** (2026-12-13, branch `feat/page-preview`; not released) - **A link's page shows a note as Obsidian does**
   (asked for by the user after trying 1.0.16; the user chose live preview switchable to source and reading, formulas as
   MathML through KaTeX, and the explorer).
