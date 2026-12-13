@@ -8,6 +8,49 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.0 - released (2026-12-05)
 
+- **1.0.17** (2026-12-13, branch `feat/page-preview`; not released) - **A link's page shows a note as Obsidian does**
+  (asked for by the user after trying 1.0.16; the user chose live preview switchable to source and reading, formulas as
+  MathML through KaTeX, and the explorer).
+  - **Markdown rendered.** The page only coloured the Markdown, its marks all visible - "the rendering does not work".
+    It now has Obsidian's three modes, in the three-dots menu (it was three lines) above *Download* and *Print*: the
+    **live preview** by default, the marks of what the cursor is in shown as written and everything else drawn; the
+    **source**; the **reading view**. Drawn are headings without `#`, bold, italic, struck, `==highlights==`, code,
+    `#tags`, links with their text alone, wikilinks with their alias, bullets, tasks as checkboxes (ticked by a click
+    for a link that may edit), quotes, callouts in their kind's colour, rules, code blocks, tables with their cells read
+    as Markdown, the properties at the top as a box, pictures in their place with their width (`![[pic.png|200]]`), a
+    note embedded as a link to it, and `%%comments%%`, left out when reading. Everything is made with the DOM's own
+    methods (`view/livePreview.ts`); raw HTML stays text. The marks under the cursor show only while the editor has
+    the focus, so a note just opened shows drawn. The mode is kept in the browser, apart for links that may only read,
+    which open to read and have no live preview. A print is always the reading view.
+  - **Formulas** (`$…$`, `$$…$$`, as Obsidian reads them: not "$5 and $10") are KaTeX's MathML, drawn by the
+    browser: no fonts to load, no inline styles, which the page's policy forbids. Letters in a look of their own
+    (`\mathbb{R}`, `\mathcal{F}`) are written as the Unicode letters for it - MathML Core leaves that look to the
+    font, which drew a plain R. A formula opens nothing (`trust: false`). A click on one shows its source to edit.
+  - **Links between notes** of a shared folder open that note in the page, found as Obsidian finds it
+    (`OpenFolder.resolveNote`); one to a note the share lacks is drawn faded and leads nowhere. Web links open only
+    `http:`, `https:` and `mailto:`, in a new tab, as before.
+  - **The explorer** (the user): no page of its own for "Your shares in this browser" any more. Every share this
+    browser opened is listed at the page's left, as in Obsidian - a folder's notes and files below its row, another
+    share a click away, removing one behind its "…" button (with the offer to download what never reached the server,
+    as before). On a phone it is a drawer the button at the bar's left opens; `/s/` is the same page with nothing open.
+    The page is a frame now, explorer and note each scrolled on its own.
+  - **Someone's caret on the first line** was cut off: the editor's scroller clips what reaches above its content. The
+    content has room above its first line now.
+  - **A guest opening a note saw the owner's caret only up to 15 seconds later.** Whoever joins announces their
+    presence at once, but the others answered only at their next renewal. A device now answers someone new in a note
+    at once, once (`VaultSocket.applyAwareness`) - in the plugin and on the page. A guest who may only read sends no
+    presence, so for them it stays at the renewal. `test:link`: a guest opening a note sees the owner's caret within
+    three seconds, the owner changing nothing. Checked by putting the bug back: the new check failed.
+  - Verified: `test:sync` reads Obsidian's syntax and draws the preview in jsdom - every element above, the marks under
+    the cursor, the focus, a click on a note link, ticking a box and a reader who cannot, the properties, a formula's
+    letters and that it opens nothing. In a headless Edge with a scratch server (port 1238) and a device of the harness
+    as owner, light and dark, desktop and phone: a note alone, one to read with the owner's caret on its first line
+    (drawn whole), and a folder; the three modes and the mode kept; the cursor into a bold word and a formula; a link
+    to another note of the folder; a picture with its width; printing as read and back; the explorer, its "…", the
+    drawer, the overview. No policy violation in the console. `test:merge`, `test:load`, `test:link`,
+    `test:rooms`, `test:security`; `test:vault`, `test:folders` and `test:socket` against a scratch server
+    (port 1235).
+
 - **1.0.16** (2026-12-11, branch `fix/link-page`; not released) - **The owner's caret on a link's page, and the page
   itself** (found by the user on the temporary server).
   - **The owner's caret reached a guest only until a note was unshared once.** Revoking a note's last link (or its

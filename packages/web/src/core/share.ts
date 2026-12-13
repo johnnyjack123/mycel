@@ -407,6 +407,26 @@ export class OpenFolder {
     return named[0]?.entry ?? null
   }
 
+  /**
+   * The note a link in `notePath` names (`[[Other]]`, `[[Sub/Other#Heading]]`, `[x](Other.md)`), as Obsidian finds it:
+   * by its path beside the note or from the folder's top, else the note of that name nearest the linking one.
+   */
+  resolveNote(target: string, notePath: string): FolderItem | null {
+    const notes = this.noteList()
+    let clean = target.split('#')[0].split('|')[0].trim().replace(/^\.\//, '')
+    if (!clean) return null
+    if (!/\.md$/i.test(clean)) clean = `${clean}.md`
+    const dir = notePath.includes('/') ? notePath.slice(0, notePath.lastIndexOf('/') + 1) : ''
+    for (const candidate of [`${dir}${clean}`, clean]) {
+      const found = notes.find((note) => pathKey(note.path) === pathKey(candidate))
+      if (found) return found
+    }
+    const name = pathKey(clean.slice(clean.lastIndexOf('/') + 1))
+    const named = notes.filter((note) => pathKey(note.path.slice(note.path.lastIndexOf('/') + 1)) === name)
+    named.sort((a, b) => Number(!a.path.startsWith(dir)) - Number(!b.path.startsWith(dir)) || a.path.length - b.path.length)
+    return named[0] ?? null
+  }
+
   /** Whether a path in the folder holds a note or a file already, as a device that ignores case sees it. */
   taken(path: string, except?: string): boolean {
     const wanted = pathKey(path)

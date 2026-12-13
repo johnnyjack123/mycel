@@ -1183,7 +1183,13 @@ export class VaultSocket {
         update = this.presenceOf(registration, awareness, checked)
       }
       if (!update || registration.options.awareness !== awareness) return
+      const known = new Set(awareness.getStates().keys())
       applyAwarenessUpdate(awareness, update, this)
+      // Someone new in the note hears this device at once, once: left to its renewal, a guest opening a link drew the
+      // owner's caret only up to 15 seconds later (1.0.17). Each newcomer is answered by everyone once, and answers
+      // them in turn - who is known already answers nothing, so it ends there.
+      const newcomer = Array.from(awareness.getStates().keys()).some((client) => client !== awareness.clientID && !known.has(client))
+      if (newcomer) this.announcePresence(registration)
       // Every client renews its presence every 15 seconds; only who comes and goes is news.
       const present = awareness.getStates().size
       if (present !== registration.present) log.debug(`${registration.room}: ${present} present, epoch ${epoch}`)

@@ -937,5 +937,115 @@ check(
   root.remove()
 }
 
+// The link page's live preview and reading view (1.0.17): Obsidian's syntax read, what Markdown draws drawn with the
+// DOM's own methods, the text under the cursor shown as written, links only to the web and the share's notes.
+{
+  const { markdownParser } = await import('../../web/src/view/markdown.js')
+  const { livePreview, previewFocus, safeAddress } = await import('../../web/src/view/livePreview.js')
+  const { inVariant, renderMath } = await import('../../web/src/view/math.js')
+  const { markdownSupport } = await import('../../web/src/view/markdown.js')
+  const nodes = (text: string): string[] => {
+    const names: string[] = []
+    markdownParser.parse(text).iterate({ enter: (node) => void names.push(node.name) })
+    return names
+  }
+  const has = (text: string, name: string): boolean => nodes(text).includes(name)
+  check(has('see [[Other note|that one]] here', 'Wikilink') && has('![[pic.png|300]]', 'Embed'), 'wikilinks and embeds are read')
+  check(has('a $x^2$ b', 'InlineMath') && !has('costs $5 and $10', 'InlineMath') && !has('a $ x$ b', 'InlineMath'), 'inline formulas as Obsidian reads them: not "$5 and $10"')
+  check(has('$$\nx = 1\n$$', 'BlockMath') && has('text\n$$\nx\n$$', 'BlockMath'), 'a formula block, also right below a paragraph')
+  check(has('a ==marked== b', 'Highlight') && has('a #tag b', 'Hashtag') && !has('a #123 b', 'Hashtag') && !has('a#b', 'Hashtag'), 'highlights and tags, not numbers or a # inside a word')
+  check(has('a %%hidden%% b', 'ObsidianComment'), 'comments are read')
+  check(has('---\ntitle: x\ntags: [a]\n---\n# H', 'Frontmatter') && has('---\ntitle: x\n---\n# H', 'ATXHeading1'), 'the properties at the top, the note after them')
+  check(!has('---\n\n# H', 'Frontmatter') && has('---\n\n# H', 'HorizontalRule') && !has('a\n---\ntitle: x\n---', 'Frontmatter'), 'a rule at the top, or properties further down, are not properties')
+  check(safeAddress('https://a.example/x') !== null && safeAddress('mailto:a@b.c') !== null && safeAddress('javascript:alert(1)') === null && safeAddress('data:text/html,x') === null, 'only web and mail addresses open')
+
+  check(inVariant('R', 'double-struck').codePointAt(0) === 0x211d && inVariant('A', 'double-struck').codePointAt(0) === 0x1d538, 'a double-struck R is the letter Unicode had first, an A from the block')
+  const formula = document.createElement('span')
+  renderMath('\\mathbb{R}^2 + \\frac{a}{b}', formula, false)
+  check(formula.querySelector('math') !== null && formula.textContent?.includes(String.fromCodePoint(0x211d)) === true && formula.querySelector('mfrac') !== null, 'a formula becomes MathML, its letters in their look', formula.innerHTML)
+  check(!Array.from(formula.querySelectorAll('[mathvariant]')).some((each) => each.getAttribute('mathvariant') !== 'normal'), 'no look is left to the font, which draws it plain')
+  const unsafe = document.createElement('span')
+  renderMath('\\href{javascript:alert(1)}{x} \\url{https://a.example}', unsafe, false)
+  const attributes = Array.from(unsafe.querySelectorAll('*')).flatMap((each) => Array.from(each.attributes).map((attribute) => attribute.value))
+  check(unsafe.querySelector('[href], a') === null && !attributes.some((value) => value.includes('javascript:')), 'a formula opens nothing: its source stays text', unsafe.innerHTML)
+
+  const opened: string[] = []
+  const preview = (text: string, mode: 'live' | 'reading', cursor = 0, mayEdit = true): InstanceType<typeof EditorView> =>
+    new EditorView({
+      parent: document.body,
+      state: EditorState.create({
+        doc: text,
+        selection: { anchor: cursor },
+        extensions: [markdownSupport(), livePreview(mode, { mayEdit, hasNote: (target) => target === 'Known', openNote: (target) => opened.push(target) })]
+      })
+    })
+  const note = [
+    '# Title',
+    'Some **bold** and *slanted* and ==marked== and `code` and ~~gone~~.',
+    'A [site](https://a.example) and [bad](javascript:alert(1)) and [[Known|known one]] and [[Missing]].',
+    '- [ ] to do',
+    '- [x] done',
+    '- item',
+    '> [!warning] Careful',
+    '> inside',
+    '',
+    '| A | B |',
+    '| --- | :-: |',
+    '| 1 | **2** |',
+    '',
+    'Inline $a^2$ here %%secret%% end',
+    '',
+    '---',
+    'last'
+  ].join('\n')
+  const opening = preview('---\ntitle: x\n---\n# Title', 'live', 0)
+  check(opening.contentDOM.querySelector('.mycel-properties') !== null && !(opening.contentDOM.textContent ?? '').includes('# '), 'a note just opened shows drawn, its cursor at the start: the editor has no focus yet')
+  opening.destroy()
+  // The cursor on the rule near the end, the editor focused.
+  const live = preview(note, 'live', note.indexOf('\n---\n') + 2)
+  live.dispatch({ effects: previewFocus.of(true) })
+  const shown = live.contentDOM.textContent ?? ''
+  check(!shown.includes('# Title') && shown.includes('Title') && !shown.includes('**') && !shown.includes('==') && !shown.includes('`'), 'the marks of lines the cursor is not on are hidden', shown)
+  check(!shown.includes('](') && !shown.includes('[[') && shown.includes('known one') && !shown.includes('Known|'), 'links show their text alone')
+  const external = live.contentDOM.querySelector<HTMLElement>('[data-mycel-href]')
+  check(external?.textContent === 'site' && external.dataset.mycelHref === 'https://a.example' && live.contentDOM.querySelectorAll('[data-mycel-href]').length === 1, 'a web link opens its address, one to javascript: nothing')
+  const known = Array.from(live.contentDOM.querySelectorAll<HTMLElement>('[data-mycel-note]'))
+  check(known.length === 2 && !known[0].classList.contains('mycel-unresolved') && known[1].classList.contains('mycel-unresolved'), "a note of the share is a link, one it lacks leads nowhere")
+  known[0].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+  check(opened.join() === 'Known', 'a click on a note link opens that note', opened)
+  const boxes = live.contentDOM.querySelectorAll<HTMLInputElement>('input.mycel-task')
+  check(boxes.length === 2 && !boxes[0].checked && boxes[1].checked, 'tasks are checkboxes')
+  check(live.contentDOM.querySelectorAll('.mycel-bullet').length === 1 && live.contentDOM.querySelector('.mycel-task-done') !== null, 'a bullet is a dot, a done task struck through')
+  check(live.contentDOM.querySelector('.mycel-callout-title[data-callout="warning"]') !== null && !shown.includes('[!warning]'), 'a callout is a box with its title')
+  const table = live.contentDOM.querySelector('table.mycel-table')
+  check(table?.querySelectorAll('th').length === 2 && table.querySelector('td strong')?.textContent === '2' && table.querySelector('th.mycel-align-center') !== null, 'a table is drawn, its cells read as Markdown')
+  check(live.contentDOM.querySelector('.mycel-math math') !== null && !shown.includes('$a^2$'), 'a formula is drawn')
+  check(shown.includes('%%secret%%'), 'a comment shows in the live preview')
+  check(live.contentDOM.querySelector('.mycel-hr') === null, "the rule the cursor is on shows as written")
+  boxes[0].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+  check(live.state.doc.line(4).text === '- [x] to do', 'ticking a box changes the text', live.state.doc.line(4).text)
+  live.dispatch({ selection: { anchor: live.state.doc.line(1).from + 3 } })
+  check((live.contentDOM.textContent ?? '').includes('# Title') && live.contentDOM.querySelector('.mycel-hr') !== null, 'the line the cursor moves to shows as written, the one it left drawn')
+  live.dispatch({ selection: { anchor: live.state.doc.line(2).from + 8 } })
+  check((live.contentDOM.textContent ?? '').includes('**bold**') && !(live.contentDOM.textContent ?? '').includes('*slanted*'), 'only the marks of what the cursor is in show')
+  live.dispatch({ effects: previewFocus.of(false) })
+  check(!(live.contentDOM.textContent ?? '').includes('**bold**'), 'the editor left, its marks are hidden again')
+  live.destroy()
+
+  const reading = preview(note, 'reading', 3)
+  const read = reading.contentDOM.textContent ?? ''
+  check(!read.includes('# Title') && !read.includes('secret') && !read.includes('**'), 'reading: everything drawn, wherever the selection is, comments left out', read)
+  reading.destroy()
+  const readOnly = preview('- [ ] to do', 'reading', 0, false)
+  const locked = readOnly.contentDOM.querySelector<HTMLInputElement>('input.mycel-task')
+  locked?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+  check(locked?.disabled === true && readOnly.state.doc.toString() === '- [ ] to do', 'a link that may only read ticks nothing')
+  readOnly.destroy()
+  const front = preview('---\ntitle: A note\ntags:\n  - one\n  - two\n---\nText', 'reading')
+  const props = front.contentDOM.querySelector('.mycel-properties')
+  check(props?.querySelectorAll('.mycel-property-key').length === 2 && props.textContent?.includes('one, two') === true && !(front.contentDOM.textContent ?? '').includes('---'), 'the properties are a box of keys', props?.textContent)
+  front.destroy()
+}
+
 console.log(failures.length === 0 ? '\nALL PASS' : `\n${failures.length} FAILED: ${failures.join(', ')}`)
 process.exit(failures.length === 0 ? 0 : 1)

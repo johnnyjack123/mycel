@@ -1,22 +1,31 @@
 import type * as Y from 'yjs'
 import type { Awareness } from 'y-protocols/awareness'
-import { EditorState } from '@codemirror/state'
+import { Compartment, EditorState, type Extension } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { editorSyncExtension, type EditorSession, type EditorSyncHost, type NoteRef } from '../../../plugin/src/editor/binding.js'
 import { markdownSupport } from './markdown.js'
 import { installDomHelpers } from './domHelpers.js'
 import { pictureEmbeds, type PictureResolver } from './embeds.js'
+import { livePreview } from './livePreview.js'
+
+/** How a note is shown, as Obsidian has it (1.0.17): the live preview, the source as written, or rendered to read. */
+export type NoteMode = 'live' | 'source' | 'reading'
 
 export interface NoteViewOptions {
   /** Everyone's carets, the guest's own included; null draws none. */
   awareness: Awareness | null
   /** A link that may only read: nothing typed reaches the note. */
   readOnly: boolean
+  /** How it is shown first. */
+  mode: NoteMode
   /** Where the pictures the note embeds come from; none shown without. */
   pictures?: PictureResolver
   /** The note's path in its share, for the binding to tell one note from the next. */
   path?: string
+  /** Whether a link names a note of the share, and opening it - a folder's notes; a note shared alone has none. */
+  hasNote?: (target: string) => boolean
+  openNote?: (target: string) => void
 }
 
 /**
@@ -26,8 +35,14 @@ export interface NoteViewOptions {
  */
 export class NoteView {
   readonly view: EditorView
+  private readonly shown = new Compartment()
+  private modeNow: NoteMode
 
-  constructor(host: HTMLElement, text: Y.Text, options: NoteViewOptions) {
+  constructor(
+    host: HTMLElement,
+    text: Y.Text,
+    private readonly options: NoteViewOptions
+  ) {
     installDomHelpers()
     // In a document CodeMirror writes its own styles into a <style> element, which the page's policy refuses
     // (`style-src 'self'`); in a shadow root it puts them into a constructed stylesheet, which the policy leaves alone.
@@ -64,16 +79,44 @@ export class NoteView {
       attached: () => undefined,
       detached: () => undefined
     }
+    this.modeNow = this.allowed(options.mode)
     const extensions = [
       EditorView.lineWrapping,
       markdownSupport(),
       history(),
       keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
-      editorSyncExtension(sync, () => note)
+      editorSyncExtension(sync, () => note),
+      this.shown.of(this.modeExtension(this.modeNow))
     ]
-    if (options.pictures) extensions.push(pictureEmbeds(options.pictures))
     if (options.readOnly) extensions.push(EditorState.readOnly.of(true), EditorView.editable.of(false))
     this.view = new EditorView({ parent, root: shadow, state: EditorState.create({ doc: initial, extensions }) })
+  }
+
+  get mode(): NoteMode {
+    return this.modeNow
+  }
+
+  /** A link that may only read has no live preview: there is no cursor to show the text under. */
+  private allowed(mode: NoteMode): NoteMode {
+    return this.options.readOnly && mode === 'live' ? 'reading' : mode
+  }
+
+  private modeExtension(mode: NoteMode): Extension {
+    if (mode === 'source') return this.options.pictures ? pictureEmbeds(this.options.pictures) : []
+    const preview = livePreview(mode, {
+      pictures: this.options.pictures,
+      hasNote: this.options.hasNote,
+      openNote: this.options.openNote,
+      mayEdit: !this.options.readOnly
+    })
+    return mode === 'reading' ? [preview, EditorState.readOnly.of(true), EditorView.editable.of(false)] : preview
+  }
+
+  setMode(mode: NoteMode): void {
+    const next = this.allowed(mode)
+    if (next === this.modeNow) return
+    this.modeNow = next
+    this.view.dispatch({ effects: this.shown.reconfigure(this.modeExtension(next)) })
   }
 
   destroy(): void {

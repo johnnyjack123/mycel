@@ -1,6 +1,6 @@
 {
   "name": "@mycel/web",
-  "version": "1.0.16",
+  "version": "1.0.17",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,9 +12,11 @@
     "@codemirror/language": "6.12.4",
     "@codemirror/state": "6.5.0",
     "@codemirror/view": "6.38.6",
+    "@lezer/common": "1.5.2",
     "@lezer/highlight": "^1.2.1",
     "@lezer/markdown": "1.8.3",
     "@mycel/shared": "*",
+    "katex": "0.19.1",
     "lib0": "^0.2.98",
     "y-indexeddb": "^9.0.12",
     "y-protocols": "^1.0.6",

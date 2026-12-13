@@ -39,16 +39,24 @@ export function embedsIn(line: string): string[] {
   return found.filter((target) => target !== '' && pictureType(target) !== null)
 }
 
-class PictureWidget extends WidgetType {
+/** The width an embed asks for, as Obsidian writes it: `![[pic.png|300]]`, `![[pic.png|300x200]]`, `![alt|300](pic.png)`. */
+export function embedWidth(written: string): number | null {
+  const size = /\|\s*(\d{1,4})(?:\s*x\s*\d{1,4})?\s*(?:\]\]|\]\()/.exec(written)
+  return size ? Number(size[1]) : null
+}
+
+/** A picture of the share, where an embed names it: below the line in the source view, in its place in the preview. */
+export class PictureWidget extends WidgetType {
   constructor(
     readonly target: string,
-    private readonly resolve: PictureResolver
+    private readonly resolve: PictureResolver,
+    readonly width: number | null = null
   ) {
     super()
   }
 
   eq(other: PictureWidget): boolean {
-    return other.target === this.target
+    return other.target === this.target && other.width === this.width
   }
 
   toDOM(): HTMLElement {
@@ -63,6 +71,7 @@ class PictureWidget extends WidgetType {
     const show = (address: string): void => {
       const image = document.createElement('img')
       image.alt = this.target
+      if (this.width !== null) image.width = this.width
       image.src = address
       box.replaceChildren(image)
     }
