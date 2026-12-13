@@ -8,6 +8,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "6.20.4",
     "@codemirror/commands": "6.6.2",
     "@codemirror/language": "6.12.4",
     "@codemirror/state": "6.5.0",

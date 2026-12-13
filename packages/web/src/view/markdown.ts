@@ -251,7 +251,8 @@ const frontmatter: MarkdownConfig = {
   ]
 }
 
-const data = defineLanguageFacet({ commentTokens: { block: { open: '<!--', close: '-->' } } })
+// Brackets alone pair themselves: a quote typed into prose is an apostrophe as often as not.
+const data = defineLanguageFacet({ commentTokens: { block: { open: '<!--', close: '-->' } }, closeBrackets: { brackets: ['(', '[', '{'] } })
 
 /** The parser the page reads notes with - the live preview and the reading view walk its tree. */
 export const markdownParser = parser.configure([

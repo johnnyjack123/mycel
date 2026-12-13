@@ -1047,5 +1047,43 @@ check(
   front.destroy()
 }
 
+// Brackets close themselves on the link page, as Obsidian's "Auto pair brackets" does (1.0.19): typed through the
+// page's own editor, as CodeMirror hands it what is typed - its input handlers first.
+{
+  const { NoteView } = await import('../../web/src/view/noteView.js')
+  const doc = new Y.Doc()
+  const text = doc.getText('note')
+  const host = document.createElement('div')
+  document.body.append(host)
+  const page = new NoteView(host, text, { awareness: null, readOnly: false, mode: 'source' })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  const view = page.view
+  const type = (typed: string): void => {
+    const { from, to } = view.state.selection.main
+    const plain = () => view.state.update({ changes: { from, to, insert: typed }, selection: { anchor: from + typed.length }, userEvent: 'input.type' })
+    if (!view.state.facet(EditorView.inputHandler).some((handler) => handler(view, from, to, typed, plain))) view.dispatch(plain())
+  }
+  const at = (): number => view.state.selection.main.head
+  type('(')
+  type('[')
+  type('{')
+  check(view.state.doc.toString() === '([{}])' && at() === 3, 'an opening bracket brings its closing one, the cursor between', view.state.doc.toString())
+  type('}')
+  check(view.state.doc.toString() === '([{}])' && at() === 4, 'a closing bracket typed where it stands is typed over')
+  view.dispatch({ selection: { anchor: 3 } })
+  view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }))
+  check(view.state.doc.toString() === '([])', 'a Backspace between a pair takes both', view.state.doc.toString())
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'say ' }, selection: { anchor: 4 } })
+  type('"')
+  type("'")
+  check(view.state.doc.toString() === `say "'`, 'quotes stay single: in prose they are apostrophes as often as not', view.state.doc.toString())
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'a word' }, selection: { anchor: 2, head: 6 } })
+  type('[')
+  check(view.state.doc.toString() === 'a [word]', 'a bracket typed over a selection wraps it', view.state.doc.toString())
+  check(text.toString() === view.state.doc.toString(), 'what the brackets typed reaches the note', text.toString())
+  view.destroy()
+  host.remove()
+}
+
 console.log(failures.length === 0 ? '\nALL PASS' : `\n${failures.length} FAILED: ${failures.join(', ')}`)
 process.exit(failures.length === 0 ? 0 : 1)
