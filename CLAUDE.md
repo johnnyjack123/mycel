@@ -45,7 +45,8 @@ its findings and what became of each, **`docs/AUDIT2.md`**; the third, of what 0
 fixes (0.9.37), **`docs/AUDIT5.md`**; the sixth, of 0.9.37's (0.9.38), **`docs/AUDIT6.md`**; the seventh, narrowed to
 ordinary use (0.9.39), **`docs/AUDIT7.md`**; the eighth, the one before 1.0.0 (0.9.43, fixed in 0.9.44), **`docs/AUDIT8.md`**; the ninth, of
 0.9.44's fixes (fixed in 0.9.45), **`docs/AUDIT9.md`**; the tenth, of 0.9.45's, which found nothing above low and ended the
-rounds before 1.0.0 (fixed in 0.9.46), **`docs/AUDIT10.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
+rounds before 1.0.0 (fixed in 0.9.46), **`docs/AUDIT10.md`**; the eleventh, of 1.0.0 to 1.0.20 and the links of 1.1 before
+1.1.0, with one medium and one low finding (fixed in 1.0.21), **`docs/AUDIT11.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
 Licence: AGPL-3.0-or-later (`LICENSE.md`, the user, 2026-11-03).
 
 ## Non-negotiable invariants
@@ -1057,7 +1058,7 @@ A folder shared with people, everything added to it later included (0.8, spec
 
 `test:folders` runs it all with an owner, a writer and a reader, devices of each.
 
-### Links (1.1, built; its audit to come)
+### Links (1.1, built; audited in the eleventh audit)
 
 A note or a shared folder shared through a link that anyone opens in a browser, without an account (spec
 **`docs/PHASE9.md`**; stage 1, reading a note, built in 1.0.3; stage 2, editing it, in 1.0.4; stages 3 and 4, folders,
@@ -1224,6 +1225,7 @@ npm run test:audit7    # every attack of the seventh audit (docs/AUDIT7.md)
 npm run test:audit8    # every attack of the eighth audit (docs/AUDIT8.md)
 npm run test:audit9    # every attack of the ninth audit (docs/AUDIT9.md)
 npm run test:audit10   # every attack of the tenth audit (docs/AUDIT10.md)
+npm run test:audit11   # every attack of the eleventh audit (docs/AUDIT11.md), the audit before 1.1.0
 npm run test:link      # a note shared through a link (1.1): made, listed, read live by guests built from the page's code, a second link's rotation, revoked, expired, the token's scope, a link nobody recorded, the page's headers; a link that edits, carets both ways with their marks, a reader's forged push refused, an expired link revoked by the owner's other device; a note's pictures; a shared folder through a link: read, edited, notes created and renamed, its picture, the token's reach, revoked, expired, ended with the share; offline: the guest's rooms in fake-indexeddb, opened with no network, typed offline and sent later, a log not the one kept held, an ended link's unsent changes, a folder's note sent unopened, the service worker served; the pictures a print waits for — in-process server
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
                        # restic on the PATH or named by MYCEL_RESTIC (where it lies here: docs/PROGRESS.md)

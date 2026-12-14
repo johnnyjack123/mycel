@@ -8,6 +8,30 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.0 - released (2026-12-05)
 
+- **1.0.21** (2026-12-14, branch `fix/audit11`; not released) - **The eleventh audit's findings fixed** (`docs/AUDIT11.md`:
+  the audit before 1.1.0, of everything since the tenth - 1.0.0 to 1.0.20, the links of 1.1 above all -, run on 516c43e,
+  tagged `audit-11`; asked for by the user). One medium finding and one low, both needing a malicious server and a second
+  party, so neither starts another round.
+  - **M1 - *Replace all keys* ended the links on the server alone.** Every link's record stayed in the account's
+    settings, its secret with it, and the devices went on sealing each new epoch to a link whenever the server listed it
+    again: the thief the replacement is for, with a server's help, read on - and wrote, for a link that may edit. A
+    record now names the account's public signing key it was made under (`signer`); one from before the replacement is
+    no longer the account's - never listed, never sealed to, and dropped at the next start (`SyncSession.forgetOldLinks`).
+    A server listing it again meets a link the account never made, and the rotation stops. A record made before 1.0.21
+    names no key; the time of the account's last replacement decides it.
+  - **L1 - a link whose time ran out was still sealed keys** until one of the owner's devices revoked it, on connecting
+    or within the hour; the honest server even asked for them. The owner's device now seals nothing to it, the server asks
+    no key of it and keeps none (`keyRecipients`), and its guest's open connection is closed the moment something written
+    would reach it, not at the server's next sweep (`RoomHub.stillReaches`). A plugin of 1.0.21 with a server before it:
+    a rotation is refused while a link that ran out is not revoked yet - which the plugin does on connecting and hourly.
+  - From the audit's notes: CI's token reads only, but in the job that publishes the release; the installers hand awk a
+    value through its environment, so a backslash in it stays one.
+  - Verified: both reproductions (`npm run test:audit11`) failed on 1.0.20 as the audit ran them and pass now; `test:link`
+    checks the server's part - a guest connected while its link runs out gets nothing written after, two rotations are
+    taken without a key for it and none is kept - and fails with the server's fix put back; `test:merge`, `test:load`,
+    `test:rooms`, `test:sync`, `test:replace`, `test:security`, `test:account`, `test:audit8` to `test:audit10`,
+    `test:vault` and `test:folders` against a scratch server.
+
 - **1.0.20** (2026-12-14, branch `fix/review-warnings`; not released) - **Obsidian's review run here first, and what it
   warned about fixed** (asked for by the user, with the warnings the directory showed for 1.0.1).
   - **`npm run lint:obsidian`**, in CI on every push: the community directory's ESLint and Stylelint rulesets over every
