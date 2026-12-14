@@ -350,8 +350,12 @@ export class Sharing {
       log.error(`${room}: the server lists ${unknown.length} link(s) this account never made; nothing sealed`)
       throw new Error('The server lists a link you never made; nothing was sealed. Revoke it under "Share…".')
     }
+    const now = Date.now()
     for (const link of recorded) {
       if (link.linkId === except || !listed.includes(link.linkId)) continue
+      // A link whose time ran out is sealed nothing, revoked or not yet: a server that went on serving it would hand its
+      // former guest whatever is written in the epoch (audit 11, L1). The server asks no key of it either.
+      if (link.expires !== null && link.expires <= now) continue
       const recipient: Recipient = { account: link.linkId, publicKey: fromBase64(link.publicKey) }
       found.set(link.linkId, link.role === 'write' ? { ...recipient, writer: { signingKey: fromBase64(link.signingKey) } } : recipient)
     }
@@ -444,7 +448,8 @@ export class Sharing {
       label: label.trim().slice(0, 200),
       secret: encodeLinkSecret(secret),
       publicKey: toBase64(sealing.publicKey),
-      signingKey: toBase64(signing.publicKey)
+      signingKey: toBase64(signing.publicKey),
+      signer: toBase64(this.keys.signingPublicKey)
     }
     const base: Recipient = { account: record.linkId, publicKey: sealing.publicKey }
     const recipient: Recipient = role === 'write' ? { ...base, writer: { signingKey: signing.publicKey } } : base

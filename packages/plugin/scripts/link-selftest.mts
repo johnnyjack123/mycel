@@ -4,7 +4,7 @@
 // The server runs in this process, on a port and in a directory of its own.
 //
 //   npm run test:link
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as Y from 'yjs'
@@ -252,11 +252,36 @@ try {
   check((await asLink(`${API.shares}/incoming`)) >= 400, 'nor anything of an account')
 
   // --- an expiry the server enforces ---------------------------------------------------
-  const brief = await sharing.makeLink(docId, 'read', Date.now() + 1_500, 'brief')
+  const briefUntil = Date.now() + 4_000
+  const brief = await sharing.makeLink(docId, 'read', briefUntil, 'brief')
   const briefKeys = (await linkFromAddress(`/s/${brief.linkId}`, `#${brief.secret}`))?.keys
   check(briefKeys !== undefined && !(await refused(() => LinkSession.open(base, briefKeys, http))), 'a link signs in before its time runs out')
-  await delay(1_700)
+  // Its guest is still connected when the time runs out (audit 11, L1).
+  let briefEnded = 0
+  const briefGuest = await guest(linkAddress(base, brief.linkId, brief.secret), { ended: () => (briefEnded += 1) })
+  guests.push(briefGuest)
+  await delay(Math.max(0, briefUntil - Date.now()) + 300)
   check(briefKeys !== undefined && (await refused(() => LinkSession.open(base, briefKeys, http))), 'and not after')
+  // No device of the owner's revoked it yet. What is written now never reaches the guest's open connection: closed the
+  // moment something would reach it, not at the server's next sweep.
+  await eventually(() => A1.vault.text('Plan.md') === carla.text.toString())
+  await A1.vault.userWrite('Plan.md', `${A1.vault.text('Plan.md') ?? ''}written after the brief link ended\n`)
+  check(await eventually(() => briefEnded > 0), "the ended link's open connection is closed the moment something is written in its note")
+  check(!briefGuest.text.toString().includes('after the brief link ended'), 'and nothing written after its end reached it', briefGuest.text.toString())
+  // Nor does the server ask a key of it meanwhile: rotations leaving it out are taken, and none is kept for it.
+  const meanwhile = await sharing.makeLink(docId, 'read', null, 'meanwhile')
+  await sharing.revokeLink(docId, meanwhile.linkId)
+  const epochAfter = (await A1.api.members(docId)).epoch
+  const briefMeta = readdirSync(join(root, 'data'), { recursive: true, encoding: 'utf8' })
+    .filter((path) => path.endsWith('meta.json'))
+    .map((path) => JSON.parse(readFileSync(join(root, 'data', path), 'utf8')) as { links?: Record<string, { keys?: Record<string, string> }> })
+    .find((meta) => meta.links?.[brief.linkId] !== undefined)
+  const briefEpochs = Object.keys(briefMeta?.links?.[brief.linkId]?.keys ?? {}).map(Number)
+  check(
+    briefMeta !== undefined && briefEpochs.length > 0 && Math.max(...briefEpochs) < epochAfter - 1,
+    'two rotations after the link ended are taken without a key for it, and the server keeps none of their epochs for it',
+    { briefEpochs, epochAfter }
+  )
   // The owner's devices revoke it too, so no later epoch is sealed to it: here the other device, which only knows the
   // link from the account's settings.
   check(await eventually(() => A2.settings?.shareLink(brief.linkId) !== null), 'the other device has the brief link recorded')

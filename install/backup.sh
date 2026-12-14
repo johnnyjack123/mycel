@@ -87,10 +87,11 @@ keep_copy() {
 # replace KEY VALUE - the line setting KEY set to VALUE, added if there is none; every other line stays as it is.
 replace() {
   local tmp="$ENV_FILE.new"
-  (umask 077; awk -v key="$1" -v line="$1='$2'" '
-    $0 ~ "^[ \t]*" key "=" { if (!done) print line; done = 1; next }
+  # Through the environment, not -v: awk would read a backslash in the value as an escape.
+  (umask 077; MYCEL_KEY="$1" MYCEL_LINE="$1='$2'" awk '
+    $0 ~ "^[ \t]*" ENVIRON["MYCEL_KEY"] "=" { if (!done) print ENVIRON["MYCEL_LINE"]; done = 1; next }
     { print }
-    END { if (!done) print line }' "$ENV_FILE" >"$tmp")
+    END { if (!done) print ENVIRON["MYCEL_LINE"] }' "$ENV_FILE" >"$tmp")
   # Written over rather than moved, so the file keeps its owner and mode.
   cat "$tmp" >"$ENV_FILE"
   rm -f "$tmp"

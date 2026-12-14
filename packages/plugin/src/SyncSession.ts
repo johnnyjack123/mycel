@@ -10,6 +10,7 @@ import {
   type ShareNotice,
   type VaultLockNotice
 } from '@mycel/shared'
+import { toBase64 } from '@mycel/shared/crypto'
 import type { ConnectApi } from './account/api.js'
 import { KeyRing } from './account/KeyRing.js'
 import type { OpenVault, SecretStore, Unlocked } from './account/Session.js'
@@ -20,7 +21,7 @@ import { LinkClaims, notePeople, type LinkQuestion } from './share/LinkClaims.js
 import type { ForeignLink } from './share/LinkedNotes.js'
 import { SharedFiles } from './share/SharedFiles.js'
 import { Sharing, type MemberPlace } from './share/Sharing.js'
-import { AccountSettings, type MarkEvent } from './sync/AccountSettings.js'
+import { AccountSettings, linkUnderKeys, type MarkEvent, type ShareLinkRecord } from './sync/AccountSettings.js'
 import { AttachmentIndex } from './sync/AttachmentIndex.js'
 import { AttachmentStore, type AttachmentOptions } from './sync/AttachmentStore.js'
 import { BackupStore } from './sync/BackupStore.js'
@@ -384,8 +385,10 @@ export class SyncSession {
           setSince: (room, account, epoch) => accountSettings.setShareSince(room, account, epoch),
           forgetStarts: (rooms, accounts) => accountSettings.forgetStarts(rooms, accounts)
         },
+        // Only links made under the keys the account holds now are its own: a record from before *Replace all keys* is
+        // sealed nothing, whatever the server lists (audit 11, M1). Every record made from 1.0.21 on names those keys.
         links: {
-          list: (room) => accountSettings.shareLinks(room),
+          list: (room) => accountSettings.shareLinks(room).filter((link) => this.linkUnderKeys(link)),
           set: (linkId, link) => accountSettings.setShareLink(linkId, link)
         },
         revokeFolderLink: (folderId, linkId) => folders.revokeLink(folderId, linkId),
@@ -502,7 +505,29 @@ export class SyncSession {
 
     socket.connect()
     await settingsReady()
+    this.forgetOldLinks(accountSettings)
     return !stopped()
+  }
+
+  /** The account's public signing key, base64: what a link's record names as the keys it was made under. */
+  private get signer(): string {
+    return toBase64(this.unlocked.signing.publicKey)
+  }
+
+  private linkUnderKeys(link: ShareLinkRecord): boolean {
+    return linkUnderKeys(link, this.signer, this.unlocked.bundle.keysReplacedAt ?? null)
+  }
+
+  /**
+   * Drops the records of links made before the account's keys were last replaced (audit 11, M1). The server ended them
+   * when it wrote the rooms anew, and their secrets lay in the settings whoever took them may have read. Sealed nothing
+   * and listed nowhere already (`links.list`); gone, a server listing one again stops a rotation as a link nobody made.
+   */
+  private forgetOldLinks(settings: AccountSettings): void {
+    const old = settings.shareLinks().filter((link) => !this.linkUnderKeys(link))
+    if (old.length === 0) return
+    for (const link of old) settings.setShareLink(link.linkId, null)
+    log.warn(`${old.length} link(s) made before this account's keys were replaced: ended, their records dropped`)
   }
 
   /**

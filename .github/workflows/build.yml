@@ -8,8 +8,10 @@ on:
     tags: ['[0-9]+.[0-9]+.0']
   workflow_dispatch:
 
+# Read only, but for the job that publishes: the tests and the review install packages from npm, and none of them needs
+# to write to the repository (audit 11).
 permissions:
-  contents: write
+  contents: read
 
 # Two pushes in quick succession would otherwise race to move the rolling tag.
 concurrency:
@@ -137,10 +139,10 @@ jobs:
           - group: backup
             suites: test:backup
 
-          # Every attack of the audits (docs/AUDIT2.md to docs/AUDIT10.md), each script against servers of its own:
+          # Every attack of the audits (docs/AUDIT2.md to docs/AUDIT11.md), each script against servers of its own:
           # a FAIL means one works again. Split in two halves of about the same time.
           - group: audits-a
-            suites: test:audit8 test:audit2 test:audit9
+            suites: test:audit8 test:audit2 test:audit9 test:audit11
           - group: audits-b
             suites: test:audit3 test:audit4 test:audit5 test:audit6 test:audit7 test:audit10
 
@@ -244,6 +246,8 @@ jobs:
     needs: [build, test]
     if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       # The tags, for the settings new since the release before.

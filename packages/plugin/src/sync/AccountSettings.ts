@@ -66,6 +66,12 @@ export interface ShareLinkRecord {
   publicKey: string
   /** Its public signing key, raw, base64: a writer's certificate names it. */
   signingKey: string
+  /**
+   * The account's own public signing key when the link was made, raw, base64 (1.0.21). *Replace all keys* replaces it,
+   * and with it ends every link made before: their secrets lay in the settings whoever took them may have read
+   * (audit 11, M1). Missing on links made before 1.0.21, which the time of the last replacement decides instead.
+   */
+  signer?: string
 }
 
 function shareLinkRecord(value: unknown): ShareLinkRecord | null {
@@ -75,7 +81,18 @@ function shareLinkRecord(value: unknown): ShareLinkRecord | null {
   if (!texts.every((text) => typeof text === 'string')) return null
   if (link.role !== 'read' && link.role !== 'write') return null
   if (typeof link.made !== 'number' || (link.expires !== null && typeof link.expires !== 'number')) return null
+  if (link.signer !== undefined && typeof link.signer !== 'string') return null
   return link as ShareLinkRecord
+}
+
+/**
+ * Whether a link this account recorded was made under the keys it holds now: one made before *Replace all keys* is over
+ * (audit 11, M1) - sealed nothing, never listed as the account's, and its record dropped. `signer`: the account's public
+ * signing key now, base64; `replacedAt`: when its keys were last replaced, for a record made before 1.0.21 named none.
+ */
+export function linkUnderKeys(link: ShareLinkRecord, signer: string, replacedAt: number | null): boolean {
+  if (link.signer !== undefined) return link.signer === signer
+  return replacedAt === null || link.made > replacedAt
 }
 
 /** Someone this account shares with. Their keys are pinned when the contact is made. */
