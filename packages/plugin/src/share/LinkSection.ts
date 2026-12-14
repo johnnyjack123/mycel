@@ -7,6 +7,7 @@ import type { ShareLinkRecord } from '../sync/AccountSettings.js'
 import { renderChoice } from './PeoplePicker.js'
 import type { Sharing } from './Sharing.js'
 import { log } from '../log.js'
+import { destructive } from '../buttons.js'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 /** How long a new link stands: 30 days unless chosen otherwise (L6). */
@@ -42,9 +43,7 @@ export function renderLinkRows(
     const row = new Setting(container).setName(record ? record.label || 'Link' : 'A link you did not make').setDesc(parts.join(' · '))
     if (record) row.addButton((button) => button.setButtonText('Copy').onClick(() => actions.copy(record)))
     row.addButton((button) =>
-      button
-        .setButtonText('Revoke')
-        .setWarning()
+      destructive(button.setButtonText('Revoke'))
         .onClick(() => actions.revoke(button, link.linkId))
     )
   }

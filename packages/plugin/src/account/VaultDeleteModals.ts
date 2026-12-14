@@ -3,6 +3,7 @@ import { busy } from '../busy.js'
 import { deviceWords } from '../device.js'
 import type { DeletedVaultInfo } from './Session.js'
 import type { DeletedVaultState } from './deletedVault.js'
+import { destructive } from '../buttons.js'
 
 // Deleting a vault on the server, and what a device sees once it was (0.9.24, the
 // user's decisions of 2026-11-21): locked at once on every device, its data kept for
@@ -87,9 +88,7 @@ export class DeleteVaultModal extends Modal {
       .addButton((cancel) => cancel.setButtonText('Cancel').onClick(() => this.close()))
       .addButton((button) => {
         this.button = button.buttonEl
-        button
-          .setButtonText('Delete on the server')
-          .setWarning()
+        destructive(button.setButtonText('Delete on the server'))
           .onClick(() => void busy(button, () => this.submit()))
       })
     this.update()

@@ -56,7 +56,7 @@ body {
 
 /* A share open, or the list of them (1.0.17): the page is a frame as Obsidian's window is - bar on top, explorer and
    note beside each other, each scrolled on its own. */
-#app:has(> .mycel-layout) {
+#app.is-framed {
   height: 100%;
   min-height: 0;
 }
@@ -543,7 +543,6 @@ a {
 .mycel-link-rendered {
   color: var(--accent);
   text-decoration: underline;
-  text-decoration-thickness: from-font;
   cursor: pointer;
 }
 
@@ -1109,7 +1108,7 @@ span.mycel-share-row {
   html,
   body,
   #app,
-  #app:has(> .mycel-layout) {
+  #app.is-framed {
     height: auto;
     min-height: 0;
     display: block;
@@ -1169,6 +1168,6 @@ span.mycel-share-row {
 
   .mycel-embed img,
   .mycel-picture img {
-    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }

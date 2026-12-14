@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { setInterval, clearInterval } from 'node:timers'
 import type { Notice, VaultLockInfo, VaultLockKind, VaultLockRequest, VaultLockTaken } from '@mycel/shared'
 import { writeDurable } from './durable.js'
 import { HubError } from './hubError.js'

@@ -369,7 +369,7 @@ body.mycel-tm-active .workspace-tabs.mycel-tm-beside-strip > .workspace-tab-cont
   width: 1px;
   height: 1px;
   overflow: hidden;
-  clip-path: inset(50%);
+  clip: rect(0 0 0 0);
   white-space: nowrap;
 }
 
@@ -1247,7 +1247,9 @@ body.mycel-tm-active .workspace-tabs.mycel-tm-beside-strip > .workspace-tab-cont
 .mycel-merge-passage {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
-  column-gap: 0.5em;
+  /* A row per line of the passage, set as it is drawn. */
+  grid-template-rows: var(--mycel-merge-rows, auto);
+  gap: 0 0.5em;
   padding: 0 0.5em;
 }
 
@@ -1455,6 +1457,10 @@ button.mycel-merge-unselect {
   pointer-events: none;
 }
 
+.mycel-merge-drop.is-shown {
+  display: block;
+}
+
 /* What is being dragged, beside the pointer - over the window, so in the page's body. */
 .mycel-merge-ghost {
   position: fixed;
@@ -1535,6 +1541,8 @@ button.mycel-merge-unselect {
 }
 
 textarea.mycel-merge-slot {
+  /* As high as what is written in it, measured as it changes. */
+  height: var(--mycel-slot-height, auto);
   padding: 0.4em 1.8em 0.4em 0.6em;
   resize: vertical;
   white-space: pre-wrap;
@@ -1733,7 +1741,7 @@ button.mycel-merge-grip:hover {
 
 .mycel-link-dead {
   opacity: 0.55;
-  text-decoration-line: line-through;
+  text-decoration: line-through;
   cursor: not-allowed;
 }
 
@@ -2032,7 +2040,7 @@ button.mycel-merge-grip:hover {
 .mycel-compare-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  column-gap: 0.75em;
+  gap: 0 0.75em;
 }
 
 .mycel-compare-head {

@@ -83,14 +83,14 @@ async function fromNetwork(request: Request, kept: string): Promise<Response> {
 
 function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('the network does not answer')), ms)
+    const timer = self.setTimeout(() => reject(new Error('the network does not answer')), ms)
     work.then(
       (value) => {
-        clearTimeout(timer)
+        self.clearTimeout(timer)
         resolve(value)
       },
       (error: unknown) => {
-        clearTimeout(timer)
+        self.clearTimeout(timer)
         reject(error instanceof Error ? error : new Error(String(error)))
       }
     )

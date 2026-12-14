@@ -576,7 +576,7 @@ export default class MycelPlugin extends Plugin {
     })
     this.addCommand({
       id: 'moves',
-      name: 'Moved or deleted while Mycel was not running…',
+      name: 'Moved or deleted while not syncing…',
       checkCallback: (checking) => {
         const moves = this.sync?.moves
         if (!moves || moves.waiting.length === 0) return false

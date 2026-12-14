@@ -6,6 +6,7 @@ import { generatePassword, judgePassword } from './password'
 import { describeProbe, type ServerProbe } from './probe'
 import { showRecoveryCode } from './RecoveryModals'
 import { PasswordReveal } from './reveal'
+import { destructive } from '../buttons.js'
 
 // A first start on a device: what Mycel is, then the server, the vault and the
 // account, one at a time - through the same calls the settings tab makes, so
@@ -399,9 +400,7 @@ export class SetupWizard extends Modal {
     if (probe?.state === 'ok' && probe.changed) {
       // As in the settings: the person decides, nothing is assumed.
       new Setting(containerEl).setDesc('Only if you know why its id changed.').addButton((button) =>
-        button
-          .setButtonText('Use this server')
-          .setWarning()
+        destructive(button.setButtonText('Use this server'))
           .onClick(
             () =>
               void this.act(button, async () => {

@@ -1,3 +1,5 @@
+import { setTimeout, clearTimeout } from 'node:timers'
+
 // A WebSocket that fails says little - often only "closed (1006)". Asking the
 // sync server's /health over plain HTTP and over TLS says more: an address
 // with wss:// on a port that has no TLS (the sync server itself speaks plain

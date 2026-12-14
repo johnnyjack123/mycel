@@ -370,7 +370,7 @@ export class AccountStore {
     try {
       recovery = request.recovery === undefined ? null : recoveryOf(request.recovery, Date.now())
     } catch (error) {
-      return Promise.reject(error)
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)))
     }
     return this.update((data) => {
       const hash = loginHash(loginKey)
@@ -601,7 +601,7 @@ export class AccountStore {
     try {
       recovery = record === null ? null : recoveryOf(record, now)
     } catch (error) {
-      return Promise.reject(error)
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)))
     }
     return this.update((data) => {
       const account = data.accounts[accountId]
@@ -641,7 +641,7 @@ export class AccountStore {
     try {
       recovery = recoveryOf(request.recovery, now)
     } catch (error) {
-      return Promise.reject(error)
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)))
     }
     return this.update((data) => {
       const accountId = data.recoveries[loginHash(key)]
@@ -908,7 +908,7 @@ export class AccountStore {
     try {
       recovery = recoveryOf(request.recovery, now)
     } catch (error) {
-      return Promise.reject(error)
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)))
     }
     return this.update((data) => {
       const account = data.accounts[accountId]

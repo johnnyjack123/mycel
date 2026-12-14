@@ -5,6 +5,7 @@ import { newTotpSecret, totpKeyText, totpMatches, totpUri, type Bytes } from '@m
 import { busy, type BusyButton } from '../busy'
 import { PasswordReveal } from './reveal'
 import type { KeepProblem } from './Session.js'
+import { destructive } from '../buttons.js'
 
 const ISSUER = 'Mycel'
 const SVG = 'http://www.w3.org/2000/svg'
@@ -17,12 +18,13 @@ export function renderQr(container: HTMLElement, text: string, label = 'QR code 
   const size = qr.getModuleCount()
   const margin = 4
   const total = size + 2 * margin
-  const svg = document.createElementNS(SVG, 'svg')
+  const doc = container.ownerDocument
+  const svg = doc.createElementNS(SVG, 'svg')
   svg.setAttribute('viewBox', `0 0 ${total} ${total}`)
   svg.setAttribute('shape-rendering', 'crispEdges')
   svg.setAttribute('role', 'img')
   svg.setAttribute('aria-label', label)
-  const background = document.createElementNS(SVG, 'rect')
+  const background = doc.createElementNS(SVG, 'rect')
   background.setAttribute('width', String(total))
   background.setAttribute('height', String(total))
   background.setAttribute('fill', '#ffffff')
@@ -33,7 +35,7 @@ export function renderQr(container: HTMLElement, text: string, label = 'QR code 
       if (qr.isDark(row, column)) d += `M${column + margin} ${row + margin}h1v1h-1z`
     }
   }
-  const modules = document.createElementNS(SVG, 'path')
+  const modules = doc.createElementNS(SVG, 'path')
   modules.setAttribute('d', d)
   modules.setAttribute('fill', '#000000')
   svg.appendChild(modules)
@@ -176,9 +178,7 @@ class KeepTotpModal extends Modal {
         'Turn it off: the recovery goes ahead without it, and you can set it up again with a new entry right after. Do that too if a phone with the entry was lost or stolen, even if you still have the entry elsewhere - whoever has that phone can make codes.'
       )
       .addButton((button) =>
-        button
-          .setButtonText('Turn it off')
-          .setWarning()
+        destructive(button.setButtonText('Turn it off'))
           .onClick(() => this.settle('off'))
       )
     this.contentEl.createEl('p', {

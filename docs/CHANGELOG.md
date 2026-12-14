@@ -8,6 +8,43 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.0 - released (2026-12-05)
 
+- **1.0.20** (2026-12-14, branch `fix/review-warnings`; not released) - **Obsidian's review run here first, and what it
+  warned about fixed** (asked for by the user, with the warnings the directory showed for 1.0.1).
+  - **`npm run lint:obsidian`**, in CI on every push: the community directory's ESLint and Stylelint rulesets over every
+    file git tracks, as its scanner reads a release - the configuration `obsidianmd/obsidian-workflows` runs, copied
+    unchanged into `scripts/obsidian-review/`, its tools pinned there apart from the repository's. Only
+    `eslint-plugin-obsidianmd` is newer than the action's (0.6.0 for 0.4.1, which crashes on this repository): run on
+    1.0.1, it finds what the directory listed for 1.0.1 - the console, timers, rejections and unused types to the line,
+    Node's modules nearly so - and more, which later versions of the scanner will. It fails on every error and every
+    warning not accepted in `run.mjs` with its reason. Turning a rule off by a comment is no way out: the rules refuse it
+    for theirs (`no-restricted-disable`).
+  - **What it found, fixed:**
+    - an *error* the newer rules raise (none in 1.0.1's list): four styles the merge window set to fixed values from
+      code - the rows of a passage, the height of the field written in, the drop marker shown or hidden - now classes
+      and properties of the stylesheet's (`setCssProps`);
+    - `setWarning`, deprecated since Obsidian 1.13 (31 buttons): `destructive` (`buttons.ts`) calls `setDestructive`
+      behind `requireApiVersion("1.13.0")` - looking as `setWarning` does there - and adds `mod-warning` before;
+    - the command *Moved or deleted while Mycel was not running…* named the plugin, which Obsidian shows beside it: now
+      *Moved or deleted while not syncing…*;
+    - the document of the window an element is in, not the main window's (the QR code, the settings' focus), and the
+      file explorer's marks explicitly in the main window's;
+    - the servers: their output through `print` (the process's output) instead of `console.log` (47), Node's timers
+      imported from `node:timers` (44 - `window.setTimeout` does not exist in Node), rejections always an `Error`, and the
+      control characters taken out of a backup's paths without a regular expression;
+    - the link's page: a sign-in retried with `window.setTimeout`, the service worker's timers its own (`self`), a guest
+      asked before leaving by `preventDefault` alone (`returnValue` is deprecated), and the page's frame marked by a class
+      instead of `:has()` - which Firefox before 121 does not know;
+    - stylesheets: `gap` for `column-gap`, `clip` for `clip-path`, `text-decoration` in one, `page-break-inside`.
+  - **What stays, accepted with its reason** (137 warnings, of 278 on 1.0.19): Node's modules in the servers, the
+    backup server's `fetch`, the link page's rules about Obsidian's windows (`activeDocument`, `createEl` - a browser has
+    neither), its print stylesheet's two `!important`, three underlines caniuse counts as partly supported, and the
+    settings not declared for Obsidian 1.13's settings search (that needs 1.13, and would take the place of the tabs).
+  - Verified: the review passes with no error and no warning but those; typecheck and every build; `test:merge`,
+    `test:load`, `test:sync` (the merge window's drop marker by its class), `test:rooms`, `test:link`, `test:join`,
+    `test:account`, `test:recovery`, `test:moves`, `test:rollback`, `test:timemachine`, `test:security`, `test:replace`,
+    `test:backup` with restic, `test:vault` and `test:folders` against a scratch server; the link page's frame (bar, explorer
+    and note at full height, on a phone too, and for print) looked at in a headless Edge.
+
 - **1.0.19** (2026-12-14, branch `fix/web-brackets`; not released) - **The Shared tab froze Obsidian; brackets pair on a
   link's page** (found and asked for by the user on 1.0.18).
   - **Obsidian froze whole** as soon as the Shared tab had its first answer from the server: the rows stayed at "Asking

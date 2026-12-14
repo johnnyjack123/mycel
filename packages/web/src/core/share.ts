@@ -27,16 +27,16 @@ export interface GuestIdentity {
 
 /** What a guest's page needs to know of its connection. */
 export interface ShareEvents {
-  status?(status: SocketStatus): void
+  status?: (status: SocketStatus) => void
   /** The link was revoked or ran out: the socket stays closed. */
-  ended?(): void
+  ended?: () => void
   /** The server took the room's keys away from the link - the same for the guest. */
-  revoked?(): void
+  revoked?: () => void
   /**
    * The server holds another log of a room than this browser stood on - restored from a backup, most likely (invariant
    * 19). Nothing of the guest's is sent until they chose: their version as Markdown, then the server's (1.0.10).
    */
-  diverged?(room: string): void
+  diverged?: (room: string) => void
 }
 
 /**
@@ -570,7 +570,7 @@ function signInAgain(session: LinkSession, socket: () => VaultSocket, events: Sh
     () => socket().reconnect(true),
     (error: unknown) => {
       if (error instanceof LinkRefusedError) events.ended?.()
-      else setTimeout(() => signInAgain(session, socket, events), SIGN_IN_AGAIN_MS)
+      else window.setTimeout(() => signInAgain(session, socket, events), SIGN_IN_AGAIN_MS)
     }
   )
 }

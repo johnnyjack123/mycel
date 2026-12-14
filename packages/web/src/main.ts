@@ -76,7 +76,14 @@ function guestIdentity(): GuestIdentity {
   return { name: (stored(NAME_KEY) ?? '').slice(0, NAME_MAX), color }
 }
 
+/** The page as a frame, as Obsidian's window is - a bar on top, explorer and note beside each other, each scrolled on its own. */
+function frame(root: HTMLElement, ...children: Node[]): void {
+  root.classList.add('is-framed')
+  root.replaceChildren(...children)
+}
+
 function message(root: HTMLElement, title: string, text: string, actions: Children = []): void {
+  root.classList.remove('is-framed')
   root.replaceChildren(
     el('main', { cls: 'mycel-message' }, [el('h1', { text: title }), el('p', { text }), el('div', { cls: 'mycel-actions' }, actions), vaultLink()])
   )
@@ -170,7 +177,7 @@ function showVault(root: HTMLElement, vault: GuestVault | null): void {
   )
   // Nothing else to see here: on a phone the list is open at once.
   layout.el.dataset.explorer = 'open'
-  root.replaceChildren(bar, layout.el)
+  frame(root, bar, layout.el)
   layout.placed()
 }
 
@@ -715,8 +722,8 @@ function nameField(field: HTMLInputElement | null, identity: GuestIdentity, chan
 function askBeforeLeaving(unsent: () => boolean): void {
   window.addEventListener('beforeunload', (event) => {
     if (!unsent()) return
+    // Every browser of the last years asks on this alone; `returnValue`, for those before, is deprecated.
     event.preventDefault()
-    event.returnValue = ''
   })
 }
 
@@ -802,7 +809,7 @@ async function showNote(root: HTMLElement, vault: GuestVault | null, session: Li
   const page = pageBar(title, mayEdit, () => share?.unsent === true, () => waitingText(share?.persisted ?? false, null), menu, [layout.toggle])
   const editor = el('div', { cls: 'mycel-editor' })
   layout.pane.append(editor)
-  root.replaceChildren(page.bar, page.offline, page.banner, layout.el)
+  frame(root, page.bar, page.offline, page.banner, layout.el)
   layout.placed()
   printName = () => noteName(title)
   let hasEnded = false
@@ -910,7 +917,7 @@ async function showFolder(root: HTMLElement, vault: GuestVault | null, session: 
   page.bar.classList.add('mycel-folder-bar')
   const explorer = layout.explorer.inner
   const pane = layout.pane
-  root.replaceChildren(page.bar, page.offline, page.banner, layout.el)
+  frame(root, page.bar, page.offline, page.banner, layout.el)
   layout.placed()
   // Ended, the folder stays as it was for reading - nothing new is made or renamed in it.
   let editing = mayEdit

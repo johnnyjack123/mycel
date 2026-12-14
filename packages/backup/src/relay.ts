@@ -1,3 +1,4 @@
+import { setTimeout, clearTimeout } from 'node:timers'
 import type { RelayFrame } from '@mycel/shared'
 import { log } from './log.js'
 import { explainUnreachable } from './probe.js'

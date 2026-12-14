@@ -681,10 +681,10 @@ check(
   const marker = board.contentEl.querySelector<HTMLElement>('.mycel-merge-drop')
   check(
     document.querySelector('.mycel-merge-ghost')?.textContent === '7 lines' &&
-      marker?.style.display === 'block' &&
+      marker?.classList.contains('is-shown') === true &&
       board.contentEl.querySelectorAll('.mycel-merge-line.is-theirs.is-dragging').length === 7,
     'dragging one of them carries all seven, a line drawn where they would go',
-    { ghost: document.querySelector('.mycel-merge-ghost')?.textContent, marker: marker?.style.display }
+    { ghost: document.querySelector('.mycel-merge-ghost')?.textContent, marker: marker?.className }
   )
   pointer('pointerup', document, 0)
   await delay(5)

@@ -1,4 +1,5 @@
 import { App, Modal, Setting } from 'obsidian'
+import { destructive } from '../buttons.js'
 
 /**
  * A friend code with other keys for a contact who, as far as this account knows, did not replace theirs (0.9.45, audit
@@ -29,9 +30,7 @@ export class NewKeysModal extends Modal {
     new Setting(contentEl)
       .addButton((button) => button.setButtonText('Cancel').onClick(() => this.close()))
       .addButton((button) =>
-        button
-          .setButtonText(`It is from ${contactName}: take it`)
-          .setWarning()
+        destructive(button.setButtonText(`It is from ${contactName}: take it`))
           .onClick(() => {
             this.decided = true
             this.decide(true)

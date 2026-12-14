@@ -1,6 +1,7 @@
 import { App, Modal, Setting } from 'obsidian'
 import { Notice } from '../notices.js'
 import { busy } from '../busy'
+import { destructive } from '../buttons.js'
 
 export interface UnknownMembersQuestion {
   /** The note's path or the folder's, as the user knows it. */
@@ -58,9 +59,7 @@ export class UnknownMembersModal extends Modal {
     const account = accounts[0]
     if (remove && accounts.length === 1 && account) {
       buttons.addButton((button) => {
-        button
-          .setButtonText(`Remove it from the ${kind}`)
-          .setWarning()
+        destructive(button.setButtonText(`Remove it from the ${kind}`))
           .onClick(() =>
             void busy(button, async () => {
               try {

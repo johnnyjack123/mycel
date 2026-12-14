@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import type { Writable } from 'node:stream'
+import { setTimeout, clearTimeout } from 'node:timers'
 import type { KeepPolicy } from '@mycel/shared'
 import { networkProblem } from './network.js'
 
@@ -136,7 +137,7 @@ export class Restic {
       if (!options.input) child.stdin.end()
       const stdout: Buffer[] = []
       let stderr = ''
-      let failed: unknown = null
+      let failed: Error | null = null
       child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk))
       child.stderr.on('data', (chunk: Buffer) => {
         stderr += chunk.toString('utf8')
@@ -165,7 +166,7 @@ export class Restic {
         options.input(stdin).then(
           () => stdin.end(),
           (error: unknown) => {
-            failed = error
+            failed = error instanceof Error ? error : new Error(String(error))
             child.kill('SIGKILL')
           }
         )

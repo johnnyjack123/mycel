@@ -1,0 +1,14 @@
+{
+  "name": "mycel-obsidian-review",
+  "private": true,
+  "type": "module",
+  "description": "The checks Obsidian's community directory runs on every release, run here first (npm run lint:obsidian).",
+  "dependencies": {
+    "eslint": "9.39.5",
+    "eslint-plugin-obsidianmd": "0.6.0",
+    "stylelint": "17.6.0",
+    "stylelint-no-unsupported-browser-features": "8.1.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0"
+  }
+}

@@ -13,12 +13,13 @@
 import { rm } from 'node:fs/promises'
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout } from 'node:timers'
 import { isHexId } from '@mycel/shared'
 import pkg from '../package.json' with { type: 'json' }
 import { backupRouteKeys } from '@mycel/shared/crypto'
 import { writable } from './config.js'
 import { Invites } from './invites.js'
-import { log } from './log.js'
+import { log, print } from './log.js'
 import { allowedHosts } from './network.js'
 import { startBackupServer } from './server.js'
 import { checkRelay } from './probe.js'
@@ -80,10 +81,10 @@ async function main(argv: string[]): Promise<number> {
     case 'invite': {
       const label = rest.join(' ')
       const { code, invite } = await invites.create(label)
-      console.log(`Invitation${label ? ` for ${label}` : ''}, valid until ${day(invite.expiresAt)}, once:`)
-      console.log(`  ${code}`)
-      console.log('In Obsidian: Settings -> Mycel -> Backups -> Connect a backup server, with this invitation.')
-      console.log('Whoever enters it connects a vault of theirs to this backup server; pass it on as you would a password.')
+      print(`Invitation${label ? ` for ${label}` : ''}, valid until ${day(invite.expiresAt)}, once:`)
+      print(`  ${code}`)
+      print('In Obsidian: Settings -> Mycel -> Backups -> Connect a backup server, with this invitation.')
+      print('Whoever enters it connects a vault of theirs to this backup server; pass it on as you would a password.')
       // The running backup server takes it up from the data folder and registers it at the sync server; wait for that.
       const routeId = (await backupRouteKeys(Invites.secretOf(invite))).routeId
       const deadline = Date.now() + INVITE_WAIT_MS
@@ -93,62 +94,62 @@ async function main(argv: string[]): Promise<number> {
         status = await readStatus(dataDir)
       }
       if (status?.registered.includes(routeId)) {
-        console.log(`The backup server answers it at ${status.server} - it can be used now.`)
+        print(`The backup server answers it at ${status.server} - it can be used now.`)
         return 0
       }
-      console.log('')
-      console.log('BUT: the backup server does not answer it at the sync server yet, so connecting with it fails now.')
-      for (const line of diagnose(status)) console.log(`  ${line}`)
+      print('')
+      print('BUT: the backup server does not answer it at the sync server yet, so connecting with it fails now.')
+      for (const line of diagnose(status)) print(`  ${line}`)
       return 0
     }
     case 'check': {
       // From this container, now, whatever the running backup server last saw.
       const server = env.MYCEL_SERVER?.trim() ?? ''
-      console.log(`backup server ${pkg.version}, sync server: ${server || '(MYCEL_SERVER is not set)'}`)
+      print(`backup server ${pkg.version}, sync server: ${server || '(MYCEL_SERVER is not set)'}`)
       if (!server) return 1
       const checked = await checkRelay(server)
-      for (const line of checked.lines) console.log(`  ${line}`)
+      for (const line of checked.lines) print(`  ${line}`)
       if (checked.ok) {
-        console.log('The relay takes this backup server at that address. If "status" still says NOT connected, the running')
-        console.log('backup server has another address or is older: docker compose up -d after changing .env or pulling.')
+        print('The relay takes this backup server at that address. If "status" still says NOT connected, the running')
+        print('backup server has another address or is older: docker compose up -d after changing .env or pulling.')
         return 0
       }
-      for (const line of SAME_HOST) console.log(line)
+      for (const line of SAME_HOST) print(line)
       return 1
     }
     case 'status': {
       const status = await readStatus(dataDir)
-      for (const line of describeStatus(status)) console.log(line)
+      for (const line of describeStatus(status)) print(line)
       const open = await invites.open()
-      console.log(`invitations waiting: ${open.length}`)
+      print(`invitations waiting: ${open.length}`)
       for (const invite of open) {
         const routeId = status?.invites[invite.id]
         const answered = routeId !== undefined && status?.registered.includes(routeId) === true
-        console.log(`  ${invite.id}  ${invite.label || '-'}  valid until ${day(invite.expiresAt)}  ${answered ? 'answered' : 'NOT answered'}`)
+        print(`  ${invite.id}  ${invite.label || '-'}  valid until ${day(invite.expiresAt)}  ${answered ? 'answered' : 'NOT answered'}`)
       }
-      console.log(`vaults connected: ${(await listVaults(dataDir)).length}`)
+      print(`vaults connected: ${(await listVaults(dataDir)).length}`)
       return 0
     }
     case 'invites': {
       const open = await invites.open()
-      if (open.length === 0) console.log('no invitation waits')
-      for (const invite of open) console.log(`${invite.id}  ${invite.label || '-'}  made ${day(invite.createdAt)}  valid until ${day(invite.expiresAt)}`)
+      if (open.length === 0) print('no invitation waits')
+      for (const invite of open) print(`${invite.id}  ${invite.label || '-'}  made ${day(invite.createdAt)}  valid until ${day(invite.expiresAt)}`)
       return 0
     }
     case 'revoke': {
       const id = rest[0] ?? ''
       const removed = await invites.remove(id)
-      console.log(removed ? `invitation ${id} withdrawn` : `no invitation ${id}`)
+      print(removed ? `invitation ${id} withdrawn` : `no invitation ${id}`)
       return removed ? 0 : 1
     }
     case 'vaults': {
       const vaults = await listVaults(dataDir)
-      if (vaults.length === 0) console.log('no vault is connected')
+      if (vaults.length === 0) print('no vault is connected')
       for (const vault of vaults) {
         const last = vault.lastRun ? `last backup ${day(vault.lastRun.at)} ${vault.lastRun.ok ? 'ok' : 'failed'}` : 'no backup yet'
-        console.log(`${vault.vaultId}  "${vault.vaultName}" of ${vault.accountName || '?'} (account ${vault.accountId})  invitation ${vault.label || '-'}  connected ${day(vault.pairedAt)}  ${last}`)
+        print(`${vault.vaultId}  "${vault.vaultName}" of ${vault.accountName || '?'} (account ${vault.accountId})  invitation ${vault.label || '-'}  connected ${day(vault.pairedAt)}  ${last}`)
         // The decrypted copy is there only while the vault's task keeps one; a cloud repository is not here at all.
-        console.log(`    encrypted/${vault.vaultId}  decrypted/${vault.decryptedFolder}`)
+        print(`    encrypted/${vault.vaultId}  decrypted/${vault.decryptedFolder}`)
       }
       return 0
     }
@@ -160,14 +161,14 @@ async function main(argv: string[]): Promise<number> {
       }
       // The running backup server notices its folder gone within seconds.
       await rm(join(dataDir, 'vaults', vaultId), { recursive: true, force: true })
-      console.log(`${vaultId} is disconnected: its keys and cache are gone, its repository and decrypted copy stay.`)
+      print(`${vaultId} is disconnected: its keys and cache are gone, its repository and decrypted copy stay.`)
       return 0
     }
     case undefined:
     case 'run':
       break
     default:
-      console.log(USAGE)
+      print(USAGE)
       return command === 'help' || command === '--help' ? 0 : 1
   }
 

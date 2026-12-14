@@ -11,6 +11,7 @@ import {
 } from '../sync/Rollback.js'
 import { VaultLockedError } from '../sync/VaultLock.js'
 import { log } from '../log.js'
+import { destructive } from '../buttons.js'
 
 // Taking a moment the Time Machine shows over, for the vault or one folder:
 // what changes, the backups and the copy first, then the rollback. The work
@@ -220,9 +221,7 @@ export class ApplyModal extends Modal {
     new Setting(contentEl)
       .addButton((button) => button.setButtonText('Cancel').onClick(() => this.close()))
       .addButton((button) =>
-        button
-          .setButtonText('Roll back')
-          .setWarning()
+        destructive(button.setButtonText('Roll back'))
           .onClick(
             () =>
               void busy(button, async () => {
@@ -257,9 +256,7 @@ export class ApplyModal extends Modal {
     new Setting(contentEl)
       .addButton((button) => button.setButtonText('Cancel').onClick(() => this.close()))
       .addButton((button) =>
-        button
-          .setButtonText('Roll back without that backup')
-          .setWarning()
+        destructive(button.setButtonText('Roll back without that backup'))
           .onClick(() => void busy(button, () => this.apply(plan, backups, true)))
       )
   }

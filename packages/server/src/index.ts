@@ -2,6 +2,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { loadConfig, loadEnvFile } from './config.js'
 import { startServer } from './server.js'
+import { print } from './print.js'
 
 /**
  * Whether the server can write its data folder - a file written and removed.
@@ -34,7 +35,7 @@ if (unwritable) {
   process.exit(1)
 }
 const server = await startServer(config)
-if (envFile) console.info(`[mycel] settings from ${envFile}`)
+if (envFile) print(`[mycel] settings from ${envFile}`)
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {

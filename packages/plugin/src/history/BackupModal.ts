@@ -3,6 +3,7 @@ import { Notice } from '../notices.js'
 import type { BackupRecord, BackupStore } from '../sync/BackupStore'
 import { busy } from '../busy.js'
 import { log } from '../log.js'
+import { destructive } from '../buttons.js'
 
 // Backups live in the plugin folder, which keeps them out of search and the
 // graph but also out of sight. This makes them reachable without a file
@@ -90,9 +91,7 @@ export class BackupModal extends Modal {
       contentEl.createEl('h4', { text: `${selected.note} (${selected.kind})` })
       contentEl.createEl('pre', { cls: 'mycel-history-preview' }).setText(this.preview.slice(0, 5_000))
       new Setting(contentEl).addButton((button) =>
-        button
-          .setButtonText('Write this back to the note')
-          .setWarning()
+        destructive(button.setButtonText('Write this back to the note'))
           .onClick(() =>
             busy(button, () => this.restore(selected)).catch((error: unknown) => {
               log.error('writing a backup back failed', error)

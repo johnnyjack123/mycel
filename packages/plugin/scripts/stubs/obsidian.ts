@@ -99,6 +99,18 @@ export function installDomHelpers(): void {
   proto.setCssStyles = function (this: HTMLElement, styles: Record<string, string>) {
     Object.assign(this.style, styles)
   }
+  proto.setCssProps = function (this: HTMLElement, props: Record<string, string>) {
+    for (const [name, value] of Object.entries(props)) this.style.setProperty(name, value)
+  }
+  const node = Node.prototype as unknown as Record<string, unknown>
+  node.instanceOf = function (this: Node, type: abstract new () => unknown) {
+    return this instanceof type
+  }
+}
+
+/** Every Obsidian the tests stand for is current. */
+export function requireApiVersion(_version: string): boolean {
+  return true
 }
 
 /** A desktop, as the tests run. */
@@ -214,8 +226,8 @@ export class ButtonComponent {
     return this
   }
 
-  setWarning(): this {
-    this.buttonEl.classList.add('mod-warning')
+  setDestructive(): this {
+    this.buttonEl.classList.add('mod-destructive')
     return this
   }
 
