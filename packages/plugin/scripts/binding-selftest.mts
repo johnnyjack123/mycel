@@ -1047,5 +1047,90 @@ check(
   front.destroy()
 }
 
+// Brackets close themselves on the link page, as Obsidian's "Auto pair brackets" does (1.0.19): typed through the
+// page's own editor, as CodeMirror hands it what is typed - its input handlers first.
+{
+  const { NoteView } = await import('../../web/src/view/noteView.js')
+  const doc = new Y.Doc()
+  const text = doc.getText('note')
+  const host = document.createElement('div')
+  document.body.append(host)
+  const page = new NoteView(host, text, { awareness: null, readOnly: false, mode: 'source' })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  const view = page.view
+  const type = (typed: string): void => {
+    const { from, to } = view.state.selection.main
+    const plain = () => view.state.update({ changes: { from, to, insert: typed }, selection: { anchor: from + typed.length }, userEvent: 'input.type' })
+    if (!view.state.facet(EditorView.inputHandler).some((handler) => handler(view, from, to, typed, plain))) view.dispatch(plain())
+  }
+  const at = (): number => view.state.selection.main.head
+  type('(')
+  type('[')
+  type('{')
+  check(view.state.doc.toString() === '([{}])' && at() === 3, 'an opening bracket brings its closing one, the cursor between', view.state.doc.toString())
+  type('}')
+  check(view.state.doc.toString() === '([{}])' && at() === 4, 'a closing bracket typed where it stands is typed over')
+  view.dispatch({ selection: { anchor: 3 } })
+  view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }))
+  check(view.state.doc.toString() === '([])', 'a Backspace between a pair takes both', view.state.doc.toString())
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'say ' }, selection: { anchor: 4 } })
+  type('"')
+  type("'")
+  check(view.state.doc.toString() === `say "'`, 'quotes stay single: in prose they are apostrophes as often as not', view.state.doc.toString())
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'a word' }, selection: { anchor: 2, head: 6 } })
+  type('[')
+  check(view.state.doc.toString() === 'a [word]', 'a bracket typed over a selection wraps it', view.state.doc.toString())
+  check(text.toString() === view.state.doc.toString(), 'what the brackets typed reaches the note', text.toString())
+  view.destroy()
+  host.remove()
+}
+
+// The settings' Shared tab, drawn by its own code (1.0.19). Every component of Obsidian's chains through a `then` of
+// its own, so a promise resolved with one resolves it with itself, in a microtask, forever: the tab's rows waited on
+// the server's answer and returned the row from it, and Obsidian froze whole (1.0.18).
+{
+  const { Setting } = await import('obsidian')
+  const { MycelSettingTab } = await import('../src/settings.js')
+  type Chain = (this: unknown, run: (setting: unknown) => unknown) => unknown
+  const proto = Setting.prototype as unknown as { then: Chain }
+  const chained = proto.then
+  let resolvedWith = 0
+  proto.then = function (run) {
+    resolvedWith += 1
+    // A promise spinning on it would hold this test for good: a few rounds, then it is stopped and counted.
+    if (resolvedWith > 20) throw new Error('a promise resolves itself with a setting, forever')
+    return chained.call(this, run)
+  }
+  const note = { kind: 'note' as const, id: 'doc-plan', path: 'Plan.md', owner: null, role: null }
+  const folder = { kind: 'folder' as const, id: 'fld-x', path: 'Projects/X', owner: null, role: null }
+  const theirs = { kind: 'note' as const, id: 'doc-ref', path: 'Shared/Ref.md', owner: 'acc-pia', role: 'write' as const }
+  const plugin = {
+    settings: { username: 'olga' },
+    manifest: { version: 'test' },
+    refreshAccount: async () => undefined,
+    checkDeleted: async () => undefined,
+    sharedOverview: () => ({ mine: [folder, note], theirs: [theirs] }),
+    accessOf: async (item: { id: string }) =>
+      item.id === note.id
+        ? { members: [{ account: 'acc-pia', role: 'write' }], links: [{ linkId: 'l1', role: 'read', made: 1, expires: null, lastUsed: null }] }
+        : { members: [{ account: 'acc-quinn', role: 'read' }], links: [] },
+    contactName: (account: string) => ({ 'acc-pia': 'Pia', 'acc-quinn': 'Quinn' })[account] ?? account,
+    backupsOf: () => null,
+    openIncoming: () => undefined,
+    manageShare: () => undefined,
+    openSharedNote: () => undefined
+  }
+  const settingsTab = new MycelSettingTab({} as never, plugin as never)
+  ;(settingsTab as unknown as { tab: string }).tab = 'shares'
+  settingsTab.display()
+  for (let round = 0; round < 5; round += 1) await new Promise((resolve) => setTimeout(resolve, 0))
+  const rows = Array.from(settingsTab.containerEl.querySelectorAll<HTMLElement>('.setting-item'))
+  const desc = (name: string): string | undefined => rows.find((row) => row.dataset.name === name)?.dataset.desc
+  check(resolvedWith === 0, 'no row of the Shared tab reaches a promise: Obsidian would spin on it for good', resolvedWith)
+  check(desc('Plan') === 'Pia can edit. A link to read, never ends.' && desc('Projects/X/') === 'Quinn can read.', 'each share says who has it once the server answered', rows.map((row) => row.dataset.desc))
+  check(desc('Shared/Ref') === "Pia's - you can edit.", "someone else's share says whose it is")
+  proto.then = chained
+}
+
 console.log(failures.length === 0 ? '\nALL PASS' : `\n${failures.length} FAILED: ${failures.join(', ')}`)
 process.exit(failures.length === 0 ? 0 : 1)

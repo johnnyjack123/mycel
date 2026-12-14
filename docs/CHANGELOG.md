@@ -8,6 +8,30 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.0 - released (2026-12-05)
 
+- **1.0.19** (2026-12-14, branch `fix/web-brackets`; not released) - **The Shared tab froze Obsidian; brackets pair on a
+  link's page** (found and asked for by the user on 1.0.18).
+  - **Obsidian froze whole** as soon as the Shared tab had its first answer from the server: the rows stayed at "Asking
+    the server who has it…", nothing could be clicked, and the window took a whole processor core until it was ended.
+    The cause, found with the user's stack trace (DevTools paused in the frozen window, Obsidian 1.15.1): every component
+    of Obsidian's - `Setting`, `ButtonComponent` and the others - has a `then(cb)` that calls `cb(this)` for chaining
+    (since 0.9.7, in its typings too), so to JavaScript each is a thenable. The row's callback was `(access) =>
+    row.setDesc(…)`, which returns the row; the promise took it for a promise and resolved with it, which called its
+    `then`, which handed the row back - in a microtask, forever, so nothing else ever ran, not even drawing the answer.
+    The callback returns nothing now.
+  - **The same mistake anywhere is caught before a build** (`scripts/thenable-check.mjs`, part of the plugin's
+    `typecheck` and so of CI; alone `npm run lint:thenables`): through TypeScript's types it finds every component of
+    Obsidian's returned from a `.then`, `.catch` or `.finally` callback or an async function, awaited, handed to a
+    `resolve` or `Promise.all`. It found that row and nothing else in the plugin. TypeScript says nothing about it.
+  - `test:sync` draws the Shared tab by its own code in jsdom with the stubs' components chaining as Obsidian's do, and
+    checks no row reaches a promise and each says who has it once the server answered. Checked by putting the bug back:
+    the check stops the spin after a few rounds and the suite fails with "a promise resolves itself with a setting,
+    forever" (before, it would have hung); the scanner names `settings.ts` and the line.
+  - **Brackets pair on a link's page**, as Obsidian's "Auto pair brackets" does: `(`, `[` and `{` bring their closing
+    one, the cursor between - `[[` gives `[[]]` -, a closing one typed where it stands is typed over, a Backspace
+    between an empty pair takes both, and a selection is wrapped. CodeMirror's `closeBrackets` (`@codemirror/autocomplete`
+    6.20.4), for those three only - a quote in prose is an apostrophe as often as not; like it, a bracket typed right in
+    front of a word stays alone. `test:sync` types through the page's own editor as CodeMirror hands it what is typed.
+
 - **1.0.18** (2026-12-13, branch `feat/shared-overview`; not released) - **Everything shared, in one place** (asked for by
   the user after trying 1.0.16; they chose their own shares and those shared with them).
   - A tab **Shared** in the settings, after Contacts. *Shared by you*: every note and folder of this account's that

@@ -846,8 +846,12 @@ export class MycelSettingTab extends PluginSettingTab {
     for (const item of overview.mine) {
       const row = this.sharedRow(containerEl, item)
       row.setDesc('Asking the server who has it…')
+      // Never return the row from here: a Setting has a `then` of its own, so the promise took it for one and resolved
+      // it with itself, forever - Obsidian froze (1.0.18; `npm run lint:thenables`).
       this.accessOf(item).then(
-        (access) => row.setDesc(describeAccess(access, nameOf)),
+        (access) => {
+          row.setDesc(describeAccess(access, nameOf))
+        },
         (error: unknown) => {
           log.warn(`${item.path}: listing who has it failed`, error)
           row.setDesc('Could not ask the server who has it.')

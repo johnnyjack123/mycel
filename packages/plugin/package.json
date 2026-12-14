@@ -1,13 +1,14 @@
 {
   "name": "@mycel/plugin",
-  "version": "1.0.18",
+  "version": "1.0.19",
   "private": true,
   "type": "module",
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "tsc -p tsconfig.json && node esbuild.config.mjs production",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && node scripts/thenable-check.mjs",
+    "lint:thenables": "node scripts/thenable-check.mjs",
     "test:merge": "tsx scripts/merge-selftest.mts",
     "test:socket": "tsx --tsconfig scripts/tsconfig.json scripts/socket-selftest.mts",
     "test:sync": "tsx --tsconfig scripts/tsconfig.json scripts/binding-selftest.mts",

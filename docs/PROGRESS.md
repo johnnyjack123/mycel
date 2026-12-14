@@ -2,7 +2,7 @@
 
 _Last updated: 2026-12-10 · **1.0.0 is released** (tagged `1.0.0`), 1.0.1 for the community directory's review. 0.9 - hardening and the security audits - was
 built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found from
-now on are fixed as they come (the user). Current version: **1.0.18** on `main`; released: **1.0.1**. A release is made from a
+now on are fixed as they come (the user). Current version: **1.0.19** on `main`; released: **1.0.1**. A release is made from a
 minor version alone (the user, 2026-12-06): the next is 1.1.0, after its audit._
 
 ## Where we are
@@ -84,6 +84,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.7 | 12-08 | Moves nobody saw (`docs/MOVES.md`): a note or file moved while Mycel was not running found by name at every start, held, and asked about - kept here or at the server's place, deleted, or brought back; pairs in the joining window; both last changes shown everywhere. |
 | 1.0.8 | 12-09 | Excluded notes and files listed under This device too, folded per exclusion. |
 | 1.0.9 | 12-10 | Found by the user on an iPad (1.0.1), the cause confirmed with them: the system closed the device's databases while the joining window waited two days, and the device never joined. A lost database is noticed, the sync started anew or a window says to restart Obsidian; a choice carried on keeps its moved pairs; a failed start names its reason. |
+| 1.0.19 | 12-14 | Found by the user, the cause pinned down with their stack trace: the Shared tab froze Obsidian - a row returned from a promise's callback, and Obsidian's components are thenables; a check in CI finds that anywhere. Asked for by them: brackets pair on a link's page. |
 | 1.0.18 | 12-13 | Asked for by the user: a tab *Shared* in the settings lists every note and folder of the vault that is shared - the user's own with who has them, people and links, then what others share with them -, each with *Access…*. |
 | 1.0.17 | 12-13 | Asked for by the user: a link's page renders a note as Obsidian does - live preview, source and reading view in a three-dots menu, formulas through KaTeX as MathML, links between a folder's notes; the shares of the browser in an explorer at the left instead of a page of their own; room above the first line for a caret's name; a guest sees the owner's caret at once. |
 | 1.0.16 | 12-11 | Found by the user on a link's page: the owner's caret is sent again in a note unshared and shared again (a link revoked, another made); the page says it was updated only when it runs an older build; download and print in a menu at the bar's top right; the guest's own caret no longer black on the dark page. |
@@ -189,6 +190,9 @@ What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newes
 The user tries 1.0.6 to 1.0.8 on a temporary server of the newest image (`edge`) first, never their productive one
 (2026-12-09). Their productive devices run only the release from the community directory (2026-12-10): 1.0.9 and the
 stages of 1.1 are tried together, before the audit before 1.1.0, so 1.1.0 brings the fixes out soon.
+- **1.0.19:** Settings → Mycel → *Shared* again (it froze Obsidian in 1.0.18): each line says who has the share within a
+  moment, Obsidian stays usable. On a link's page that may edit: `(`, `[`, `{` and `[[` pair, typing the closing one
+  over it, Backspace between a pair, a word selected and bracketed.
 - **1.0.18:** Settings → Mycel → *Shared*: the notes and folders you share, with who can edit or read and each link's end;
   what others share with you below. *Open* a note, *Access…* - remove someone or revoke a link there, and the line
   changes once the window closes. On a phone too.

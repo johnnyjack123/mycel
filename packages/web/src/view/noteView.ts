@@ -2,6 +2,7 @@ import type * as Y from 'yjs'
 import type { Awareness } from 'y-protocols/awareness'
 import { Compartment, EditorState, type Extension } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
+import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { editorSyncExtension, type EditorSession, type EditorSyncHost, type NoteRef } from '../../../plugin/src/editor/binding.js'
 import { markdownSupport } from './markdown.js'
@@ -84,7 +85,9 @@ export class NoteView {
       EditorView.lineWrapping,
       markdownSupport(),
       history(),
-      keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+      // As Obsidian's "Auto pair brackets": the closing one comes along, is typed over, and goes with a Backspace.
+      closeBrackets(),
+      keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
       editorSyncExtension(sync, () => note),
       this.shown.of(this.modeExtension(this.modeNow))
     ]

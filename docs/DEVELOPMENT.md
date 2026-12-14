@@ -94,6 +94,10 @@ releases and images follow once all of them passed. A suite that is added goes i
   The review reads the whole repository, the servers' code too, as if it ran in Obsidian: their warnings about Node's
   modules, timers and the console are expected. Never a `<style>` element (`RuleSheet` for rules made at run time), and
   no API newer than `minAppVersion` (each has its `@since` in `obsidian.d.ts`).
+- **Never let one of Obsidian's components reach a promise.** `Setting`, `ButtonComponent` and the others chain through
+  a `then(cb)`, which makes each a thenable: returned from a `.then` callback or an async function, or awaited, it
+  resolves itself with itself forever, and Obsidian freezes (1.0.18). The plugin's `npm run typecheck` runs
+  `scripts/thenable-check.mjs`, which finds it through TypeScript's types (`npm run lint:thenables` alone).
 
 ## How it works
 
