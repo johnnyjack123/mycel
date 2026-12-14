@@ -162,6 +162,12 @@ export class DropdownComponent {
     parent.appendChild(this.selectEl)
   }
 
+  /** As Obsidian's components chain - which makes each a thenable (`scripts/thenable-check.mjs`). */
+  then(run: (component: this) => unknown): this {
+    run(this)
+    return this
+  }
+
   addOption(value: string, display: string): this {
     const option = document.createElement('option')
     option.value = value
@@ -191,6 +197,11 @@ export class ButtonComponent {
   constructor(parent: HTMLElement) {
     this.buttonEl = document.createElement('button')
     parent.appendChild(this.buttonEl)
+  }
+
+  then(run: (component: this) => unknown): this {
+    run(this)
+    return this
   }
 
   setButtonText(text: string): this {
@@ -233,6 +244,11 @@ export class Setting {
     parent.appendChild(this.settingEl)
   }
 
+  then(run: (setting: this) => unknown): this {
+    run(this)
+    return this
+  }
+
   setName(name: string): this {
     this.settingEl.setAttribute('data-name', name)
     return this
@@ -243,9 +259,55 @@ export class Setting {
     return this
   }
 
+  setHeading(): this {
+    this.settingEl.classList.add('setting-item-heading')
+    return this
+  }
+
   addButton(build: (button: ButtonComponent) => unknown): this {
     build(new ButtonComponent(this.settingEl))
     return this
+  }
+}
+
+// --- the settings tab, for a test that draws one in jsdom (`installDomHelpers` first) -------------
+
+export class TextComponent {
+  readonly inputEl: HTMLInputElement
+
+  constructor(parent: HTMLElement) {
+    this.inputEl = document.createElement('input')
+    parent.appendChild(this.inputEl)
+  }
+
+  then(run: (component: this) => unknown): this {
+    run(this)
+    return this
+  }
+}
+
+export class TextAreaComponent {
+  readonly inputEl: HTMLTextAreaElement
+
+  constructor(parent: HTMLElement) {
+    this.inputEl = document.createElement('textarea')
+    parent.appendChild(this.inputEl)
+  }
+
+  then(run: (component: this) => unknown): this {
+    run(this)
+    return this
+  }
+}
+
+export class PluginSettingTab {
+  readonly containerEl: HTMLElement
+
+  constructor(
+    readonly app: unknown,
+    readonly plugin: unknown
+  ) {
+    this.containerEl = document.createElement('div')
   }
 }
 

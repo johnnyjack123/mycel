@@ -1087,7 +1087,8 @@ pictures and offline, in 1.0.10; stage 5, export, in 1.0.11).
   preview, the source and the reading view in the three-dots menu (`view/livePreview.ts`, one `StateField` for the
   whole note, its widgets built with the DOM's methods), formulas through KaTeX as MathML only (`view/math.ts`; its
   letters' looks written as Unicode letters, `trust: false`). The marks under the cursor show only while the editor
-  has the focus. A link to another note of a folder opens it (`OpenFolder.resolveNote`).
+  has the focus. A link to another note of a folder opens it (`OpenFolder.resolveNote`). Brackets pair as Obsidian's
+  do (1.0.19, CodeMirror's `closeBrackets`, round, square and curly only).
 - **A link that may edit** gets every epoch's key with the owner's writer certificate for its signing key
   (`Sharing.linkRecipients`, by the record's role, which never changes - another role is another link). The page
   types through the plugin's own binding (`editorSyncExtension`, with an Obsidian `createSpan` for it,
@@ -1204,7 +1205,7 @@ covered, and all of it must stay green.
 npm run test:merge     # merge/reconcile/identity and the crypto — no server, no DOM
 npm run test:load      # the built bundle imports, onload/start/unload run, a disconnect carried on at the start, a deleted vault's kept session at the start, Obsidian stubbed; current and versioned
 npm run test:rooms     # accounts, access, epochs, sharing, compaction, restart, a vault deleted and cleared — in-process
-npm run test:sync      # the editor binding in real CodeMirror, jsdom, in-process relay; the merge window in jsdom, lines dragged in it too; the moves window, both versions side by side, the joining window's moved pairs; the link page's live preview and reading view
+npm run test:sync      # the editor binding in real CodeMirror, jsdom, in-process relay; the merge window in jsdom, lines dragged in it too; the moves window, both versions side by side, the joining window's moved pairs; the link page's live preview and reading view, its brackets pairing; the settings' Shared tab
 npm run test:recovery  # a server that lost its data, one restored from a backup, cleaning up blobs — in-process server
 npm run test:account   # the account with real devices: signing the other devices out, the recovery code (and checking one without spending it), 2FA, a vault deleted on the server — in-process server
 npm run test:rollback  # rolling a vault or folder back from the history, the gate, undoing it, swaps on other devices, the Time Machine's timeline — in-process server
@@ -1351,6 +1352,12 @@ gone, a laptop asleep and a phone in the background (in `test:socket` a proxy sw
   way in `Dockerfile.backup` (1.75.1) and runs only in the image.
 - **`main.js` is CommonJS inside a `"type": "module"` package.** Obsidian
   evaluates it itself; Node needs a `.cjs` copy (see `load-selftest.mjs`).
+- **Never let one of Obsidian's components reach a promise.** `Setting`, `ButtonComponent` and every other component
+  have a `then(cb)` that calls `cb(this)`, for chaining - so to JavaScript each is a thenable. Returned from a `.then`
+  callback or an async function, awaited, or handed to `resolve`, it resolves itself with itself in a microtask,
+  forever: Obsidian froze whole, nothing drawn and nothing clickable, when the Shared tab's `(access) => row.setDesc(…)`
+  returned its row (1.0.18). TypeScript says nothing; `scripts/thenable-check.mjs` does, in the plugin's `typecheck`.
+  The test stubs' components chain the same way.
 - **Never put raw control characters in source.** A NUL sentinel in the glob
   matcher survived two rewrites unnoticed, and a byte order mark written as its
   `\u` escape in an edit landed as the invisible character itself. Write such characters by code

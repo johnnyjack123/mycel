@@ -1,6 +1,6 @@
 {
   "name": "mycel",
-  "version": "1.0.18",
+  "version": "1.0.19",
   "private": true,
   "type": "module",
   "description": "End-to-end encrypted CRDT (Yjs) synchronization and live collaboration for Obsidian vaults.",
@@ -10,6 +10,7 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint:thenables": "npm run lint:thenables -w @mycel/plugin",
     "dev:plugin": "npm run dev -w @mycel/plugin",
     "build:plugin": "npm run build -w @mycel/plugin",
     "dev:server": "npm run dev -w @mycel/server",

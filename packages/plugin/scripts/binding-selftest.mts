@@ -1085,5 +1085,52 @@ check(
   host.remove()
 }
 
+// The settings' Shared tab, drawn by its own code (1.0.19). Every component of Obsidian's chains through a `then` of
+// its own, so a promise resolved with one resolves it with itself, in a microtask, forever: the tab's rows waited on
+// the server's answer and returned the row from it, and Obsidian froze whole (1.0.18).
+{
+  const { Setting } = await import('obsidian')
+  const { MycelSettingTab } = await import('../src/settings.js')
+  type Chain = (this: unknown, run: (setting: unknown) => unknown) => unknown
+  const proto = Setting.prototype as unknown as { then: Chain }
+  const chained = proto.then
+  let resolvedWith = 0
+  proto.then = function (run) {
+    resolvedWith += 1
+    // A promise spinning on it would hold this test for good: a few rounds, then it is stopped and counted.
+    if (resolvedWith > 20) throw new Error('a promise resolves itself with a setting, forever')
+    return chained.call(this, run)
+  }
+  const note = { kind: 'note' as const, id: 'doc-plan', path: 'Plan.md', owner: null, role: null }
+  const folder = { kind: 'folder' as const, id: 'fld-x', path: 'Projects/X', owner: null, role: null }
+  const theirs = { kind: 'note' as const, id: 'doc-ref', path: 'Shared/Ref.md', owner: 'acc-pia', role: 'write' as const }
+  const plugin = {
+    settings: { username: 'olga' },
+    manifest: { version: 'test' },
+    refreshAccount: async () => undefined,
+    checkDeleted: async () => undefined,
+    sharedOverview: () => ({ mine: [folder, note], theirs: [theirs] }),
+    accessOf: async (item: { id: string }) =>
+      item.id === note.id
+        ? { members: [{ account: 'acc-pia', role: 'write' }], links: [{ linkId: 'l1', role: 'read', made: 1, expires: null, lastUsed: null }] }
+        : { members: [{ account: 'acc-quinn', role: 'read' }], links: [] },
+    contactName: (account: string) => ({ 'acc-pia': 'Pia', 'acc-quinn': 'Quinn' })[account] ?? account,
+    backupsOf: () => null,
+    openIncoming: () => undefined,
+    manageShare: () => undefined,
+    openSharedNote: () => undefined
+  }
+  const settingsTab = new MycelSettingTab({} as never, plugin as never)
+  ;(settingsTab as unknown as { tab: string }).tab = 'shares'
+  settingsTab.display()
+  for (let round = 0; round < 5; round += 1) await new Promise((resolve) => setTimeout(resolve, 0))
+  const rows = Array.from(settingsTab.containerEl.querySelectorAll<HTMLElement>('.setting-item'))
+  const desc = (name: string): string | undefined => rows.find((row) => row.dataset.name === name)?.dataset.desc
+  check(resolvedWith === 0, 'no row of the Shared tab reaches a promise: Obsidian would spin on it for good', resolvedWith)
+  check(desc('Plan') === 'Pia can edit. A link to read, never ends.' && desc('Projects/X/') === 'Quinn can read.', 'each share says who has it once the server answered', rows.map((row) => row.dataset.desc))
+  check(desc('Shared/Ref') === "Pia's - you can edit.", "someone else's share says whose it is")
+  proto.then = chained
+}
+
 console.log(failures.length === 0 ? '\nALL PASS' : `\n${failures.length} FAILED: ${failures.join(', ')}`)
 process.exit(failures.length === 0 ? 0 : 1)
