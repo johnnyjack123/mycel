@@ -12,7 +12,8 @@ export class RuleSheet {
   constructor(private readonly target?: Document) {}
 
   private get doc(): Document {
-    return this.target ?? document
+    // The file explorer is the main window's, whichever window has the focus.
+    return this.target ?? window.document
   }
 
   /** Replaces every rule with `css`; empty clears them. Never throws: a mark is not worth stopping anything for. */

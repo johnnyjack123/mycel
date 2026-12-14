@@ -1,3 +1,4 @@
+import { setTimeout, clearTimeout } from 'node:timers'
 import type { BackupConnected, BackupDataEvent, BackupGrant, BackupSnapshotRef, BackupTaskSetting } from '@mycel/shared'
 import { SessionCipher, answerSession, sameMac, sessionProof, type Bytes, type SessionHello, type SessionKeys } from '@mycel/shared/crypto'
 import { log } from './log.js'

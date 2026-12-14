@@ -24,6 +24,7 @@ import type { Contact, SharedSettings } from './sync/AccountSettings'
 import { log, logEntries } from './log'
 import type { DeletedVaultState } from './account/deletedVault'
 import { deletedStory } from './account/VaultDeleteModals'
+import { destructive } from './buttons.js'
 
 /** What the log box under This device shows at most: enough for two days of an ordinary log, little for the page. */
 const LOG_VIEW_CHARS = 400_000
@@ -324,8 +325,8 @@ export class MycelSettingTab extends PluginSettingTab {
    */
   refresh(): void {
     if (!this.shown || this.busy) return
-    const focused = document.activeElement
-    if (focused instanceof HTMLElement && this.containerEl.contains(focused) && (focused.tagName === 'INPUT' || focused.tagName === 'TEXTAREA')) {
+    const focused = this.containerEl.ownerDocument.activeElement
+    if (focused?.instanceOf(HTMLElement) && this.containerEl.contains(focused) && (focused.tagName === 'INPUT' || focused.tagName === 'TEXTAREA')) {
       if (this.refreshWaits) return
       this.refreshWaits = true
       focused.addEventListener(
@@ -442,9 +443,7 @@ export class MycelSettingTab extends PluginSettingTab {
         // Shown only for a server whose id changed; the person decides, nothing is assumed.
         this.useServerButton = button
         button.buttonEl.classList.add('mycel-hidden')
-        button
-          .setButtonText('Use this server')
-          .setWarning()
+        destructive(button.setButtonText('Use this server'))
           .onClick(
             () =>
               void busy(button, async () => {
@@ -547,9 +546,7 @@ export class MycelSettingTab extends PluginSettingTab {
           button.setButtonText('Change password').onClick(() => this.plugin.openPasswordChange())
         )
         .addButton((button) =>
-          button
-            .setButtonText('Sign out')
-            .setWarning()
+          destructive(button.setButtonText('Sign out'))
             .onClick(() => void this.run(() => this.plugin.signOut(), button))
         )
       this.recoveryRow(containerEl)
@@ -560,9 +557,7 @@ export class MycelSettingTab extends PluginSettingTab {
           'If someone may have your password or one of your devices: a new password and new keys for everything, and your vaults written anew under them on the server. Your contacts confirm you again with a new friend code.'
         )
         .addButton((button) =>
-          button
-            .setButtonText('Replace all keys…')
-            .setWarning()
+          destructive(button.setButtonText('Replace all keys…'))
             .onClick(() => this.plugin.openReplaceKeys())
         )
       const ids = this.plugin.ids()
@@ -611,9 +606,7 @@ export class MycelSettingTab extends PluginSettingTab {
       .addButton((button) => button.setButtonText('Check a code…').onClick(() => this.plugin.openCheckRecoveryCode()))
       .addButton((button) => button.setButtonText('Make a new one…').onClick(() => this.plugin.openMakeRecoveryCode()))
       .addButton((button) =>
-        button
-          .setButtonText('Delete…')
-          .setWarning()
+        destructive(button.setButtonText('Delete…'))
           .onClick(() => this.plugin.openDeleteRecoveryCode())
       )
   }
@@ -635,9 +628,7 @@ export class MycelSettingTab extends PluginSettingTab {
         'On. Signing in on a device asks for a code from your authenticator app. Lost your phone? On a device still signed in, your password turns it off; elsewhere, your recovery code gets you in without one.'
       )
       .addButton((button) =>
-        button
-          .setButtonText('Turn off…')
-          .setWarning()
+        destructive(button.setButtonText('Turn off…'))
           .onClick(() => this.plugin.openTotpOff())
       )
   }
@@ -973,9 +964,7 @@ export class MycelSettingTab extends PluginSettingTab {
             .onChange((value) => this.plugin.renameContact(contact.accountId, value))
         )
         .addButton((button) =>
-          button
-            .setButtonText(confirming ? 'Really remove?' : 'Remove')
-            .setWarning()
+          destructive(button.setButtonText(confirming ? 'Really remove?' : 'Remove'))
             .onClick(() => {
               if (!confirming) {
                 this.removing = contact.accountId
@@ -1139,9 +1128,7 @@ export class MycelSettingTab extends PluginSettingTab {
     }
     if (lost) {
       head.addButton((button) =>
-        button
-          .setButtonText('Remove')
-          .setWarning()
+        destructive(button.setButtonText('Remove'))
           .onClick(() => void this.run(() => backups.forget(routeId), button))
       )
     }
@@ -1159,9 +1146,7 @@ export class MycelSettingTab extends PluginSettingTab {
           )
       )
       .addButton((button) =>
-        button
-          .setButtonText(confirming ? 'Really disconnect?' : 'Disconnect')
-          .setWarning()
+        destructive(button.setButtonText(confirming ? 'Really disconnect?' : 'Disconnect'))
           .onClick(() => {
             if (!confirming) {
               this.disconnecting = routeId
@@ -1240,9 +1225,7 @@ export class MycelSettingTab extends PluginSettingTab {
           `${last?.trusted?.held ?? last?.retention?.held ?? ''}. If that was on purpose, ${copy ? 'let it follow' : 'confirm'}; if not, find out first - the server may have lost data.`
         )
         .addButton((button) =>
-          button
-            .setButtonText('Decide…')
-            .setWarning()
+          destructive(button.setButtonText('Decide…'))
             .onClick(() => this.plugin.openCopyWaits(routeId, true))
         )
       row.settingEl.addClass('mycel-copy-waits')
@@ -1382,9 +1365,7 @@ export class MycelSettingTab extends PluginSettingTab {
         .setName('The vault is locked')
         .setDesc(`${locked} Lift it only if that device hangs or is gone.`)
         .addButton((button) =>
-          button
-            .setButtonText('Unlock…')
-            .setWarning()
+          destructive(button.setButtonText('Unlock…'))
             .onClick(() => this.plugin.openLockModal())
         )
     }
@@ -1483,9 +1464,7 @@ export class MycelSettingTab extends PluginSettingTab {
           : "Removes everything Mycel still keeps on this device for syncing - its copies of the notes, what it agreed on with the server, its log and settings. The notes and files of this vault are not touched. Signed in again, this device meets the vault as a new one."
       )
       .addButton((button) =>
-        button
-          .setButtonText('Disconnect…')
-          .setWarning()
+        destructive(button.setButtonText('Disconnect…'))
           .onClick(() => void this.run(() => this.plugin.disconnectVault(), button))
       )
   }
@@ -1636,9 +1615,7 @@ export class MycelSettingTab extends PluginSettingTab {
       .setName('Delete this vault on the server')
       .setDesc('Locks it on every device at once. It can be taken back for 7 days, then it is gone on the server. The files on your devices stay.')
       .addButton((button) =>
-        button
-          .setButtonText('Delete on the server…')
-          .setWarning()
+        destructive(button.setButtonText('Delete on the server…'))
           .onClick(() => this.plugin.deleteThisVault())
       )
   }

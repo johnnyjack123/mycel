@@ -3,6 +3,7 @@ import { Notice } from '../notices.js'
 import type { BackupRunStatus } from '@mycel/shared'
 import { busy } from '../busy'
 import type { Backups } from './Backups'
+import { destructive } from '../buttons.js'
 
 /**
  * A decrypted copy the guard held, or every backup kept (0.9.13): shown over
@@ -91,9 +92,7 @@ export class CopyWaitsModal extends Modal {
       })
       .addButton((button) => {
         follow = button
-        button
-          .setButtonText(this.copyHeld ? 'Let the copy follow' : 'Confirm')
-          .setWarning()
+        destructive(button.setButtonText(this.copyHeld ? 'Let the copy follow' : 'Confirm'))
           .onClick(() => {
             if (!follow) return
             for (const other of others) other.setDisabled(true)

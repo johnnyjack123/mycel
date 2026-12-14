@@ -6,6 +6,7 @@ import type { Sharing } from './Sharing.js'
 import { renderLinkRows } from './LinkSection.js'
 import type { ShareLinkRecord } from '../sync/AccountSettings.js'
 import { log } from '../log.js'
+import { destructive } from '../buttons.js'
 
 /** Who has access to a note of yours: change what they may do, or take access away. */
 export class AccessModal extends Modal {
@@ -67,9 +68,7 @@ export class AccessModal extends Modal {
             .onChange((value) => void this.setRole(member.account, value as ShareRole))
         )
         .addButton((button) =>
-          button
-            .setButtonText('Remove')
-            .setWarning()
+          destructive(button.setButtonText('Remove'))
             .onClick(() => void busy(button, () => this.revoke(member.account)))
         )
     }

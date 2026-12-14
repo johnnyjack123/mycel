@@ -3,6 +3,7 @@ import { Notice } from '../notices.js'
 import { busy, type BusyButton } from '../busy'
 import { PasswordReveal } from './reveal'
 import type { RecoveryCheck } from './Session.js'
+import { destructive } from '../buttons.js'
 
 /**
  * A new recovery code, its Copy button and "I have written it down" - in a
@@ -190,7 +191,7 @@ export class PasswordPromptModal extends Modal {
     new Setting(this.contentEl).addButton((button) => {
       action = button
       button.setButtonText(this.action).onClick(() => void this.submit(button))
-      if (this.warning) button.setWarning()
+      if (this.warning) destructive(button)
       else button.setCta()
     })
     window.setTimeout(() => text.inputEl.focus(), 0)

@@ -262,7 +262,7 @@ export class ReviewModal extends Modal {
       el.toggleClass('is-inserted', passage.inserted === true)
       if (passage.inserted) {
         // Neither version has a line here: a gap on both sides, as long as the middle.
-        el.setCssStyles({ gridTemplateRows: 'auto' })
+        el.setCssProps({ '--mycel-merge-rows': 'auto' })
         el.createDiv({ cls: 'mycel-merge-line is-mine is-gap' })
         middleEl = el.createDiv({ cls: 'mycel-merge-result' })
         middle()
@@ -270,7 +270,7 @@ export class ReviewModal extends Modal {
         return
       }
       // A row per line, and one more that takes whatever height the middle needs beyond them.
-      el.setCssStyles({ gridTemplateRows: `auto repeat(${passage.rows.length}, auto) 1fr` })
+      el.setCssProps({ '--mycel-merge-rows': `auto repeat(${passage.rows.length}, auto) 1fr` })
       this.takeCell(el, index, 'mine')
       middleEl = el.createDiv({ cls: 'mycel-merge-result' })
       middle()
@@ -366,9 +366,11 @@ export class ReviewModal extends Modal {
       attr: { placeholder: 'Empty - write what the note says here', 'aria-label': `Passage ${index + 1}: what the note will say`, spellcheck: 'false' }
     })
     area.value = shown(this.draft.text(index))
+    // Its height is a property of the stylesheet's, measured at `auto` first; a height dragged by hand goes with typing.
     const fit = (): void => {
-      area.setCssStyles({ height: 'auto' })
-      area.setCssStyles({ height: `${Math.max(area.scrollHeight, 40)}px` })
+      area.style.height = ''
+      area.setCssProps({ '--mycel-slot-height': 'auto' })
+      area.setCssProps({ '--mycel-slot-height': `${Math.max(area.scrollHeight, 40)}px` })
     }
     area.addEventListener('input', () => {
       this.draft.edit(index, area.value.length > 0 ? `${area.value}\n` : '')
@@ -532,13 +534,13 @@ export class ReviewModal extends Modal {
     drag.ghost.toggleClass('is-removing', removing)
     drag.ghost.setText(removing ? 'Take out of the middle' : this.ghostText(drag.dragged))
     if (!aimed || 'remove' in aimed) {
-      drag.marker.setCssStyles({ display: 'none' })
+      drag.marker.removeClass('is-shown')
       return
     }
     const rect = aimed.el.getBoundingClientRect()
     const box = list.getBoundingClientRect()
+    drag.marker.addClass('is-shown')
     drag.marker.setCssStyles({
-      display: 'block',
       top: `${(aimed.below ? rect.bottom : rect.top) - box.top + list.scrollTop - 1}px`,
       left: `${rect.left - box.left + list.scrollLeft}px`,
       width: `${rect.width}px`

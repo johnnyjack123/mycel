@@ -16,6 +16,7 @@ import { join } from 'node:path'
 import { VAULT_DELETE_GRACE_MS, isHexId } from '@mycel/shared'
 import { AccountError, AccountStore, isAccountId } from './accounts.js'
 import { loadConfig, loadEnvFile } from './config.js'
+import { print } from './print.js'
 
 const USAGE = `usage:
   mycel invite                               print a code that lets one person create an account
@@ -73,37 +74,37 @@ async function main(argv: string[]): Promise<number> {
 
   if (scope === 'invite') {
     const code = await accounts.invite()
-    console.log(`Invite code: ${code}`)
-    console.log('In Obsidian: Settings -> Mycel -> Create a new account, with this code.')
+    print(`Invite code: ${code}`)
+    print('In Obsidian: Settings -> Mycel -> Create a new account, with this code.')
     return 0
   }
   if (scope === 'vault') return vault(accounts, command, id)
   if (scope !== 'user' || !command) {
-    console.log(USAGE)
+    print(USAGE)
     return scope === undefined || scope === 'help' || scope === '--help' ? 0 : 1
   }
 
   switch (command) {
     case 'list': {
       const all = await accounts.list()
-      if (all.length === 0) console.log('no accounts')
+      if (all.length === 0) print('no accounts')
       for (const account of all) {
         const recovery = account.recovery ? '  recovery code' : ''
         const totp = account.totp ? '  2fa' : ''
         const backupKeys = Object.keys(account.backupKeys ?? {}).length
         const backups = backupKeys > 0 ? `  backup keys ${backupKeys}` : ''
-        console.log(`${account.accountId}  created ${day(account.createdAt)}  vaults ${Object.keys(account.vaults).length}${recovery}${totp}${backups}`)
+        print(`${account.accountId}  created ${day(account.createdAt)}  vaults ${Object.keys(account.vaults).length}${recovery}${totp}${backups}`)
         for (const vaultId of Object.keys(account.vaults).sort()) {
           const stats = await folderStats(join(config.dataDir, 'users', account.accountId, vaultId))
-          console.log(`  vault ${vaultId}  ${stats ? `${size(stats.bytes)}  last change ${stats.changed > 0 ? day(stats.changed) : '-'}` : 'nothing stored yet'}`)
+          print(`  vault ${vaultId}  ${stats ? `${size(stats.bytes)}  last change ${stats.changed > 0 ? day(stats.changed) : '-'}` : 'nothing stored yet'}`)
         }
         for (const [vaultId, deleted] of Object.entries(account.deletedVaults ?? {}).sort(([, a], [, b]) => a.deletedAt - b.deletedAt)) {
           const state = deleted.purgedAt !== undefined ? `cleared ${day(deleted.purgedAt)}` : `cleared after ${day(deleted.purgeAt)}, restorable until then`
-          console.log(`  vault ${vaultId}  deleted ${day(deleted.deletedAt)} by the ${deleted.by === 'admin' ? 'admin' : 'owner'}, ${state}`)
+          print(`  vault ${vaultId}  deleted ${day(deleted.deletedAt)} by the ${deleted.by === 'admin' ? 'admin' : 'owner'}, ${state}`)
         }
       }
       const open = await accounts.invites()
-      if (open > 0) console.log(`${open} invite code(s) not used yet`)
+      if (open > 0) print(`${open} invite code(s) not used yet`)
       return 0
     }
     case 'remove': {
@@ -112,7 +113,7 @@ async function main(argv: string[]): Promise<number> {
         return 1
       }
       const removed = await accounts.remove(id)
-      console.log(
+      print(
         removed
           ? `${id} can no longer sign in. Within a few minutes the running server ends its shares - everyone keeps a copy of what was shared with them - and deletes its data.`
           : `no account ${id}`
@@ -125,7 +126,7 @@ async function main(argv: string[]): Promise<number> {
         return 1
       }
       const turnedOff = await accounts.turnOffTotp(id)
-      console.log(
+      print(
         turnedOff
           ? `${id} signs in without a code again. Its password is still needed - to sign in, and to decrypt anything.`
           : `${id} has no two-factor sign-in (or no such account)`
@@ -133,7 +134,7 @@ async function main(argv: string[]): Promise<number> {
       return turnedOff ? 0 : 1
     }
     default:
-      console.log(USAGE)
+      print(USAGE)
       return 1
   }
 }
@@ -168,12 +169,12 @@ async function vault(accounts: AccountStore, command: string | undefined, id: st
   try {
     if (command === 'remove') {
       const deleted = await accounts.deleteVault(accountId, vaultId, 'admin', undefined, VAULT_DELETE_GRACE_MS)
-      console.log(
+      print(
         `The vault ${vaultId} of account ${accountId} is deleted: within five minutes the running server closes its connections, and no device of the account syncs it any more - their files stay with them. Its data stays until ${day(deleted.purgeAt)}; "mycel vault restore ${vaultId}" takes it back until then. After that the server ends its shares - everyone keeps a copy of what was shared with them - and deletes it.`
       )
     } else {
       await accounts.restoreVault(accountId, vaultId, 'admin')
-      console.log(`The vault ${vaultId} of account ${accountId} is back. Its devices offer to connect again; the backup keys it had work again.`)
+      print(`The vault ${vaultId} of account ${accountId} is back. Its devices offer to connect again; the backup keys it had work again.`)
     }
     return 0
   } catch (error) {

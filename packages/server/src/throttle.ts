@@ -1,3 +1,5 @@
+import { setTimeout } from 'node:timers'
+
 // Guessing name and password online. Every attempt answers after the same
 // time, whatever happened inside, so how long the server took tells nothing;
 // and an address that keeps failing is turned away for a while.

@@ -23,7 +23,7 @@ function span(options: SpanOptions = {}): HTMLSpanElement {
 
 /** Makes Obsidian's `createSpan` where it is missing. */
 export function installDomHelpers(): void {
-  const scope = globalThis as unknown as Record<string, unknown>
+  const scope = window as unknown as Record<string, unknown>
   if (typeof scope.createSpan !== 'function') scope.createSpan = span
   const proto = HTMLElement.prototype as unknown as Record<string, unknown>
   if (typeof proto.createSpan !== 'function') {

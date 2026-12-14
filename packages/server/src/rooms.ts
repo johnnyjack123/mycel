@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { readdir, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { setTimeout, clearTimeout } from 'node:timers'
 import {
   CLOSE_LINK_ENDED,
   CLOSE_SIGNED_OUT,
@@ -76,6 +77,7 @@ import {
   type RoomMeta,
   type SnapshotInfo
 } from './log.js'
+import { print } from './print.js'
 
 // The server's side of an end-to-end encrypted vault: it keeps every room's
 // frames in order, decides who may read and write, and fans frames out. It
@@ -987,7 +989,7 @@ export class RoomHub {
     }
     this.grew(open.log.meta.owner, data.length + FRAME_CHARGE)
     if (this.options.logUpdates) {
-      console.info(`[mycel] ${room}: #${frame.seq} ${data.length}B -> ${open.subscribers.size - 1} peer(s)`)
+      print(`[mycel] ${room}: #${frame.seq} ${data.length}B -> ${open.subscribers.size - 1} peer(s)`)
     }
     client.sendAck(room, ref, frame.seq)
     for (const subscriber of open.subscribers) if (subscriber !== client) this.fanOut(subscriber, () => subscriber.sendFrame(room, frame))
@@ -1671,7 +1673,7 @@ export class RoomHub {
       if (linkId === null || ended.includes(linkId)) continue
       if (!this.linkStands(linkId)) ended.push(linkId)
     }
-    if (ended.length > 0) console.info(`[mycel] ${ended.length} link(s) ended at ${new Date(now).toISOString()}; their connections closed`)
+    if (ended.length > 0) print(`[mycel] ${ended.length} link(s) ended at ${new Date(now).toISOString()}; their connections closed`)
     this.closeLinks(ended, 'the link ended')
   }
 
@@ -2443,7 +2445,7 @@ export class RoomHub {
     this.heads.delete(room)
     this.forgetAttachments(meta)
     await open.log.remove()
-    console.info(`[mycel] ${room} of ${account} purged, deleted longer ago than the retention`)
+    print(`[mycel] ${room} of ${account} purged, deleted longer ago than the retention`)
   }
 
   /** Fills a brand-new room with frames, oldest first - a detached note's history. */
@@ -2708,7 +2710,7 @@ export class RoomHub {
       try {
         await this.clearAccount(account, now)
         await this.accounts.settleRemoval(account)
-        console.info(`[mycel] removed account ${account}: its shares ended and its data is deleted`)
+        print(`[mycel] removed account ${account}: its shares ended and its data is deleted`)
       } catch (error) {
         console.error(`[mycel] clearing the removed account ${account} failed; trying again later`, error)
       }
@@ -2739,13 +2741,13 @@ export class RoomHub {
         await this.clearVault(accountId, vaultId, now)
         await this.accounts.settleVaultPurge(accountId, vaultId, now)
         this.notify(accountId, 'account-changed', { account: accountId })
-        console.info(`[mycel] deleted vault ${vaultId} of ${accountId}: its shares ended and its data is deleted`)
+        print(`[mycel] deleted vault ${vaultId} of ${accountId}: its shares ended and its data is deleted`)
       } catch (error) {
         console.error(`[mycel] clearing the deleted vault ${vaultId} of ${accountId} failed; trying again later`, error)
       }
     }
     const expired = await this.forks.expire(now)
-    if (expired > 0) console.info(`[mycel] ${expired} kept share history(s) expired, 90 days after their owner's account went`)
+    if (expired > 0) print(`[mycel] ${expired} kept share history(s) expired, 90 days after their owner's account went`)
   }
 
   /**

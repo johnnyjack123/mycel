@@ -61,9 +61,16 @@ const SETTINGS = ' settings.json'
 // The links made (1.1) carry their secrets: whoever reads the copy could otherwise open, and later write through, them.
 const NOT_SETTINGS = /^(contact|code|pending|backup[A-Za-z]*|role|epoch|linkAsked|shareLink|rollback|review|event):|^recovery$/
 
+/** Without the control characters below a space, which no file name should carry. */
+function withoutControls(text: string): string {
+  let kept = ''
+  for (const char of text) if (char.charCodeAt(0) > 0x1f) kept += char
+  return kept
+}
+
 /** The vault's folder name: its name, made a single path segment. */
 export function vaultFolder(name: string): string {
-  const folder = name.replace(/[/\\]/g, '_').replace(/[\u0000-\u001f]/g, '').trim()
+  const folder = withoutControls(name.replace(/[/\\]/g, '_')).trim()
   return folder === '' || folder === '.' || folder === '..' ? '_' : folder
 }
 
@@ -76,7 +83,7 @@ export function safePath(path: string): string {
   // A backslash separates on Windows: `..\..\x` was one segment to a filter of `/`.
   const segments = path
     .split(/[/\\]/)
-    .map((segment) => segment.replace(/[\u0000-\u001f]/g, ''))
+    .map(withoutControls)
     .filter((segment) => segment !== '' && segment !== '.')
     // Windows drops trailing dots and spaces: `.. ` is `..` there.
     .map((segment) => (segment.replace(/[. ]+$/, '').trim() === '' ? '__' : segment))

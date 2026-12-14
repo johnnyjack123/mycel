@@ -9,6 +9,7 @@ import type { Folders, MoveInAnswer, MoveInQuestion, OutsideQuestion } from './F
 import type { LinkedNote } from './LinkedNotes.js'
 import type { Sharing } from './Sharing.js'
 import { log } from '../log.js'
+import { destructive } from '../buttons.js'
 
 function baseName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, '')
@@ -309,9 +310,7 @@ export class FolderAccessModal extends Modal {
         text: 'Making your own copy ends the share for you and keeps every note as one of your own, with the history you could read. To keep nothing, delete the folder.'
       })
       new Setting(contentEl).addButton((button) =>
-        button
-          .setButtonText('Make my own copy')
-          .setWarning()
+        destructive(button.setButtonText('Make my own copy'))
           .onClick(() => void busy(button, () => this.detach()))
       )
       return
@@ -332,9 +331,7 @@ export class FolderAccessModal extends Modal {
             .onChange((value) => void this.setRole(member.account, value as ShareRole))
         )
         .addButton((button) =>
-          button
-            .setButtonText('Remove')
-            .setWarning()
+          destructive(button.setButtonText('Remove'))
             .onClick(() => void busy(button, () => this.revoke(member.account)))
         )
     }
@@ -354,9 +351,7 @@ export class FolderAccessModal extends Modal {
         .setName('Stop sharing the folder')
         .setDesc('Ends the share for everyone, its links included; each of them keeps the folder as their own. Your notes stay yours.')
         .addButton((button) =>
-          button
-            .setButtonText('Stop sharing')
-            .setWarning()
+          destructive(button.setButtonText('Stop sharing'))
             .onClick(() => void busy(button, () => this.end()))
         )
     }
@@ -572,9 +567,7 @@ export class OutsideModal extends Modal {
     new Setting(this.contentEl)
       .addButton((button) => button.setButtonText('Move it back').onClick(() => this.choose('back')))
       .addButton((button) =>
-        button
-          .setButtonText('End its share')
-          .setWarning()
+        destructive(button.setButtonText('End its share'))
           .onClick(() => this.choose('end'))
       )
   }

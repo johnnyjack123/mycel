@@ -1,5 +1,7 @@
 import { link, mkdir, open, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { setTimeout, setInterval, clearInterval } from 'node:timers'
+import { print } from './print.js'
 
 // Writes that survive a power cut. A write the server answered for - a frame it
 // acknowledged, an account it registered - is on the disk, not in the
@@ -220,7 +222,7 @@ export async function takeServerLock(dataDir: string, beatMs = SERVER_LOCK_BEAT_
     if (Date.now() > deadline) {
       throw new Error(`another server runs on ${dataDir} (${path} is kept fresh); stop it first`)
     }
-    if (tried.age !== null) console.info(`[mycel] ${path} exists; waiting to see whether its server still runs`)
+    if (tried.age !== null) print(`[mycel] ${path} exists; waiting to see whether its server still runs`)
     await new Promise((resolve) => setTimeout(resolve, Math.min(1_000, staleMs)))
   }
   const beat = setInterval(() => {

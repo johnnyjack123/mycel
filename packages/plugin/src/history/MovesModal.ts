@@ -6,6 +6,7 @@ import { log } from '../log.js'
 import { formatSize, imageType, imageUrl } from './media.js'
 import { marked } from './ReviewModal.js'
 import { alikeText, changedText } from './when.js'
+import { destructive } from '../buttons.js'
 
 // The window asking about moves nobody saw (docs/MOVES.md): one card per note or file gone from its place here, each file
 // of its name found elsewhere beside it, and what the person says carried out at once and confirmed in its card.
@@ -250,7 +251,7 @@ export class MovesModal extends Modal {
     }
     new Setting(el)
       .setName('Decide later')
-      .setDesc(`${open === 1 ? 'It stays' : `The ${open} left stay`} as they are, and nothing of them syncs, until you decide. The notification center or the command "Mycel: Moved or deleted while Mycel was not running…" brings this back; so does the next start.`)
+      .setDesc(`${open === 1 ? 'It stays' : `The ${open} left stay`} as they are, and nothing of them syncs, until you decide. The notification center or the command "Mycel: Moved or deleted while not syncing…" brings this back; so does the next start.`)
       .addButton((button) => button.setButtonText('Later').onClick(() => this.close()))
   }
 
@@ -316,9 +317,7 @@ export class MovesModal extends Modal {
     }
     const rest = card.createDiv({ cls: 'mycel-moves-buttons' })
     if (!question.foreign) {
-      const deleted = new ButtonComponent(rest)
-        .setButtonText('Deleted')
-        .setWarning()
+      const deleted = destructive(new ButtonComponent(rest).setButtonText('Deleted'))
         .setTooltip(`Deleted on every device - restorable from "Deleted notes and files"`)
       deleted.onClick(() => answer(deleted, { kind: 'deleted' }))
     }
