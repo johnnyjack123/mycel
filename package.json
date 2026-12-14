@@ -10,7 +10,8 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "lint:thenables": "npm run lint:thenables -w @mycel/plugin",
+    "lint:thenables": "npm run lint:thenables -w @mycel/plugin",
+    "lint:obsidian": "node scripts/obsidian-review/run.mjs",
     "dev:plugin": "npm run dev -w @mycel/plugin",
     "build:plugin": "npm run build -w @mycel/plugin",
     "dev:server": "npm run dev -w @mycel/server",

@@ -1202,6 +1202,7 @@ Nothing that touches Obsidian's API can be tested headlessly. Everything else is
 covered, and all of it must stay green.
 
 ```bash
+npm run lint:obsidian  # Obsidian's community directory review, as its scanner runs it (tools: npm ci --prefix scripts/obsidian-review)
 npm run test:merge     # merge/reconcile/identity and the crypto — no server, no DOM
 npm run test:load      # the built bundle imports, onload/start/unload run, a disconnect carried on at the start, a deleted vault's kept session at the start, Obsidian stubbed; current and versioned
 npm run test:rooms     # accounts, access, epochs, sharing, compaction, restart, a vault deleted and cleared — in-process
@@ -1528,11 +1529,17 @@ between two snapshots, never a merge.
   The repository is public and every commit
   is pushed: the report and its reproductions are committed together with their fixes,
   never before, and become `npm run test:audit<N>` in CI.
-- **Obsidian's community directory reviews every release** with its ESLint rules (`eslint-plugin-obsidianmd`; how to
-  run them first: `docs/DEVELOPMENT.md`), and an error keeps the plugin from being installed (1.0.1). Never a `<style>`
-  element - rules made at run time go through `RuleSheet` -, no API newer than `minAppVersion` (1.8.7, for
-  `app.loadLocalStorage`; each API's `@since` is in `obsidian.d.ts`), no `fetch` in `src/` (the tests' client is
-  `scripts/fetch-http.mts`). Its warnings about the servers' Node code are expected: it reads the whole repository.
+- **Obsidian's community directory reviews every release** with its ESLint and Stylelint rulesets over the whole
+  repository, and an error keeps the plugin from being installed (1.0.1). **`npm run lint:obsidian` runs the same review**
+  (1.0.20, `scripts/obsidian-review/`, the scanner's configuration copied from `obsidianmd/obsidian-workflows`; its tools
+  once with `npm ci --prefix scripts/obsidian-review`), and CI fails on any error and any warning its `run.mjs` does not
+  accept with a reason. Comments turning a rule off are refused by the scanner itself (`no-restricted-disable`): fix the
+  code. Never a `<style>` element - rules made at run time go through `RuleSheet` -, no style set to a fixed value from
+  code (a class, or `setCssProps`), no API newer than `minAppVersion` (1.8.7, for `app.loadLocalStorage`; each API's
+  `@since` is in `obsidian.d.ts`) unless behind `requireApiVersion` (`destructive` in `buttons.ts` for a button that
+  deletes or overwrites, never `setWarning`), no `fetch` in `src/` (the tests' client is `scripts/fetch-http.mts`),
+  `window.setTimeout` and the like in the plugin, Node's timers imported from `node:timers` in the servers, and `print`
+  for a server's output, not `console.log`.
 - **A release only from a minor version** (`1.1.0`; the user, 2026-12-06): what lies between is developed on `main` -
   each patch a version the user installs from the `latest-build` pre-release, the server's images as `edge` - and reaches
   nobody else. A release is the tag `x.y.0`: CI publishes the plugin's release, which Obsidian installs, and the images as

@@ -37,6 +37,13 @@ jobs:
 
       - run: npm run typecheck
 
+      # What Obsidian's community directory checks at every release - its ESLint and Stylelint rulesets over the
+      # whole repository -, so nothing reaches the release that its review would refuse or show as a warning.
+      - name: Obsidian's review
+        run: |
+          npm ci --prefix scripts/obsidian-review
+          npm run lint:obsidian
+
       - run: npm run build:plugin
 
       # Pure logic, no server: the merge is the only code path able to delete a

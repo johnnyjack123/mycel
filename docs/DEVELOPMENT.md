@@ -79,21 +79,25 @@ releases and images follow once all of them passed. A suite that is added goes i
   `manifest.json` and `versions.json`. The copies at the repository's root, which Obsidian reads to know what to install,
   change only for a release: tag the release branch's last commit, and merge it once the release is out (`CLAUDE.md`,
   Conventions).
-- The directory reviews every release automatically with Obsidian's ESLint rules, and an error keeps the plugin from
-  being installed. Check a release with them first - outside the repository, so nothing is added to it:
+- The directory reviews every release automatically - Obsidian's ESLint and Stylelint rulesets over the whole
+  repository -, and an error keeps the plugin from being installed. CI runs the same review on every push (1.0.20):
 
   ```bash
-  npm i --prefix <somewhere> eslint-plugin-obsidianmd eslint typescript-eslint typescript
-  # <somewhere>/eslint.config.mjs:
-  #   import { defineConfig } from "eslint/config"; import obsidianmd from "eslint-plugin-obsidianmd"
-  #   export default defineConfig([...obsidianmd.configs.recommended,
-  #     { languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: process.cwd() } } }])
-  cd packages/plugin && <somewhere>/node_modules/.bin/eslint --config <somewhere>/eslint.config.mjs src
+  npm ci --prefix scripts/obsidian-review   # once: its tools, pinned, apart from the repository's own
+  npm run lint:obsidian
   ```
 
-  The review reads the whole repository, the servers' code too, as if it ran in Obsidian: their warnings about Node's
-  modules, timers and the console are expected. Never a `<style>` element (`RuleSheet` for rules made at run time), and
-  no API newer than `minAppVersion` (each has its `@since` in `obsidian.d.ts`).
+  `scripts/obsidian-review/` holds the scanner's configuration as `obsidianmd/obsidian-workflows` runs it, copied
+  unchanged, with the newest `eslint-plugin-obsidianmd` (the action's 0.4.1 crashes on this repository). It lints what
+  git tracks, as the scanner sees a release, and fails on every error and every warning but those `run.mjs` accepts,
+  each with its reason - mostly rules about code that runs in Obsidian, read in the servers (Node's modules) and in
+  the link's page (a browser, without `activeDocument` or `createEl`). Comments that turn a rule off are no way out: the
+  scanner refuses them for its own rules, the console's, `no-deprecated` and the restricted globals. So: no `<style>`
+  element (`RuleSheet` for rules made at run time), no style set to a fixed value from code (a class, or `setCssProps`
+  with a property of the stylesheet's), no API newer than `minAppVersion` unless behind `requireApiVersion` (each has
+  its `@since` in `obsidian.d.ts`; `destructive` in `buttons.ts` does so for `setDestructive`), `window.setTimeout` in
+  the plugin and the page and Node's own timers, imported, in the servers, and `print` for a server's output instead of
+  `console.log`.
 - **Never let one of Obsidian's components reach a promise.** `Setting`, `ButtonComponent` and the others chain through
   a `then(cb)`, which makes each a thenable: returned from a `.then` callback or an async function, or awaited, it
   resolves itself with itself forever, and Obsidian freezes (1.0.18). The plugin's `npm run typecheck` runs
