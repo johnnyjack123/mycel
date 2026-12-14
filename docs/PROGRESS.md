@@ -2,7 +2,7 @@
 
 _Last updated: 2026-12-10 · **1.0.0 is released** (tagged `1.0.0`), 1.0.1 for the community directory's review. 0.9 - hardening and the security audits - was
 built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found from
-now on are fixed as they come (the user). Current version: **1.0.20** on `main`; released: **1.0.1**. A release is made from a
+now on are fixed as they come (the user). Current version: **1.0.21** on `main`; released: **1.0.1**. A release is made from a
 minor version alone (the user, 2026-12-06): the next is 1.1.0, after its audit._
 
 ## Where we are
@@ -84,6 +84,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.7 | 12-08 | Moves nobody saw (`docs/MOVES.md`): a note or file moved while Mycel was not running found by name at every start, held, and asked about - kept here or at the server's place, deleted, or brought back; pairs in the joining window; both last changes shown everywhere. |
 | 1.0.8 | 12-09 | Excluded notes and files listed under This device too, folded per exclusion. |
 | 1.0.9 | 12-10 | Found by the user on an iPad (1.0.1), the cause confirmed with them: the system closed the device's databases while the joining window waited two days, and the device never joined. A lost database is noticed, the sync started anew or a window says to restart Obsidian; a choice carried on keeps its moved pairs; a failed start names its reason. |
+| 1.0.21 | 12-14 | The eleventh audit, before 1.1.0 (asked for by the user): one medium finding - *Replace all keys* left the links' records, and the devices sealed to a link the server listed again - and one low - a link whose time ran out was sealed keys until revoked -, both fixed; CI's token reads only. |
 | 1.0.20 | 12-14 | Asked for by the user, with the warnings the directory showed for 1.0.1: Obsidian's review runs here first (`npm run lint:obsidian`, in CI), and what it found is fixed - an error the newer rules raise in the merge window, `setWarning`, a command naming the plugin, the servers' console and timers, the link page's `:has()`; what stays is accepted with its reason. |
 | 1.0.19 | 12-14 | Found by the user, the cause pinned down with their stack trace: the Shared tab froze Obsidian - a row returned from a promise's callback, and Obsidian's components are thenables; a check in CI finds that anywhere. Asked for by them: brackets pair on a link's page. |
 | 1.0.18 | 12-13 | Asked for by the user: a tab *Shared* in the settings lists every note and folder of the vault that is shared - the user's own with who has them, people and links, then what others share with them -, each with *Access…*. |
@@ -191,6 +192,8 @@ What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newes
 The user tries 1.0.6 to 1.0.8 on a temporary server of the newest image (`edge`) first, never their productive one
 (2026-12-09). Their productive devices run only the release from the community directory (2026-12-10): 1.0.9 and the
 stages of 1.1 are tried together, before the audit before 1.1.0, so 1.1.0 brings the fixes out soon.
+- **1.0.21:** a link made now opens and edits as before (*Share…* → "Anyone with the link"), on the edge server. What
+  changed - links after *Replace all keys*, a link past its end (seven days at the shortest) - the suites cover.
 - **1.0.20:** the buttons that delete or overwrite - *Sign out*, *Remove*, *Delete on the server…* - still look so (red),
   in "Compare versions" dragging lines shows the line where they go and the field written in grows as you type, the
   2FA QR code still shows, and the command palette lists *Mycel: Moved or deleted while not syncing…*. On a link's page:

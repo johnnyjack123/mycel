@@ -314,7 +314,9 @@ release.
   shared through a link shows its pictures only when its files go along, the owner's one choice for everyone in it.
   *Share via link…* now has that switch.
 - **Ending a folder's share ends its links**, and *Replace all keys* ends every link as before: its secret lay in the
-  settings whoever took them may have read.
+  settings whoever took them may have read. The server drops them when it writes the rooms anew, and since 1.0.21 the
+  devices too: a record names the signing key it was made under, and one from before the replacement is sealed nothing
+  and dropped (audit 11, M1). A link whose time ran out is sealed nothing either, revoked yet or not (audit 11, L1).
 
 **Stage 4, also 1.0.10** (2026-12-10): it changed the same files of the page as stage 3, and the user tries them together.
 

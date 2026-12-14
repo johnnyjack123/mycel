@@ -266,6 +266,16 @@ function keyHolders(meta: RoomMeta): string[] {
   return [...Object.keys(meta.members), ...Object.keys(meta.links ?? {})]
 }
 
+/**
+ * Whom a room's next epoch is sealed to: its members, and its links whose time has not run out. A link that ended is
+ * asked no key and keeps none, revoked by its owner's device yet or not (audit 11, L1); a key sealed to it all the same
+ * is not stored.
+ */
+function keyRecipients(meta: RoomMeta, now = Date.now()): string[] {
+  const links = Object.entries(meta.links ?? {}).filter(([, link]) => !linkExpired(link, now))
+  return [...Object.keys(meta.members), ...links.map(([linkId]) => linkId)]
+}
+
 /** An epoch's key sealed to one of `keyHolders`: a link's kept with the link. */
 function storeKey(meta: RoomMeta, holder: string, epoch: number | string, sealed: string): void {
   const link = meta.links?.[holder]
@@ -992,7 +1002,9 @@ export class RoomHub {
       print(`[mycel] ${room}: #${frame.seq} ${data.length}B -> ${open.subscribers.size - 1} peer(s)`)
     }
     client.sendAck(room, ref, frame.seq)
-    for (const subscriber of open.subscribers) if (subscriber !== client) this.fanOut(subscriber, () => subscriber.sendFrame(room, frame))
+    for (const subscriber of Array.from(open.subscribers)) {
+      if (subscriber !== client && this.stillReaches(subscriber)) this.fanOut(subscriber, () => subscriber.sendFrame(room, frame))
+    }
     this.tellWatchers(open, frame.seq)
   }
 
@@ -1000,8 +1012,9 @@ export class RoomHub {
     if (data.length > AWARENESS_MAX_BYTES || !this.awarenessAllowed(client)) return
     const open = this.rooms.get(room)
     if (!open || !open.subscribers.has(client)) return
-    for (const subscriber of open.subscribers) {
-      if (subscriber !== client && (subscriber.backlog?.() ?? 0) <= AWARENESS_BACKLOG_MAX) subscriber.sendAwareness(room, epoch, data)
+    for (const subscriber of Array.from(open.subscribers)) {
+      if (subscriber === client || !this.stillReaches(subscriber)) continue
+      if ((subscriber.backlog?.() ?? 0) <= AWARENESS_BACKLOG_MAX) subscriber.sendAwareness(room, epoch, data)
     }
   }
 
@@ -1160,7 +1173,7 @@ export class RoomHub {
       if (!rotation.snapshot || rotation.snapshot.uptoSeq !== open.log.headSeq) {
         throw new HubError(409, 'the note changed meanwhile; try again')
       }
-      const holders = [account, ...keyHolders(meta).filter((name) => name !== account)]
+      const holders = [account, ...keyRecipients(meta).filter((name) => name !== account)]
       for (const member of holders) {
         if (!isSealed(rotation.keys?.[member])) throw new HubError(400, `the new key for ${member} is missing`)
       }
@@ -1242,7 +1255,7 @@ export class RoomHub {
     if (!account || !meta.members[account]) throw new HubError(404, 'not a member')
     const rotation = request.rotation
     if (!rotation || !isLaterEpoch(meta.epoch, rotation.epoch)) throw new HubError(409, 'the note moved to another epoch; try again')
-    const remaining = keyHolders(meta).filter((name) => name !== account)
+    const remaining = keyRecipients(meta).filter((name) => name !== account)
     for (const member of remaining) {
       if (!isSealed(rotation.keys?.[member])) throw new HubError(400, `the new key for ${member} is missing`)
     }
@@ -1285,7 +1298,7 @@ export class RoomHub {
     const meta = open.log.meta
     const rotation = request.rotation
     if (!rotation || !isLaterEpoch(meta.epoch, rotation.epoch)) throw new HubError(409, 'the note moved to another epoch; try again')
-    const holders = keyHolders(meta)
+    const holders = keyRecipients(meta)
     for (const member of holders) {
       const sealed = rotation.keys?.[member]
       if (typeof sealed !== 'string' || sealed.length === 0 || sealed.length > SEALED_MAX) throw new HubError(400, `the new key for ${member} is missing`)
@@ -1482,7 +1495,7 @@ export class RoomHub {
     const rotation = request.rotation
     if (!rotation || !isLaterEpoch(meta.epoch, rotation.epoch)) throw new HubError(409, 'the note moved to another epoch; try again')
     if (!rotation.snapshot || rotation.snapshot.uptoSeq !== open.log.headSeq) throw new HubError(409, 'the note changed meanwhile; try again')
-    const holders = [linkId, ...keyHolders(meta)]
+    const holders = [linkId, ...keyRecipients(meta)]
     for (const holder of holders) {
       if (!isSealed(rotation.keys?.[holder])) throw new HubError(400, `the new key for ${holder} is missing`)
     }
@@ -1571,7 +1584,7 @@ export class RoomHub {
     if (typeof linkId !== 'string' || !meta.links?.[linkId]) throw new HubError(404, 'no such link')
     const rotation = request.rotation
     if (!rotation || !isLaterEpoch(meta.epoch, rotation.epoch)) throw new HubError(409, 'the note moved to another epoch; try again')
-    const remaining = keyHolders(meta).filter((holder) => holder !== linkId)
+    const remaining = keyRecipients(meta).filter((holder) => holder !== linkId)
     for (const holder of remaining) {
       if (!isSealed(rotation.keys?.[holder])) throw new HubError(400, `the new key for ${holder} is missing`)
     }
@@ -1677,6 +1690,17 @@ export class RoomHub {
     this.closeLinks(ended, 'the link ended')
   }
 
+  /**
+   * Whether a connection is still sent what is written: a link's only while the link stands. One whose time ran out is
+   * closed the moment something would reach it, not at the next sweep - its guest held the epoch's key (audit 11, L1).
+   */
+  private stillReaches(client: RoomClient): boolean {
+    const linkId = linkOf(client.account)
+    if (linkId === null || this.linkStands(linkId)) return true
+    this.closeLinks([linkId], 'the link ended')
+    return false
+  }
+
   // --- shared folders --------------------------------------------------------------
   // A folder is a room of its own, and its members reach every note in it
   // (`folderAccess`). Moving the folder's epoch moves every note's along, each
@@ -1750,7 +1774,7 @@ export class RoomHub {
   /** The note's own members and their keys of its next epoch, checked before anything changes. */
   private checkNoteRotations(notes: RoomMeta[], rotations: Record<string, NoteRotation> | undefined): void {
     for (const meta of notes) {
-      const members = keyHolders(meta)
+      const members = keyRecipients(meta)
       if (members.length === 0) continue
       const docId = roomSubject(meta.room)
       const rotation = rotations?.[docId]
@@ -1769,7 +1793,7 @@ export class RoomHub {
    */
   private moveNote(meta: RoomMeta, rotation: NoteRotation | undefined): void {
     this.moveEpoch(meta, rotation && isLaterEpoch(meta.epoch, rotation.epoch) ? rotation.epoch : meta.epoch + 1)
-    for (const member of keyHolders(meta)) {
+    for (const member of keyRecipients(meta)) {
       const key = rotation?.keys[member]
       if (key) storeKey(meta, member, meta.epoch, key)
     }
@@ -1777,7 +1801,7 @@ export class RoomHub {
 
   private checkFolderRotation(folder: RoomMeta, notes: RoomMeta[], rotation: FolderRotation | undefined, leaving?: string): FolderRotation {
     if (!rotation || !isLaterEpoch(folder.epoch, rotation.epoch)) throw new HubError(409, 'the folder moved to another epoch; try again')
-    for (const member of keyHolders(folder)) {
+    for (const member of keyRecipients(folder)) {
       if (member !== leaving && !isSealed(rotation.keys?.[member])) throw new HubError(400, `the new key for ${member} is missing`)
     }
     this.checkNoteRotations(notes, rotation.notes)
@@ -1787,7 +1811,7 @@ export class RoomHub {
   /** The folder to its next epoch, and every note in it along. */
   private applyFolderRotation(folder: RoomMeta, notes: RoomMeta[], rotation: FolderRotation): void {
     this.moveEpoch(folder, rotation.epoch)
-    for (const member of keyHolders(folder)) {
+    for (const member of keyRecipients(folder)) {
       const sealed = rotation.keys[member]
       if (sealed !== undefined) storeKey(folder, member, rotation.epoch, sealed)
     }
@@ -2008,7 +2032,7 @@ export class RoomHub {
     }
     if (!isLaterEpoch(meta.epoch, request.epoch)) throw new HubError(409, 'the note moved to another epoch; try again')
     if (request.folderEpoch !== folder.epoch) throw new HubError(409, 'the folder moved to another epoch; try again')
-    for (const member of keyHolders(meta)) {
+    for (const member of keyRecipients(meta)) {
       if (!isSealed(request.keys?.[member])) throw new HubError(400, `the new key for ${member} is missing`)
     }
     // A link counts as a member (1.0.10): a note joining a folder shared through a link alone would otherwise be read
@@ -2021,7 +2045,7 @@ export class RoomHub {
 
     meta.folder = { id, since: shared && snapshot ? snapshot.uptoSeq + 1 : 0 }
     this.moveEpoch(meta, request.epoch)
-    for (const member of keyHolders(meta)) storeKey(meta, member, request.epoch, request.keys[member])
+    for (const member of keyRecipients(meta)) storeKey(meta, member, request.epoch, request.keys[member])
     this.refreshSubscribers(meta, 'the note joined a shared folder')
     if (snapshot && data) await open.log.addJoinSnapshot(snapshot.uptoSeq, request.epoch, data)
     await open.log.saveMeta()
@@ -2037,7 +2061,7 @@ export class RoomHub {
     if (meta.folder?.id !== id) throw new HubError(404, 'the note is not in this folder')
     const rotation = request.rotation
     if (!rotation || !isLaterEpoch(meta.epoch, rotation.epoch)) throw new HubError(409, 'the note moved to another epoch; try again')
-    for (const member of keyHolders(meta)) {
+    for (const member of keyRecipients(meta)) {
       if (!isSealed(rotation.keys?.[member])) throw new HubError(400, `the new key for ${member} is missing`)
     }
     const now = Date.now()
