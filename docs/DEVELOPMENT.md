@@ -81,8 +81,9 @@ releases and images follow once all of them passed. A suite that is added goes i
   an installer writes or a compose file reads is named there.
 - Every change that is installed gets a new version, the same in every `package.json` and the plugin's
   `manifest.json` and `versions.json`. The copies at the repository's root, which Obsidian reads to know what to install,
-  change only for a release: tag the release branch's last commit, and merge it once the release is out (`CLAUDE.md`,
-  Conventions).
+  change only for a release: have the directory scan the release branch first (*Review branch* at the plugin's entry on
+  community.obsidian.md - an error takes the whole plugin out of the directory, 1.1.0), tag the branch's last commit, and
+  merge it once the release is out (`CLAUDE.md`, Conventions).
 - The directory reviews every release automatically - Obsidian's ESLint and Stylelint rulesets over the whole
   repository -, and an error keeps the plugin from being installed. CI runs the same review on every push (1.0.20):
 

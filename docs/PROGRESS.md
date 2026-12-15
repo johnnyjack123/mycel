@@ -3,8 +3,10 @@
 _Last updated: 2026-12-15 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
 1.0.0 was released on 2026-12-05, 1.0.1 for the community directory's review. 0.9 - hardening and the security audits -
 was built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found
-from now on are fixed as they come (the user). Current version: **1.1.1** on `main`; released: **1.1.0**. A release is made from a
-minor version alone (the user, 2026-12-06): the next is 1.2.0, after its audit (`audit-11..HEAD`)._
+from now on are fixed as they come (the user). Current version: **1.1.1**; released: **1.1.1**, the
+same day as 1.1.0, whose two errors in the directory's review had taken the plugin out of it. A release is made from a
+minor version alone (the user, 2026-12-06; 1.1.1 their exception): the next is 1.2.0, after its audit (`audit-11..HEAD`)
+and the directory's preview scan of its branch._
 
 ## Where we are
 
@@ -85,7 +87,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.7 | 12-08 | Moves nobody saw (`docs/MOVES.md`): a note or file moved while Mycel was not running found by name at every start, held, and asked about - kept here or at the server's place, deleted, or brought back; pairs in the joining window; both last changes shown everywhere. |
 | 1.0.8 | 12-09 | Excluded notes and files listed under This device too, folded per exclusion. |
 | 1.0.9 | 12-10 | Found by the user on an iPad (1.0.1), the cause confirmed with them: the system closed the device's databases while the joining window waited two days, and the device never joined. A lost database is noticed, the sync started anew or a window says to restart Obsidian; a choice carried on keeps its moved pairs; a failed start names its reason. |
-| 1.1.1 | 12-15 | The two errors the directory's review found in 1.1.0 - a style set from code in "Compare versions", a `<link>` made on the link's page -, which the local review missed: the directory runs older, stricter rules, and the local review runs them too now. |
+| 1.1.1 | 12-15 | The two errors the directory's review found in 1.1.0 - a style set from code in "Compare versions", a `<link>` made on the link's page -, which the local review missed: the directory runs older, stricter rules, and the local review runs them too now. Released as an exception, the directory's preview scan clean. |
 | 1.1.0 | 12-15 | The second release, asked for by the user: the links of 1.1 and every patch since 1.0.1. The installers are fetched from the release's tag (the user's choice), a release carries the three plugin files alone, attested. |
 | 1.0.21 | 12-14 | The eleventh audit, before 1.1.0 (asked for by the user): one medium finding - *Replace all keys* left the links' records, and the devices sealed to a link the server listed again - and one low - a link whose time ran out was sealed keys until revoked -, both fixed; CI's token reads only. |
 | 1.0.20 | 12-14 | Asked for by the user, with the warnings the directory showed for 1.0.1: Obsidian's review runs here first (`npm run lint:obsidian`, in CI), and what it found is fixed - an error the newer rules raise in the merge window, `setWarning`, a command naming the plugin, the servers' console and timers, the link page's `:has()`; what stays is accepted with its reason. |

@@ -3,7 +3,7 @@
 # one and writes them to a .env next to it, then starts it if you like and makes the first invitation. Run it where the
 # backup server should live:
 #
-#   curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/1.1.0/install/backup.sh -o install-backup.sh
+#   curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/1.1.1/install/backup.sh -o install-backup.sh
 #   bash install-backup.sh
 #
 # Run again in the same folder, it keeps the .env there and asks only about the settings it lacks - those a newer
@@ -12,7 +12,7 @@ set -euo pipefail
 
 # The release this installer belongs to: the README gives its address at that release's tag. Each release names its
 # own (scripts/settings.mjs check).
-RELEASE="1.1.0"
+RELEASE="1.1.1"
 COMPOSE_FILE="docker-compose.backup.yml"
 # The settings file compose reads; another name only for trying the installer out.
 ENV_FILE="${MYCEL_ENV_FILE:-.env}"

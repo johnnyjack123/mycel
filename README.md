@@ -65,7 +65,7 @@ them, change nothing here: the browser opening one loads its page from your sync
 an explanation (a random signing key already suggested), starts the server and makes the first invite code:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/1.1.0/install/server.sh -o install-server.sh
+curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/1.1.1/install/server.sh -o install-server.sh
 bash install-server.sh
 ```
 
@@ -132,7 +132,7 @@ On a Linux machine with Docker, the installer asks for the sync server's address
 starts it and makes an invitation:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/1.1.0/install/backup.sh -o install-backup.sh
+curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/1.1.1/install/backup.sh -o install-backup.sh
 bash install-backup.sh
 ```
 

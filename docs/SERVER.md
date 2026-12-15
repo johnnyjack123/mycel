@@ -11,7 +11,7 @@ what is being developed - never for a server others rely on. `docker-compose.yml
 **With the installer**, in the folder the server should live in (it asks for that too):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/1.1.0/install/server.sh -o install-server.sh
+curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/1.1.1/install/server.sh -o install-server.sh
 bash install-server.sh
 ```
 

@@ -8,8 +8,10 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.1 - sharing through a link, released (2026-12-15)
 
-- **1.1.1** (2026-12-15, branch `fix/review-strict`) - **The two errors the directory's review found in 1.1.0.** An
-  error keeps a release from being installed. Both lines passed `npm run lint:obsidian`: the directory runs older rules
+- **1.1.1** (2026-12-15, branches `fix/review-strict` and `release/1.1.1`, tagged `1.1.1`) - **The two errors the
+  directory's review found in 1.1.0**, released at once as an exception to releasing minor versions alone (the user): an
+  error takes the whole plugin out of the directory, and Mycel was gone from Obsidian's list 90 minutes after 1.1.0. The
+  directory's preview scan of `main` showed no error before the tag. Both lines passed `npm run lint:obsidian`: the directory runs older rules
   than the newest `eslint-plugin-obsidianmd`, whose 0.5.1 and 0.6.0 allow both. Run with 0.5.0, the local review reported
   the two and four more of the same rule the directory did not.
   - **A style set from code** (`no-static-styles-assignment`, "Compare versions"): a height dragged by hand was cleared

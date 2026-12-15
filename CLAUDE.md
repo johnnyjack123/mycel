@@ -34,7 +34,7 @@ A new milestone gets its design document written with the user before it is buil
 is **`docs/PHASE8.md`** (decided 2026-11-03, built from 0.9.0 to 0.9.18); 1.1's, sharing a note or folder through a link
 opened in a browser, **`docs/PHASE9.md`** (decided 2026-12-06); moves made while Mycel was not running, found and asked
 about (1.0.7, decisions M1 to M8), **`docs/MOVES.md`**. **1.0.0 is released**
-(2026-12-05, tagged `1.0.0`; the user: bugs found from now on are fixed as they come), and **1.1.0**, the links (2026-12-15). What the user finds on their
+(2026-12-05, tagged `1.0.0`; the user: bugs found from now on are fixed as they come), and **1.1.0**, the links (2026-12-15; **1.1.1** the same day, for the directory's review). What the user finds on their
 devices becomes the next patch; `docs/PROGRESS.md` says what is still to try. The README is for users - what Obsidian's
 community directory shows, with the warnings and the disclosures its policies require (a server and an account needed,
 what goes over the network); everything about developing is in **`docs/DEVELOPMENT.md`**.
@@ -1553,7 +1553,13 @@ between two snapshots, never a merge.
   release's entry added to the root's `versions.json`, which lists releases alone (`test:load` checks the root names no
   newer version than the plugin, and CI that a release tag, both manifests and the root's `versions.json` agree). Push
   the tag on the release branch's last commit, and merge only once the release is out: merged first, Obsidian would
-  offer a version whose release does not exist yet. 1.0.1 was the review's fix, before this rule.
+  offer a version whose release does not exist yet. 1.0.1 was the review's fix, before this rule; 1.1.1 the exception to
+  it (the user, 2026-12-15), named in `build.yml`.
+- **No release tag before the directory's own preview scan of the release branch shows no error** (the user, 2026-12-15).
+  The user runs it: the entry on community.obsidian.md, *Review branch*, the branch's name, *Run preview scan*. An error
+  takes the whole plugin out of the directory, the version before included: 1.1.0 was out of Obsidian's list 90 minutes
+  after its release. `npm run lint:obsidian` does not replace it - which rules the directory runs is not published, and
+  its 0 errors for 1.1.0 were wrong.
 - **Rebuild after anything that swaps the sources.** A bundle built during a
   `git stash` check held the older settings screen and went to the user as
   the new one; `test:load` now fails when a source is newer than `main.js`.

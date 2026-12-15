@@ -4,8 +4,9 @@ on:
   push:
     branches: ['**']
     # A release is made from a minor version alone (`1.1.0`, the user, 2026-12-06): what lies between is developed on
-    # main and reaches nobody who did not ask for it. The audits' tags (`audit-<N>`) make no release either.
-    tags: ['[0-9]+.[0-9]+.0']
+    # main and reaches nobody who did not ask for it. The audits' tags (`audit-<N>`) make no release either. An
+    # exception is named here: 1.1.1 (the user, 2026-12-15), as 1.1.0's errors took the plugin out of the directory.
+    tags: ['[0-9]+.[0-9]+.0', '1.1.1']
   workflow_dispatch:
 
 # Read only, but for the job that publishes: the tests and the review install packages from npm, and none of them needs
