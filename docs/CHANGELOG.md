@@ -26,6 +26,10 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
     colours, fonts, spacing and borders, on screen and in print - only heights CodeMirror measured anew differed -, with
     no complaint of the page's policy; the merge window's rows, its drop marker and the dragged lines sat where their
     properties said. `test:sync`, `test:link`, `test:load`, the typecheck.
+  - **A race in `test:link`**, found as CI failed on `main` with the code it had passed on the branch: a guest's page
+    opened a folder's note and closed before the owner's text had reached the server, and kept the note as empty as it
+    was. 2 of 24 runs under load failed, each with the note empty online too, so nothing was lost in keeping it; waiting
+    for the text, 32 of 32 passed.
 
 - **1.1.0** (2026-12-15, branch `release/1.1.0`, tagged `1.1.0`; the user: the links work on the newest version, release
   it) - **the second release.** Everything since 1.0.1, built as 1.0.2 to 1.0.21 and tried on the user's devices, the
