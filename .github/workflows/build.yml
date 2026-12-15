@@ -246,8 +246,11 @@ jobs:
     needs: [build, test]
     if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # The release's files are attested: id-token for the signature, attestations to keep it with the repository.
     permissions:
       contents: write
+      id-token: write
+      attestations: write
 
     steps:
       # The tags, for the settings new since the release before.
@@ -261,9 +264,10 @@ jobs:
           name: release
           path: release
 
-      # A tag is a real release. The loose files sit next to the zip because
-      # that is what Obsidian's community plugin flow and BRAT look for. Its notes start with the server settings
-      # new since the release before, if there are any, and how to add them: running the installer again.
+      # A tag is a real release: the three files Obsidian's community directory and BRAT install, nothing else - the
+      # directory's scorecard counts anything beside them as unsupported, and the zips stay in latest-build. Its notes
+      # start with the server settings new since the release before, if there are any, and how to add them: running
+      # the installer again.
       - name: Publish tagged release
         if: startsWith(github.ref, 'refs/tags/')
         env:
@@ -274,7 +278,7 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
-          files=("release/$ID-$VERSION.zip" "release/$ID-$VERSION-update.zip" "release/$ID/main.js" "release/$ID/manifest.json" "release/$ID/styles.css")
+          files=("release/$ID/main.js" "release/$ID/manifest.json" "release/$ID/styles.css")
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" "${files[@]}" --clobber
           else
@@ -285,6 +289,18 @@ jobs:
               gh release create "$TAG" --title "$TAG" --generate-notes "${files[@]}"
             fi
           fi
+
+      # Anyone can check that a release's files were built here, from the commit its tag names:
+      # gh attestation verify main.js --repo johnnyjack123/mycel. After the release, so a failure here leaves the
+      # release out and the job to run again.
+      - name: Attest the release's files
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            release/${{ needs.build.outputs.id }}/main.js
+            release/${{ needs.build.outputs.id }}/manifest.json
+            release/${{ needs.build.outputs.id }}/styles.css
 
       # Every push to main refreshes one rolling pre-release instead of piling up
       # a release per commit. The tag is moved to the new commit each time.

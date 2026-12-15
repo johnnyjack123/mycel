@@ -2,7 +2,9 @@
 //
 //   node scripts/settings.mjs check        every key an installer writes is read by its compose file, and every key a
 //                                          compose file reads is in its sample - the sample is what a release's notes
-//                                          are made from, so a setting missing there would never be announced
+//                                          are made from, so a setting missing there would never be announced; and the
+//                                          installers, and every address of them in the docs, name the release the
+//                                          root's manifest.json names
 //   node scripts/settings.mjs notes <tag>  the release notes' part on the settings new since the release before <tag>;
 //                                          nothing when there are none
 //
@@ -10,7 +12,8 @@
 import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 
-const RAW = 'https://raw.githubusercontent.com/johnnyjack123/mycel/main/install'
+/** An installer's address at a release's tag - where the README sends whoever installs that release. */
+const raw = (tag) => `https://raw.githubusercontent.com/johnnyjack123/mycel/${tag}/install`
 
 const SERVERS = [
   {
@@ -19,14 +22,14 @@ const SERVERS = [
     compose: 'docker-compose.yml',
     sample: 'docs/server.env',
     // The commands the README gives.
-    run: [`curl -fsSL ${RAW}/server.sh -o install-server.sh`, 'bash install-server.sh'],
+    run: (tag) => [`curl -fsSL ${raw(tag)}/server.sh -o install-server.sh`, 'bash install-server.sh'],
   },
   {
     name: 'Backup server',
     installer: 'install/backup.sh',
     compose: 'docker-compose.backup.yml',
     sample: 'docs/backup.env',
-    run: [`curl -fsSL ${RAW}/backup.sh -o install-backup.sh`, 'bash install-backup.sh'],
+    run: (tag) => [`curl -fsSL ${raw(tag)}/backup.sh -o install-backup.sh`, 'bash install-backup.sh'],
   },
 ]
 
@@ -73,11 +76,22 @@ function check() {
       if (!sample.has(key)) problems.push(`${server.compose} reads ${key}, which ${server.sample} does not name`)
     }
   }
+  // Installed from the release's tag, an installer takes the compose file from there too: a README or an installer
+  // naming another release sends people to an older server, or to one never released.
+  const release = JSON.parse(read('manifest.json')).version
+  for (const server of SERVERS) {
+    if (!read(server.installer).includes(`RELEASE="${release}"`)) problems.push(`${server.installer}: RELEASE is not ${release}`)
+  }
+  for (const doc of ['README.md', 'docs/SERVER.md', 'docs/BACKUP.md', ...SERVERS.map((server) => server.installer)]) {
+    const refs = [...read(doc).matchAll(/raw\.githubusercontent\.com\/johnnyjack123\/mycel\/([^/\s]+)\/install\//g)]
+    for (const [, ref] of refs) if (ref !== release) problems.push(`${doc} gives an installer's address at ${ref}, not ${release}`)
+    if (doc === 'README.md' && refs.length === 0) problems.push('README.md gives no installer address')
+  }
   if (problems.length > 0) {
     for (const problem of problems) console.error(problem)
     process.exit(1)
   }
-  console.log('Every setting is named in its installer, compose file and sample.')
+  console.log(`Every setting is named in its installer, compose file and sample; the installers are ${release}'s.`)
 }
 
 const RELEASE = /^(\d+)\.(\d+)\.(\d+)$/
@@ -117,7 +131,7 @@ function notes(tag) {
       'In its folder:',
       '',
       '```bash',
-      ...server.run,
+      ...server.run(tag),
       '```',
       '',
     )
