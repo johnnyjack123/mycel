@@ -644,6 +644,9 @@ try {
   const routeId = fernPage.noteList().find((item) => item.path === 'Route.md')?.id as string
   const route = await fernPage.openNote(routeId)
   await route.synced
+  // The folder names a note before its text need be on the server: closed at once, the browser kept it as empty as the
+  // server had it (a CI run of 1.1.1).
+  check(await eventually(() => route.text.toString() === 'route\n'), 'and opened, it shows its text', route.text.toString())
   await fernPage.close()
   fernPage = await OpenFolder.open(await LinkSession.resume(nowhere, fernKeys, http, fernSession.kept), nowhereSocket, {}, fernStorage)
   check(fernPage.known && fernPage.noteList().some((item) => item.path === 'Route.md'), 'offline, the folder opens as this browser kept it')
