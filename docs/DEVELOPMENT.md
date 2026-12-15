@@ -92,7 +92,8 @@ releases and images follow once all of them passed. A suite that is added goes i
   ```
 
   `scripts/obsidian-review/` holds the scanner's configuration as `obsidianmd/obsidian-workflows` runs it, copied
-  unchanged, with the newest `eslint-plugin-obsidianmd` (the action's 0.4.1 crashes on this repository). It lints what
+  unchanged, with the newest `eslint-plugin-obsidianmd` (the action's 0.4.1 crashes on this repository) and again with 0.5.0:
+  the directory reported for 1.1.0 what 0.5.0's stricter rules report and the newest allow (`eslint.strict.config.mjs`). It lints what
   git tracks, as the scanner sees a release, and fails on every error and every warning but those `run.mjs` accepts,
   each with its reason - mostly rules about code that runs in Obsidian, read in the servers (Node's modules) and in
   the link's page (a browser, without `activeDocument` or `createEl`). Comments that turn a rule off are no way out: the

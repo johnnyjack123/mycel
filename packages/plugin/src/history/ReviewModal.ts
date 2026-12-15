@@ -368,7 +368,7 @@ export class ReviewModal extends Modal {
     area.value = shown(this.draft.text(index))
     // Its height is a property of the stylesheet's, measured at `auto` first; a height dragged by hand goes with typing.
     const fit = (): void => {
-      area.style.height = ''
+      area.style.removeProperty('height')
       area.setCssProps({ '--mycel-slot-height': 'auto' })
       area.setCssProps({ '--mycel-slot-height': `${Math.max(area.scrollHeight, 40)}px` })
     }
@@ -413,11 +413,11 @@ export class ReviewModal extends Modal {
   private passageLine(el: HTMLElement, side: Side, row: Row, gridRow: number, changes: Array<[number, number]> | null): void {
     const line = side === 'mine' ? row.mine : row.theirs
     if (line === null) {
-      el.createDiv({ cls: `mycel-merge-line is-${side} is-gap` }).setCssStyles({ gridRow: String(gridRow) })
+      el.createDiv({ cls: `mycel-merge-line is-${side} is-gap` }).setCssProps({ '--mycel-merge-row': String(gridRow) })
       return
     }
     const cell = this.line(el, side, line)
-    cell.setCssStyles({ gridRow: String(gridRow) })
+    cell.setCssProps({ '--mycel-merge-row': String(gridRow) })
     const text = lineText(this.draft.lines(side)[line] ?? '')
     const textEl = cell.createSpan({ cls: 'mycel-merge-text' })
     if (changes) marked(textEl, text, changes)
@@ -524,7 +524,7 @@ export class ReviewModal extends Modal {
     const drag = this.drag
     const list = this.listEl
     if (!drag || !list) return
-    drag.ghost.setCssStyles({ left: `${drag.x + 14}px`, top: `${drag.y + 10}px` })
+    drag.ghost.setCssProps({ '--mycel-ghost-x': `${drag.x + 14}px`, '--mycel-ghost-y': `${drag.y + 10}px` })
     const target = this.targetAt(drag.x, drag.y, 'ids' in drag.dragged)
     // Between columns or rows the last place stays: the marker does not flicker away.
     if (target !== undefined) drag.target = target
@@ -540,10 +540,10 @@ export class ReviewModal extends Modal {
     const rect = aimed.el.getBoundingClientRect()
     const box = list.getBoundingClientRect()
     drag.marker.addClass('is-shown')
-    drag.marker.setCssStyles({
-      top: `${(aimed.below ? rect.bottom : rect.top) - box.top + list.scrollTop - 1}px`,
-      left: `${rect.left - box.left + list.scrollLeft}px`,
-      width: `${rect.width}px`
+    drag.marker.setCssProps({
+      '--mycel-drop-top': `${(aimed.below ? rect.bottom : rect.top) - box.top + list.scrollTop - 1}px`,
+      '--mycel-drop-left': `${rect.left - box.left + list.scrollLeft}px`,
+      '--mycel-drop-width': `${rect.width}px`
     })
     aimed.el.closest('.mycel-merge-result')?.classList.add('is-drop')
   }

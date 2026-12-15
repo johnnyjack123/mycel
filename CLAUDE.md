@@ -1380,8 +1380,9 @@ gone, a laptop asleep and a phone in the background (in `test:socket` a proxy sw
 - **The link page's policy allows no inline style** (`style-src 'self'`, `server/src/webapp.ts`). CodeMirror writes its
   styles into a `<style>` element in a document, which the policy refuses without a word in the page - only the
   console says so, and the editor merely looks a little off. It therefore lives in a shadow root (`NoteView`), where
-  CodeMirror uses a constructed stylesheet; the page's stylesheet is linked there again, and CodeMirror's sheet comes
-  after it, so a rule of ours must outweigh CodeMirror's to win. Every file the page loads is in the server's fixed list.
+  CodeMirror uses a constructed stylesheet; the page's stylesheet is copied into one there too and adopted in front of
+  CodeMirror's (`adoptPageStyles`; a `<link>` there, as before 1.1.1, the directory's review refuses), so a rule of
+  ours must outweigh CodeMirror's to win. Every file the page loads is in the server's fixed list.
   Look at the page in a headless Edge after changing it (as in `docs/CHANGELOG.md`, 1.0.3): jsdom applies no policy.
   The page needs a secure address too: over plain http to another computer a browser has no `crypto.subtle`, and
   every link failed with "reading 'importKey'" (1.0.13). `localhost` is secure; the laptop's own name is not - which
@@ -1534,7 +1535,8 @@ between two snapshots, never a merge.
 - **Obsidian's community directory reviews every release** with its ESLint and Stylelint rulesets over the whole
   repository, and an error keeps the plugin from being installed (1.0.1). **`npm run lint:obsidian` runs the same review**
   (1.0.20, `scripts/obsidian-review/`, the scanner's configuration copied from `obsidianmd/obsidian-workflows`; its tools
-  once with `npm ci --prefix scripts/obsidian-review`), and CI fails on any error and any warning its `run.mjs` does not
+  once with `npm ci --prefix scripts/obsidian-review`) - twice, with the newest `eslint-plugin-obsidianmd` and with 0.5.0,
+  whose stricter rules the directory still applied to 1.1.0 (1.1.1) -, and CI fails on any error and any warning its `run.mjs` does not
   accept with a reason. Comments turning a rule off are refused by the scanner itself (`no-restricted-disable`): fix the
   code. Never a `<style>` element - rules made at run time go through `RuleSheet` -, no style set to a fixed value from
   code (a class, or `setCssProps`), no API newer than `minAppVersion` (1.8.7, for `app.loadLocalStorage`; each API's

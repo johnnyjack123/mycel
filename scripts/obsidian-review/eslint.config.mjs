@@ -1,10 +1,12 @@
 // The ESLint configuration of Obsidian's community directory scanner, as obsidianmd/obsidian-workflows runs it
 // (src/lint.ts, buildScannerEslintConfig with a tsconfig, commit b73148d). Copied unchanged, so a release is checked
 // here as the directory will check it; only eslint-plugin-obsidianmd is newer than the action's 0.4.1, which crashes
-// on this repository (no-unsupported-api) and misses rules the scanner will take up.
+// on this repository (no-unsupported-api) and misses rules the scanner will take up. The directory runs rules older than
+// the newest, too: for 1.1.0 it reported what 0.5.0 reports and 0.6.0 allows. So the configuration is made for either
+// (`scannerConfig`), and `eslint.strict.config.mjs` makes it with 0.5.0 - the oldest that does not crash here.
 import { cwd } from "node:process";
 import { globalIgnores } from "eslint/config";
-import obsidianmd from "eslint-plugin-obsidianmd";
+import newest from "eslint-plugin-obsidianmd";
 import tseslint from "typescript-eslint";
 import { IGNORES } from "./scanner.mjs";
 
@@ -30,7 +32,8 @@ function toWarns(config) {
   return result;
 }
 
-export default [
+export function scannerConfig(obsidianmd) {
+  return [
   {
     languageOptions: {
       parserOptions: {
@@ -125,4 +128,7 @@ export default [
   },
   globalIgnores(IGNORES),
   { ignores: ["eslint.config.scanner.mjs", "main.js", "styles.css", "manifest.json"] },
-];
+  ];
+}
+
+export default scannerConfig(newest);
