@@ -69,8 +69,12 @@ releases and images follow once all of them passed. A suite that is added goes i
   install) and the loose `main.js`, `manifest.json` and `styles.css`. It also builds the server and backup images,
   starts each once and publishes them to `ghcr.io/johnnyjack123/mycel-server` and `mycel-backup` as `edge`.
 - **A release is made from a minor version alone** (`1.1.0`, no `v`), after the audit before it: the tag publishes the
-  release Obsidian's community directory installs from, with the same files, and the images as `latest`, `1.1.0` and
-  `1.1`. Patches between releases reach only whoever installs `latest-build` or pulls `edge`. The release's notes start
+  release Obsidian's community directory installs from - `main.js`, `manifest.json` and `styles.css` alone, each attested
+  (`gh attestation verify main.js --repo johnnyjack123/mycel`: built here, from the commit the tag names) -, and the
+  images as `latest`, `1.1.0` and `1.1`. The installers are fetched from the release's tag: the release commit sets their
+  `RELEASE` and the addresses in the README, `docs/SERVER.md` and `docs/BACKUP.md` to it, and `node scripts/settings.mjs
+  check` fails on any that names another than the root's `manifest.json`. An installer takes the compose file from its
+  release, or from `main` for *newest*. Patches between releases reach only whoever installs `latest-build` or pulls `edge`. The release's notes start
   with the server settings new since the release before, if any, and the installer's commands that add them
   (`node scripts/settings.mjs notes 1.1.0` shows them beforehand); a setting is new when `docs/server.env` or
   `docs/backup.env` did not name it then. `node scripts/settings.mjs check`, in the build job, makes sure every setting

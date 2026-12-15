@@ -3,14 +3,16 @@
 # one and writes them to a .env next to it, then starts it if you like and makes the first invitation. Run it where the
 # backup server should live:
 #
-#   curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/main/install/backup.sh -o install-backup.sh
+#   curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/1.1.0/install/backup.sh -o install-backup.sh
 #   bash install-backup.sh
 #
 # Run again in the same folder, it keeps the .env there and asks only about the settings it lacks - those a newer
 # version brought - and which version to run. Doing the same by hand is described in docs/BACKUP.md.
 set -euo pipefail
 
-REPO_RAW="https://raw.githubusercontent.com/johnnyjack123/mycel/${MYCEL_REF:-main}"
+# The release this installer belongs to: the README gives its address at that release's tag. Each release names its
+# own (scripts/settings.mjs check).
+RELEASE="1.1.0"
 COMPOSE_FILE="docker-compose.backup.yml"
 # The settings file compose reads; another name only for trying the installer out.
 ENV_FILE="${MYCEL_ENV_FILE:-.env}"
@@ -55,6 +57,16 @@ download() {
   elif command -v wget >/dev/null 2>&1; then wget -qO "$2" "$1"
   else fail "neither curl nor wget is installed"
   fi
+}
+
+# The compose file of the version chosen: newest takes main's, as it takes the image built from main; a release, or
+# a version pinned, this installer's release. MYCEL_REF names another (a branch, a tag) for trying one out.
+compose_source() {
+  local ref=${MYCEL_REF:-}
+  if [ -z "$ref" ]; then
+    if [ "$tag" = edge ]; then ref=main; else ref=$RELEASE; fi
+  fi
+  printf 'https://raw.githubusercontent.com/johnnyjack123/mycel/%s/%s' "$ref" "$COMPOSE_FILE"
 }
 
 compose() {
@@ -275,11 +287,6 @@ fi
 installed=false
 if [ "$update" = true ] && has MYCEL_SERVER; then installed=true; fi
 
-heading "Download"
-download "$REPO_RAW/$COMPOSE_FILE" "$COMPOSE_FILE.new" || fail "could not download $REPO_RAW/$COMPOSE_FILE"
-mv "$COMPOSE_FILE.new" "$COMPOSE_FILE"
-say "Downloaded $COMPOSE_FILE into $target."
-
 if [ "$update" = false ]; then
   tag=latest
   for setting in $SETTINGS; do "ask_${setting%%:*}"; done
@@ -336,6 +343,12 @@ else
     say "$target/$ENV_FILE has every setting this version knows."
   fi
 fi
+
+heading "Download"
+from=$(compose_source)
+download "$from" "$COMPOSE_FILE.new" || fail "could not download $from"
+mv "$COMPOSE_FILE.new" "$COMPOSE_FILE"
+say "Downloaded $COMPOSE_FILE into $target, from $from."
 
 heading "Start"
 if [ "$installed" = true ]; then start_question="Fetch the image and restart the backup server now?"

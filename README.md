@@ -65,12 +65,12 @@ them, change nothing here: the browser opening one loads its page from your sync
 an explanation (a random signing key already suggested), starts the server and makes the first invite code:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/main/install/server.sh -o install-server.sh
+curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/1.1.0/install/server.sh -o install-server.sh
 bash install-server.sh
 ```
 
 It asks which version to run: *stable*, the newest release, or *newest* - every change as it is made, not yet released,
-for trying what comes next on a server of its own.
+for trying what comes next on a server of its own. The address is the newest release's; this README always gives it.
 
 **Bringing `.env` up to date:** run the installer again in the server's folder, with the same two commands. It keeps
 every setting there, asks only about the ones it lacks and which version to run, adds them below the others and restarts
@@ -108,9 +108,9 @@ Back up the folder `./data` with `.env`: it is everything the server holds. Name
 their account id and vault id in the plugin's settings. Quotas, what the server can see, and running it without Docker:
 [`docs/SERVER.md`](docs/SERVER.md).
 
-**2. Install the plugin.** In Obsidian: *Settings → Community plugins → Browse*, search for *Mycel*. Or by hand: unzip
-`mycel-<version>.zip` from the [latest release](https://github.com/johnnyjack123/mycel/releases/latest) into
-`<vault>/.obsidian/plugins/`, then turn *Mycel* on under *Community plugins*.
+**2. Install the plugin.** In Obsidian: *Settings → Community plugins → Browse*, search for *Mycel*. Or by hand: put `main.js`,
+`manifest.json` and `styles.css` from the [latest release](https://github.com/johnnyjack123/mycel/releases/latest) into
+`<vault>/.obsidian/plugins/mycel/`, then turn *Mycel* on under *Community plugins*.
 
 **3. Connect.** A setup guide opens by itself: the server's address, then *Create account* with a name, the invite
 code and a strong password. **Write down the recovery code it shows** - nobody can reset your password, not even the
@@ -132,7 +132,7 @@ On a Linux machine with Docker, the installer asks for the sync server's address
 starts it and makes an invitation:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/main/install/backup.sh -o install-backup.sh
+curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/1.1.0/install/backup.sh -o install-backup.sh
 bash install-backup.sh
 ```
 

@@ -34,7 +34,7 @@ A new milestone gets its design document written with the user before it is buil
 is **`docs/PHASE8.md`** (decided 2026-11-03, built from 0.9.0 to 0.9.18); 1.1's, sharing a note or folder through a link
 opened in a browser, **`docs/PHASE9.md`** (decided 2026-12-06); moves made while Mycel was not running, found and asked
 about (1.0.7, decisions M1 to M8), **`docs/MOVES.md`**. **1.0.0 is released**
-(2026-12-05, tagged `1.0.0`; the user: bugs found from now on are fixed as they come). What the user finds on their
+(2026-12-05, tagged `1.0.0`; the user: bugs found from now on are fixed as they come), and **1.1.0**, the links (2026-12-15). What the user finds on their
 devices becomes the next patch; `docs/PROGRESS.md` says what is still to try. The README is for users - what Obsidian's
 community directory shows, with the warnings and the disclosures its policies require (a server and an account needed,
 what goes over the network); everything about developing is in **`docs/DEVELOPMENT.md`**.
@@ -1058,7 +1058,7 @@ A folder shared with people, everything added to it later included (0.8, spec
 
 `test:folders` runs it all with an owner, a writer and a reader, devices of each.
 
-### Links (1.1, built; audited in the eleventh audit)
+### Links (1.1, released in 1.1.0; audited in the eleventh audit)
 
 A note or a shared folder shared through a link that anyone opens in a browser, without an account (spec
 **`docs/PHASE9.md`**; stage 1, reading a note, built in 1.0.3; stage 2, editing it, in 1.0.4; stages 3 and 4, folders,

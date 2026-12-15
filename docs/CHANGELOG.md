@@ -6,6 +6,29 @@ verified. `docs/PROGRESS.md` holds only the current state.
 "Checked by putting the bug back" means: the old behaviour was restored in the source,
 the suite run, the new checks seen failing (and nothing else), the fix restored.
 
+## 1.1 - sharing through a link, released (2026-12-15)
+
+- **1.1.0** (2026-12-15, branch `release/1.1.0`, tagged `1.1.0`; the user: the links work on the newest version, release
+  it) - **the second release.** Everything since 1.0.1, built as 1.0.2 to 1.0.21 and tried on the user's devices, the
+  audit before it done (`docs/AUDIT11.md`, fixed in 1.0.21). Above all a note or a folder shared through a link opened in
+  a browser (`docs/PHASE9.md`); besides, moves made while Mycel was not running found and asked about (1.0.7), one share
+  window (1.0.14), the Shared tab (1.0.18), databases the system closed noticed (1.0.9), the installers asking for a
+  version and bringing a `.env` up to date (1.0.12), and Obsidian's directory review run here first (1.0.20) - each
+  version below says what it changed.
+  - **The installers from the release** (the user's choice of the two in `docs/PROGRESS.md`, 2026-12-15): the README,
+    `docs/SERVER.md` and `docs/BACKUP.md` give the installers' address at the release's tag, and an installer takes the
+    compose file from its release - or from `main` for *newest*, whose image is built there -, now once the version is
+    chosen. Before, both came from `main`, which is what is being developed. `node scripts/settings.mjs check` fails
+    when an installer's `RELEASE` or an address in the docs names another release than the root's `manifest.json`, and
+    a release's notes give the installers' commands at its tag.
+  - **The directory's scorecard** (its two notes, the user, 2026-12-06): a release carries `main.js`, `manifest.json`
+    and `styles.css` alone - the zips stay in `latest-build` -, and the three are attested
+    (`actions/attest-build-provenance`): `gh attestation verify main.js --repo johnnyjack123/mycel` shows a file was
+    built here, from the commit the tag names. The README's install by hand names the three files.
+  - Verified: both installers run with a stand-in for `docker` and scripted answers - *newest* fetched `main`'s compose
+    file, *stable* asked for the tag's, and run again over *newest* with *stable* chosen, the `.env` said `latest` and the
+    tag's file was asked for. `settings.mjs check` failed on the addresses at `main` before they were changed.
+
 ## 1.0 - released (2026-12-05)
 
 - **1.0.21** (2026-12-14, branch `fix/audit11`; not released) - **The eleventh audit's findings fixed** (`docs/AUDIT11.md`:
