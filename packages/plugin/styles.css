@@ -1307,6 +1307,8 @@ body.mycel-tm-active .workspace-tabs.mycel-tm-beside-strip > .workspace-tab-cont
   font-family: var(--font-monospace);
   font-size: 0.85em;
   line-height: 1.5;
+  /* A passage's row, set from code: both versions' lines side by side on the same rows. */
+  grid-row: var(--mycel-merge-row, auto);
 }
 
 .mycel-merge-same .mycel-merge-line {
@@ -1451,6 +1453,9 @@ button.mycel-merge-unselect {
   display: none;
   position: absolute;
   z-index: 2;
+  top: var(--mycel-drop-top, 0);
+  left: var(--mycel-drop-left, 0);
+  width: var(--mycel-drop-width, 0);
   height: 2px;
   border-radius: 1px;
   background-color: var(--interactive-accent);
@@ -1465,6 +1470,8 @@ button.mycel-merge-unselect {
 .mycel-merge-ghost {
   position: fixed;
   z-index: var(--layer-tooltip);
+  top: var(--mycel-ghost-y, 0);
+  left: var(--mycel-ghost-x, 0);
   max-width: 24em;
   overflow: hidden;
   padding: 0.2em 0.6em;

@@ -47,17 +47,11 @@ export class NoteView {
     installDomHelpers()
     // In a document CodeMirror writes its own styles into a <style> element, which the page's policy refuses
     // (`style-src 'self'`); in a shadow root it puts them into a constructed stylesheet, which the policy leaves alone.
-    // The page's own stylesheet does not reach into a shadow root, so it is linked there again (cached, the same file).
+    // The page's own stylesheet does not reach into a shadow root, so its rules go into one of those too
+    // (`adoptPageStyles`, once the editor is built).
     const shadow = host.attachShadow({ mode: 'open' })
     const parent = document.createElement('div')
     parent.className = 'mycel-editor'
-    const stylesheet = document.querySelector<HTMLLinkElement>('link[rel="stylesheet"]')
-    if (stylesheet) {
-      const link = document.createElement('link')
-      link.rel = 'stylesheet'
-      link.href = stylesheet.href
-      shadow.append(link)
-    }
     shadow.append(parent)
 
     const note: NoteRef = { path: options.path ?? 'shared note' }
@@ -93,6 +87,7 @@ export class NoteView {
     ]
     if (options.readOnly) extensions.push(EditorState.readOnly.of(true), EditorView.editable.of(false))
     this.view = new EditorView({ parent, root: shadow, state: EditorState.create({ doc: initial, extensions }) })
+    adoptPageStyles(shadow)
   }
 
   get mode(): NoteMode {
@@ -125,4 +120,23 @@ export class NoteView {
   destroy(): void {
     this.view.destroy()
   }
+}
+
+/**
+ * The page's stylesheet in a shadow root: its rules copied into a constructed stylesheet and adopted in front of
+ * CodeMirror's, which therefore wins where both say as much - as it did over the `<link>` to the same file that stood
+ * there before, and which Obsidian's directory refuses (1.1.1). A stylesheet not loaded yet is copied once it is.
+ * Nothing where the browser adopts no stylesheets (jsdom).
+ */
+function adoptPageStyles(shadow: ShadowRoot): void {
+  const link = document.querySelector<HTMLLinkElement>('link[rel="stylesheet"]')
+  if (!link || typeof CSSStyleSheet === 'undefined' || !('adoptedStyleSheets' in shadow)) return
+  const adopt = (): void => {
+    if (!link.sheet) return
+    const sheet = new CSSStyleSheet()
+    sheet.replaceSync(Array.from(link.sheet.cssRules, (rule) => rule.cssText).join('\n'))
+    shadow.adoptedStyleSheets = [sheet, ...shadow.adoptedStyleSheets]
+  }
+  if (link.sheet) adopt()
+  else link.addEventListener('load', adopt, { once: true })
 }

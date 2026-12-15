@@ -1,5 +1,7 @@
 // The checks Obsidian's community directory runs on every release, run here first: its ESLint and Stylelint rulesets
-// (`eslint.config.mjs`, `scanner.mjs`) over every file git tracks, which is what the scanner sees of a release.
+// (`eslint.config.mjs`, `scanner.mjs`) over every file git tracks, which is what the scanner sees of a release. ESLint
+// runs twice, with the newest rules and with the stricter ones of 0.5.0 the directory still applies
+// (`eslint.strict.config.mjs`); what both find counts once.
 // An error keeps the plugin from being installed (1.0.1); a warning shows on its page. CI fails on both, except the
 // warnings listed in ACCEPTED, each with the reason it stays - they are counted on every run.
 //
@@ -70,22 +72,28 @@ const findings = []
 const relative = (file) => path.relative(root, file).replaceAll('\\', '/')
 
 const { ESLint } = await import('eslint')
-const eslint = new ESLint({
-  cwd: root,
-  overrideConfigFile: path.join(here, 'eslint.config.mjs'),
-  warnIgnored: false,
-  errorOnUnmatchedPattern: false
-})
-for (const result of await eslint.lintFiles(code)) {
-  for (const message of result.messages) {
-    findings.push({
-      file: relative(result.filePath),
-      line: message.line ?? 0,
-      // The scanner reports a file it could not read as unchecked; here that is an error, to be seen.
-      rule: message.ruleId ?? 'eslint-could-not-check',
-      error: message.severity === 2 || message.ruleId === null,
-      message: message.message
-    })
+const seen = new Set()
+for (const config of ['eslint.config.mjs', 'eslint.strict.config.mjs']) {
+  const eslint = new ESLint({
+    cwd: root,
+    overrideConfigFile: path.join(here, config),
+    warnIgnored: false,
+    errorOnUnmatchedPattern: false
+  })
+  for (const result of await eslint.lintFiles(code)) {
+    for (const message of result.messages) {
+      const key = [result.filePath, message.line, message.column, message.ruleId, message.message].join('\0')
+      if (seen.has(key)) continue
+      seen.add(key)
+      findings.push({
+        file: relative(result.filePath),
+        line: message.line ?? 0,
+        // The scanner reports a file it could not read as unchecked; here that is an error, to be seen.
+        rule: message.ruleId ?? 'eslint-could-not-check',
+        error: message.severity === 2 || message.ruleId === null,
+        message: message.message
+      })
+    }
   }
 }
 

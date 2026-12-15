@@ -8,6 +8,25 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.1 - sharing through a link, released (2026-12-15)
 
+- **1.1.1** (2026-12-15, branch `fix/review-strict`) - **The two errors the directory's review found in 1.1.0.** An
+  error keeps a release from being installed. Both lines passed `npm run lint:obsidian`: the directory runs older rules
+  than the newest `eslint-plugin-obsidianmd`, whose 0.5.1 and 0.6.0 allow both. Run with 0.5.0, the local review reported
+  the two and four more of the same rule the directory did not.
+  - **A style set from code** (`no-static-styles-assignment`, "Compare versions"): a height dragged by hand was cleared
+    with `style.height = ''`, now `removeProperty`; a passage's row, the dragged lines beside the pointer and the drop
+    marker are custom properties the stylesheet places (`--mycel-merge-row`, `--mycel-ghost-x`/`-y`,
+    `--mycel-drop-top`/`-left`/`-width`) instead of `setCssStyles`.
+  - **A `<link>` made on the link's page** (`no-forbidden-elements`): its stylesheet reached the editor's shadow root
+    through a second `<link>` to the same file. Its rules are copied into a constructed stylesheet now, adopted in front
+    of CodeMirror's - the same place in the cascade (`adoptPageStyles`).
+  - **The local review runs both rule sets** (`eslint.strict.config.mjs`, `eslint-plugin-obsidianmd` 0.5.0 beside the
+    newest); what both find counts once.
+  - Verified: the review with 0.5.0 reported both errors on 1.1.0's two files and none now. In a headless Edge, the link
+    page drawn with the copied stylesheet and with the old `<link>` gave every one of 266 elements of a note the same
+    colours, fonts, spacing and borders, on screen and in print - only heights CodeMirror measured anew differed -, with
+    no complaint of the page's policy; the merge window's rows, its drop marker and the dragged lines sat where their
+    properties said. `test:sync`, `test:link`, `test:load`, the typecheck.
+
 - **1.1.0** (2026-12-15, branch `release/1.1.0`, tagged `1.1.0`; the user: the links work on the newest version, release
   it) - **the second release.** Everything since 1.0.1, built as 1.0.2 to 1.0.21 and tried on the user's devices, the
   audit before it done (`docs/AUDIT11.md`, fixed in 1.0.21). Above all a note or a folder shared through a link opened in
