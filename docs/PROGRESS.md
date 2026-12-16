@@ -463,6 +463,14 @@ None (2026-12-06).
 ## Known issues / debt
 
 **Open:**
+- **A device older than 1.1 stops a note that has a link** (found 2026-12-16 with devices of 1.0.1 and 1.1.1 on one
+  server). Revoking someone there moves the note to a new epoch without a key for the link, which that plugin does not
+  know; the server refuses it, and the note then syncs on no device. Nothing is lost: revoked again on a device of 1.1,
+  it carries on with what every device wrote. So: every device of the account on 1.1 before a link is made. Besides
+  that the two versions went together: `test:vault`, `test:folders` and `test:socket` of each against the other's
+  server, and a 1.0.1 server with data updated to 1.1.1 and put back.
+- **The directory took a fixed release back after 17 hours** - 1.1.1 was out on 2026-12-15 at 21:43 UTC, and Mycel in
+  Obsidian's list again on 2026-12-16 at 14:21 UTC. Other plugins mostly came back about an hour after their release.
 - **The benchmark's remaining findings** (`docs/PERFORMANCE.md`):
   - each subscribe downloads a note's last frame again;
   - eviction and the indexes do O(n) work per change.
