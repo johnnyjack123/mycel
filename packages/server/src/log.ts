@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
-import { readFile, readdir, rm, unlink } from 'node:fs/promises'
+import { readFile, readdir, rm, stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
-import { isHexId, roomKind, roomSubject, type FolderTie, type ShareRole } from '@mycel/shared'
+import { isHexId, isServerBackupRoomFile, roomKind, roomSubject, type FolderTie, type ShareRole } from '@mycel/shared'
 import { appendDurable, ensureDir, truncateDurable, writeDurable } from './durable.js'
 
 // One room on disk: `meta.json` with who may do what, `log.bin` with the
@@ -222,6 +222,41 @@ export async function loadAllMeta(dataDir: string): Promise<RoomMeta[]> {
     }
   }
   return metas
+}
+
+/** A room's files now: what its tag is made of. None without its metadata - no room. */
+async function roomFiles(dir: string): Promise<Array<{ name: string; size: number; mtime: number; ino: number }>> {
+  const found: Array<{ name: string; size: number; mtime: number; ino: number }> = []
+  for (const name of (await list(dir)).filter(isServerBackupRoomFile).sort()) {
+    const info = await stat(join(dir, name)).catch(() => null)
+    if (info?.isFile()) found.push({ name, size: info.size, mtime: info.mtimeMs, ino: info.ino })
+  }
+  return found.some((file) => file.name === 'meta.json') ? found : []
+}
+
+const tagOf = (files: Awaited<ReturnType<typeof roomFiles>>): string =>
+  createHash('sha256')
+    .update(files.map((file) => `${file.name}:${file.size}:${file.mtime}:${file.ino}`).join('\n'))
+    .digest('hex')
+    .slice(0, 32)
+
+/** What changes whenever a file of the room does; null when there is no such room. `dir` is below the data folder. */
+export async function roomTag(dataDir: string, dir: string): Promise<string | null> {
+  const files = await roomFiles(join(dataDir, ...dir.split('/')))
+  return files.length > 0 ? tagOf(files) : null
+}
+
+/**
+ * A room whole, for the server's backup: its files as they lie there between two writes. Copied one by one while the
+ * room was compacted, metadata from before came beside a log from after, and the frames folded in were in neither.
+ */
+export async function readRoomFiles(dataDir: string, dir: string): Promise<{ tag: string; files: Array<{ name: string; data: Buffer }> } | null> {
+  const path = join(dataDir, ...dir.split('/'))
+  return queueWrite(path, dir, async () => {
+    const files = await roomFiles(path)
+    if (files.length === 0) return null
+    return { tag: tagOf(files), files: await Promise.all(files.map(async ({ name }) => ({ name, data: await readFile(join(path, name)) }))) }
+  })
 }
 
 /** Saves a room's metadata without opening its log. */

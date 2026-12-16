@@ -1,16 +1,19 @@
 import { setTimeout, clearTimeout } from 'node:timers'
-import type { BackupConnected, BackupDataEvent, BackupGrant, BackupSnapshotRef, BackupTaskSetting } from '@mycel/shared'
+import type { BackupConnected, BackupDataEvent, BackupGrant, BackupSnapshotRef, BackupTaskSetting, ServerGrant } from '@mycel/shared'
 import { SessionCipher, answerSession, sameMac, sessionProof, type Bytes, type SessionHello, type SessionKeys } from '@mycel/shared/crypto'
 import { log } from './log.js'
 import type { IncomingSession } from './relay.js'
+import type { ServerBackups } from './servers.js'
 import type { BackupService } from './service.js'
 
 // A device's session with this backup server, through the relay. It opens in
 // the clear with an ephemeral key; the answer proves this backup server knows
 // the route's secret, the device's first sealed message proves the device
 // does. From then on every message is sealed, in order. The route says what
-// the session may do: on an invitation's, connect a vault - once; on a
-// vault's pairing, everything about that vault and nothing about another.
+// the session may do: on an invitation's, connect a vault or a whole sync
+// server - once, and which of the two the request says; on a vault's pairing,
+// everything about that vault and nothing about another. A whole server gets
+// no pairing: it is read with a key of its own (`servers.ts`).
 
 /** What a route is: an open invitation, or a paired vault. */
 export type Route =
@@ -21,6 +24,7 @@ export interface SessionDeps {
   /** The route a session was opened on; null when it is not answered (any more). */
   route: (routeId: string) => Route | null
   service: BackupService
+  servers: ServerBackups
   now: () => number
   /** Resolves once the relay answers a vault's new pairing route, so the device can reach it right away. */
   paired: (routeId: string) => Promise<void>
@@ -158,11 +162,21 @@ export function serveSession(session: IncomingSession, deps: SessionDeps): void 
     const { service } = deps
     if (method === 'info') return service.info()
     if (route.kind === 'invite') {
-      if (method !== 'connect') throw new Error('an invitation connects a vault, and does nothing else')
+      if (method !== 'connect' && method !== 'connect-server') throw new Error('an invitation connects a vault, and does nothing else')
       if (spent || invited.has(route.inviteId) || inviting.has(route.inviteId)) throw new Error('this invitation was used')
       if (route.expiresAt <= deps.now()) throw new Error('this invitation ran out; ask for a new one')
-      const grant = params.grant as BackupGrant
       inviting.add(route.inviteId)
+      if (method === 'connect-server') {
+        try {
+          const connected = await deps.servers.connect(params.grant as ServerGrant, route.label)
+          invited.add(route.inviteId)
+          spent = true
+          return connected
+        } finally {
+          inviting.delete(route.inviteId)
+        }
+      }
+      const grant = params.grant as BackupGrant
       let connected: Awaited<ReturnType<typeof service.connect>>
       try {
         connected = await service.connect(grant, route.label)

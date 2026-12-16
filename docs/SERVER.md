@@ -88,7 +88,8 @@ The sync server only relays to it (`/relay`) and hands it a read-only key.
 
 **Back up the whole data folder, and keep `server.json` with `accounts.json`.** It holds
 the server's id, which is part of every account's salt: a server with another id opens
-no account, even with the right name and password.
+no account, even with the right name and password. A backup server does it by itself: "Backing up the whole server"
+below.
 
 **What the server answered for is on the disk** (0.9.1): a change is acknowledged to a
 device only once it is synced to the disk, not merely handed to the operating system - on
@@ -103,6 +104,46 @@ other file is written whole under another name and renamed. Beside the data:
   CLI waits for the server and the server for the CLI, so neither undoes the other.
 - `locks.json` - the vaults locked by the Time Machine on a device: a lock outlives a
   restart of the server for as long as its lease, two minutes, unless its device renews it.
+
+## Backing up the whole server
+
+A backup server (`docs/BACKUP.md`) can back up this whole server as it lies in its data folder (1.1.2): ciphertext, which
+the backup server cannot read either, in a restic repository with a history of its own. It is for the operator's
+mistakes and for a disk that dies; what someone loses in a vault of theirs is what their own backups are for. Best on
+another machine. Why it is built so: `docs/SERVERBACKUP.md`.
+
+1. On the backup server, an invitation, as for a vault: `mycel-backup invite`.
+2. Here: `docker compose exec mycel mycel backup connect <invitation>`. It prints the repository's **password**: keep it
+   on neither of the two machines. The first backup starts within a minute.
+
+```bash
+docker compose exec mycel mycel backup status             # who backs this server up, when, and how the last one went
+docker compose exec mycel mycel backup now
+docker compose exec mycel mycel backup set every 12       # hours; 24 unless set
+docker compose exec mycel mycel backup set at 03:30 Europe/Berlin
+docker compose exec mycel mycel backup set keep 3 7 5 12 3   # last, daily, weekly, monthly, yearly; these unless set
+docker compose exec mycel mycel backup off                # end it; the backups stay where they are
+```
+
+**Look at `backup status` now and then**: nothing else says that backups stopped. It warns when none went well for twice
+the time between two. `NO EARLIER BACKUP IS LET GO OF` means more than half of the notes or files went within a week:
+if that is right, `mycel-backup server-confirm` on the backup server.
+
+**Restoring** - only the whole server, and everything since the backup is gone from it:
+
+1. On the backup server: `mycel-backup server-backups` lists the states, `mycel-backup server-restore <id>` lays one out
+   and says where, below its folder of repositories (`restored/<time>/restore`).
+2. Stop this server, and copy that folder into its data folder as `restore`: `data/restore/restore.json` is there then.
+3. Start it. It checks every file first; one missing or damaged, and it does not start, changes nothing and says so in its
+   log. Otherwise what it had moves to `data/before-restore-<time>`, yours to delete once everything is as it should be.
+
+On a new machine it is the same with an empty data folder; every device then signs in once again, and the backup server
+is connected with a new invitation - it carries on with the repository it has. Without a backup server left, restic
+alone does it: `docs/SERVERBACKUP.md`.
+
+**What to expect:** every device that was further on notices, keeps what it has and asks once whether its notes or the
+server's count. Passwords, shares and accounts are those of the backup: someone removed from a note since has to be
+removed again, and an account made since is made anew - its notes are on its devices.
 
 ## `.env`
 

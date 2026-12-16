@@ -55,7 +55,7 @@ export function isRemote(location: string): boolean {
   return /^(?:s3|b2|rest|sftp|azure|gs|swift|rclone):/i.test(location)
 }
 
-function keepOf(value: unknown): KeepPolicy | undefined {
+export function keepOf(value: unknown): KeepPolicy | undefined {
   if (!value || typeof value !== 'object') return undefined
   const keep: KeepPolicy = {}
   for (const rule of KEEP_RULES) {

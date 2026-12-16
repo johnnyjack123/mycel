@@ -253,6 +253,11 @@ export class Restic {
       .map((line) => ({ path: line.path as string, type: line.type ?? '', size: line.size }))
   }
 
+  /** A folder of a snapshot laid out in `target`, every file read back and compared once written. */
+  async restore(repo: ResticRepo, id: string, folder: string, target: string): Promise<void> {
+    await this.ok(repo, ['restore', '--verify', '--target', target, '--', `${snapshotId(id)}:${folder}`])
+  }
+
   /** One file of a snapshot, whole. Only for small ones: the check reads notes back this way. */
   async dump(repo: ResticRepo, id: string, path: string): Promise<Buffer> {
     return this.ok(repo, ['dump', '--', snapshotId(id), path])

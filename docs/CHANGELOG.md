@@ -6,6 +6,24 @@ verified. `docs/PROGRESS.md` holds only the current state.
 "Checked by putting the bug back" means: the old behaviour was restored in the source,
 the suite run, the new checks seen failing (and nothing else), the fix restored.
 
+## 1.2 - the operator's backup, and merging a canvas (in the making)
+
+- **1.1.2** (2026-12-16, branch `feat/server-backup`) - **The whole sync server backed up by a backup server**, asked for
+  by the user (`docs/SERVERBACKUP.md`, O1 to O3 theirs). Not released; the plugin is unchanged.
+  - **Connected as a vault is**: `mycel backup connect <invitation>` on the sync server. `mycel backup` shows how the last
+    backup went, sets when and how many stay, asks for one, and ends it; `mycel-backup server-…` lists the states, lays
+    one out to restore, and confirms a loss.
+  - **What lies in the data folder, as it lies there** - ciphertext -, in restic with a history; only what changed
+    travels. The secret that signs tokens stays out.
+  - **Restored at the server's start** from `data/restore`, checked whole first, what was there moved aside.
+  - `writeDurable` waits out a file Windows has open for a moment.
+  - **Checked by** `test:server-backup` (79 checks, new, in CI beside `test:backup`): its first run found a backup
+    nobody heard of - Windows refused to replace the sync server's record while it was being read; an outcome not taken
+    is told later now, as when the server is away -, and a guard that counted each account's
+    index and settings among the rooms, so a server that lost every note of a small household passed it (it counts notes
+    now). Seen failing with a room read outside its queue of writes, a copy not compared, and no guard. In CI both images
+    do it too: connected, backed up, laid out.
+
 ## 1.1 - sharing through a link, released (2026-12-15)
 
 - **1.1.1** (2026-12-15, branches `fix/review-strict` and `release/1.1.1`, tagged `1.1.1`) - **The two errors the

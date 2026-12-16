@@ -11,10 +11,12 @@
 //   mycel user 2fa-off <accountId>
 //   mycel vault remove <vaultId>
 //   mycel vault restore <vaultId>
+//   mycel backup …                  the whole server backed up (backupCli.ts)
 import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { VAULT_DELETE_GRACE_MS, isHexId } from '@mycel/shared'
 import { AccountError, AccountStore, isAccountId } from './accounts.js'
+import { backup } from './backupCli.js'
 import { loadConfig, loadEnvFile } from './config.js'
 import { print } from './print.js'
 
@@ -24,7 +26,8 @@ const USAGE = `usage:
   mycel user remove <accountId>              delete an account (its id is shown in the plugin's settings)
   mycel user 2fa-off <accountId>             turn off two-factor sign-in, for a lost phone without a recovery code
   mycel vault remove <vaultId>               delete one vault: locked at once, restorable for 7 days, then cleared
-  mycel vault restore <vaultId>              take a deleted vault back within those 7 days`
+  mycel vault restore <vaultId>              take a deleted vault back within those 7 days
+  mycel backup                               the whole server backed up by a backup server: how, and how it stands`
 
 function day(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10)
@@ -79,6 +82,7 @@ async function main(argv: string[]): Promise<number> {
     return 0
   }
   if (scope === 'vault') return vault(accounts, command, id)
+  if (scope === 'backup') return backup(config, accounts, argv.slice(1))
   if (scope !== 'user' || !command) {
     print(USAGE)
     return scope === undefined || scope === 'help' || scope === '--help' ? 0 : 1

@@ -27,7 +27,8 @@ The design of accounts, keys, sharing and the encrypted transport is specified i
 the server in **`docs/SERVER.md`**. Where the work stands and what is next:
 **`docs/PROGRESS.md`**; what each version changed and how its fixes were verified:
 **`docs/CHANGELOG.md`**. The backup server (0.7) is specified in **`docs/PHASE6.md`**,
-running it in **`docs/BACKUP.md`**; sharing a folder and the small fixes of 0.8 in
+running it in **`docs/BACKUP.md`**, the whole sync server backed up by it (1.1.2, the operator's, decisions O1 to O6)
+in **`docs/SERVERBACKUP.md`**; sharing a folder and the small fixes of 0.8 in
 **`docs/PHASE7.md`**; the Time Machine (0.8.11, the user's decisions T1 to T8; its
 second round, 0.8.13, U1 to U5, V1 to V6, W1 to W3) in **`docs/TIMEMACHINE.md`**.
 A new milestone gets its design document written with the user before it is built: 0.9's
@@ -800,6 +801,20 @@ people: whoever runs it can read the vaults on it.
   whole repository runs once a day, the deep check once a week. The log says how long
   each step of a run took.
 
+**The whole sync server** (1.1.2, `docs/SERVERBACKUP.md`; `server/src/serverBackup.ts`, `serverRestore.ts`,
+`backup/src/servers.ts`, `serverMirror.ts`): the operator's backup, ciphertext as it lies in the data folder. Connected
+with the same invitation as a vault, from the server's command line (`mycel backup connect`, the session's method
+`connect-server`); a **server key** opens the five routes of `SERVER_BACKUP` and nothing else, and nothing else opens
+them. Only paths `isServerBackupPath` knows are given out or written, `jwt-secret` never: one break-in must not cost both.
+- **A room is read in one piece**, in its own queue of writes (`readRoomFiles`): copied file by file, a compaction in
+  between left metadata and log that do not belong together. And the accounts must be the same before and after a pass:
+  rooms from before *Replace all keys* beside accounts from after it are read by nobody.
+- **What is new in the data folder must be named in `isServerBackupPath` and `SERVER_STATE`**, or left out on purpose:
+  anything else is in no backup.
+- **A loss lets go of no backup**: half of the notes or files gone within a week, until `mycel-backup server-confirm`.
+- **Restoring** is `data/restore` at the server's start (`applyRestore`): checked whole before anything moves, the old
+  state moved aside, carried on after a crash. The devices then meet a server further back (invariant 19).
+
 ### Around the notes
 
 - **Databases the system closes** (1.0.9, `sync/storage.ts`): iOS ends the process holding every page's IndexedDB when
@@ -1229,6 +1244,7 @@ npm run test:audit11   # every attack of the eleventh audit (docs/AUDIT11.md), t
 npm run test:link      # a note shared through a link (1.1): made, listed, read live by guests built from the page's code, a second link's rotation, revoked, expired, the token's scope, a link nobody recorded, the page's headers; a link that edits, carets both ways with their marks, a reader's forged push refused, an expired link revoked by the owner's other device; a note's pictures; a shared folder through a link: read, edited, notes created and renamed, its picture, the token's reach, revoked, expired, ended with the share; offline: the guest's rooms in fake-indexeddb, opened with no network, typed offline and sent later, a log not the one kept held, an ended link's unsent changes, a folder's note sent unopened, the service worker served; the pictures a print waits for — in-process server
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
                        # restic on the PATH or named by MYCEL_RESTIC (where it lies here: docs/PROGRESS.md)
+npm run test:server-backup # the whole sync server backed up and restored, with both command lines, real devices and a real restic: connecting, the key's reach, backups while devices write, a copy damaged, the schedule, a loss that forgets nothing, restored on the same server, on an empty one and by restic alone, a restore incomplete or cut off — in-process servers
 npm run bench          # what a first sync, a restart, typing and a catch-up cost (docs/PERFORMANCE.md) — servers of its own
 # needs a server that lets tests create accounts:
 npm run test:socket    # the encrypted transport, two devices of one account; a network gone without a word (a proxy that swallows everything) noticed and connected again
@@ -1312,8 +1328,9 @@ gone, a laptop asleep and a phone in the background (in `test:socket` a proxy sw
   `Uint8Array<ArrayBuffer>` (`Bytes` in `shared/crypto`); Yjs and lib0 hand out
   `Uint8Array<ArrayBufferLike>`. Convert with `bytes()`.
 - **`shared/crypto` is not in the package index.** The server compiles the
-  shared sources without DOM types and never encrypts; import it as
-  `@mycel/shared/crypto`.
+  shared sources without DOM types and never encrypts a note; import it as
+  `@mycel/shared/crypto`. Its command line alone imports it, for the session with a backup server
+  (`backupLink.ts`; `webcrypto.d.ts` names the one type missing).
 - **Never add the editor extension with `StateEffect.appendConfig`.** Obsidian
   drops such extensions whenever it rebuilds the EditorState (file switch inside
   a leaf, edit/preview toggle), and re-attaching from workspace events while it
@@ -1393,6 +1410,8 @@ gone, a laptop asleep and a phone in the background (in `test:socket` a proxy sw
   only about the settings its `.env` lacks; a release's notes list the samples' keys new since the release before
   (`settings.mjs notes`, the publish job), so a setting missing from its sample would never be announced. The image's
   tag is a setting too (`MYCEL_TAG`, `MYCEL_BACKUP_TAG`).
+- **Windows refuses to rename over a file anything has open**, if only to read it. `writeDurable` tries again for two
+  seconds (1.1.2): under `npm run start:server` there, `mycel …` writing while a request read the same file failed.
 - **Every WebSocket the server accepts has an `error` listener** (`heard` in
   `server.ts`): one without took the whole process down on a single malformed message,
   from anyone (the relay takes backup servers without a token).
@@ -1449,17 +1468,12 @@ In the order of the roadmap (Conventions); what goes into 0.8 and 0.9 besides
 is listed in `docs/PROGRESS.md`, "Roadmap". (Recovery codes and 2FA: built in
 0.6, `docs/PHASE5.md`.)
 
-**The operator's backup (later).** The data directory as it is - ciphertext only -
-pulled with a dedicated, revocable backup token rather than an account. Moved out of
-0.7 by the user on 2026-10-15.
-
-**Merging a canvas three ways (after 1.0.0, the user, 2026-11-17).** A canvas changed on
+**Merging a canvas three ways (next, for 1.2; the user, 2026-12-16).** A canvas changed on
 two devices at once is kept twice today. Merged per node and edge by `id` against the last
 agreed version instead, a real conflict kept twice inside the canvas and chosen in "Compare
 versions"; the design is in `docs/PROGRESS.md`, Roadmap.
 
-**Syncing plugins and their settings (wanted, optional, after 1.0.0).** Moved
-back by the user on 2026-10-14. Not through the
+**Syncing plugins and their settings (not for now, the user, 2026-12-16).** Not through the
 CRDT: a plugin's `data.json` is JSON, not text two people edit, many plugins
 rewrite it on every start (ping-pong between devices), a merge of two edits
 can be invalid JSON, and some of it is per device (paths, window state, our
@@ -1511,6 +1525,7 @@ between two snapshots, never a merge.
   | 0.9 | hardening and a security audit: signatures per author, every note live, durable writes on the server (fsync before the ack, a lock against the admin CLI), a clean slate, replacing every key, a name without "Obsidian" (Mycel); the audit by a separate agent once all of it is built |
   | 1.0.0 | all of the above done and verified on devices |
   | 1.1 | sharing a note or folder through a link, opened in a browser (`docs/PHASE9.md`) |
+  | 1.2 | the operator's backup of the whole sync server (`docs/SERVERBACKUP.md`), merging a canvas |
   | later | syncing plugins and their settings (moved back by the user, 2026-10-14) |
 - **An audit before every new minor or major version** (the user, 2026-11-29). Before the
   first version of a new minor or major (`0.10.0`, `1.0.0`, `1.1.0`) reaches `main`, a fresh

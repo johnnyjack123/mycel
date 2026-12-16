@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
 import {
+  SERVER_BACKUP,
   API,
   BLOB_CHUNK_BYTES,
   BLOB_CHUNK_OVERHEAD,
@@ -92,6 +93,7 @@ import type { ServerConfig } from './config.js'
 import type { ContactStore } from './contacts.js'
 import { HubError, linkPrincipal, type RoomHub } from './rooms.js'
 import { AddressGuard, paced } from './throttle.js'
+import { registerServerBackup, type ServerBackupStore } from './serverBackup.js'
 import { registerWebApp } from './webapp.js'
 
 interface RoomParams {
@@ -136,6 +138,8 @@ export interface HttpOptions {
   now?: () => number
   /** Failures an address may have within 15 minutes; more in self-tests, which fail on purpose. */
   maxFailures?: number
+  /** The operator's backup server, and the data folder its routes read; without it they do not exist. */
+  serverBackup?: { store: ServerBackupStore; dataDir: string }
 }
 
 export function createHttpApp(
@@ -169,9 +173,15 @@ export function createHttpApp(
     open.add(API.linkSignIn)
     for (const route of registerWebApp(app, config.webDir)) open.add(route)
   }
+  const serverBackupRoutes = new Set<string>(Object.values(SERVER_BACKUP))
   app.addHook('onRequest', async (request, reply) => {
     const route = request.routeOptions.url
     if (route !== undefined && open.has(route)) return
+    // The whole server's backup has a key of its own, which opens these routes and nothing else.
+    if (options.serverBackup && route !== undefined && serverBackupRoutes.has(route)) {
+      if (!(await options.serverBackup.store.holds(bearer(request)))) await reply.code(401).send({ error: 'this key opens nothing here' })
+      return
+    }
     if (!(await tokens.signed(bearer(request)))) await reply.code(401).send({ error: 'sign in again' })
   })
   // Wrong codes, per account: five within 15 minutes block codes for 15.
@@ -1153,6 +1163,8 @@ export function createHttpApp(
     if (!accountId) return undefined
     return { ended: hub.breakLock(accountId, request.params.vaultId) }
   })
+
+  if (options.serverBackup) registerServerBackup(app, options.serverBackup.dataDir, options.serverBackup.store, () => accounts.serverId())
 
   return app
 }

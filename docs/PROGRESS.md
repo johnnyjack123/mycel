@@ -1,9 +1,9 @@
 # Progress
 
-_Last updated: 2026-12-15 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
+_Last updated: 2026-12-16 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
 1.0.0 was released on 2026-12-05, 1.0.1 for the community directory's review. 0.9 - hardening and the security audits -
 was built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found
-from now on are fixed as they come (the user). Current version: **1.1.1**; released: **1.1.1**, the
+from now on are fixed as they come (the user). Current version: **1.1.2**; released: **1.1.1**, the
 same day as 1.1.0, whose two errors in the directory's review had taken the plugin out of it. A release is made from a
 minor version alone (the user, 2026-12-06; 1.1.1 their exception): the next is 1.2.0, after its audit (`audit-11..HEAD`)
 and the directory's preview scan of its branch._
@@ -87,6 +87,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.7 | 12-08 | Moves nobody saw (`docs/MOVES.md`): a note or file moved while Mycel was not running found by name at every start, held, and asked about - kept here or at the server's place, deleted, or brought back; pairs in the joining window; both last changes shown everywhere. |
 | 1.0.8 | 12-09 | Excluded notes and files listed under This device too, folded per exclusion. |
 | 1.0.9 | 12-10 | Found by the user on an iPad (1.0.1), the cause confirmed with them: the system closed the device's databases while the joining window waited two days, and the device never joined. A lost database is noticed, the sync started anew or a window says to restart Obsidian; a choice carried on keeps its moved pairs; a failed start names its reason. |
+| 1.1.2 | 12-16 | The operator's backup, asked for by the user: a backup server backs up the whole sync server as it lies there, connected with an invitation as a vault is, and the whole server is restored from it (`docs/SERVERBACKUP.md`, `test:server-backup`). |
 | 1.1.1 | 12-15 | The two errors the directory's review found in 1.1.0 - a style set from code in "Compare versions", a `<link>` made on the link's page -, which the local review missed: the directory runs older, stricter rules, and the local review runs them too now. Released as an exception, the directory's preview scan clean. |
 | 1.1.0 | 12-15 | The second release, asked for by the user: the links of 1.1 and every patch since 1.0.1. The installers are fetched from the release's tag (the user's choice), a release carries the three plugin files alone, attested. |
 | 1.0.21 | 12-14 | The eleventh audit, before 1.1.0 (asked for by the user): one medium finding - *Replace all keys* left the links' records, and the devices sealed to a link the server listed again - and one low - a link whose time ran out was sealed keys until revoked -, both fixed; CI's token reads only. |
@@ -381,11 +382,13 @@ Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
 - ~~**1.1**~~ - sharing a note or folder through a link, opened in a browser by someone without an account
   (the user, 2026-12-06; `docs/PHASE9.md`, decided the same day). Built in stages on `main` as 1.0.x, released as
   1.1.0 on 2026-12-15; its "Later" notes taking links into an account (optional) and one's own vault in a browser (probably never).
+- **1.2** (the user, 2026-12-16, in this order):
+  - ~~the operator's backup of the whole server~~ - built as 1.1.2 (`docs/SERVERBACKUP.md`);
+  - **merging a canvas three ways** (below), next.
+  Then: the user tries both on the edge server, the audit (`audit-11..HEAD`), the directory's preview scan of the
+  release branch, the release. The README says nothing of the server's backup yet: it describes what is released.
 - **Later:**
-  - syncing plugins and their settings (direction in CLAUDE.md);
-  - the operator's backup of the data directory, ciphertext only (moved out of 0.7 by the user
-    on 2026-10-15);
-  - **merging a canvas three ways** (the user, 2026-11-17: "that is something for after 1.0.0");
+  - syncing plugins and their settings (direction in CLAUDE.md) - not wanted for now (the user, 2026-12-16);
   - **a comparison on a device already connected** (the user's wish, 2026-12-10; to be designed with them): everything
     only this vault has goes up, everything only the server has comes down, and where the contents differ nothing happens
     by itself - each is chosen, this device's version or the server's. Close to the joining window, but for a device that
