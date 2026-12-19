@@ -1,3 +1,4 @@
+import type { CheckOutcome, PartCheckOutcome } from './backupChecks.js'
 import { isHexId } from './protocol.js'
 import type { BackupAt, KeepPolicy } from './types.js'
 
@@ -20,6 +21,30 @@ export interface ServerBackupTask {
   everyHours: number
   at?: BackupAt
   keep: KeepPolicy
+  /** The share of the repository each weekly check reads (`checkPercent`); absent: the default. */
+  checkPercent?: number
+}
+
+/** The server's data as a run fetched it, looked at without a key: rooms whole, files as long as their records say. */
+export interface ServerStateCheck extends CheckOutcome {
+  /** All of it (once a week), or only what the run fetched. */
+  whole: boolean
+  rooms: number
+  files: number
+  errors: number
+  warnings: number
+}
+
+/** What the checks of a whole server's backups are at, told to the sync server with every report. */
+export interface ServerBackupChecks {
+  percent: number
+  /** The repository's own check, every day. */
+  structure?: CheckOutcome
+  /** A part of the repository read in full, every week the next. */
+  data?: PartCheckOutcome
+  state?: ServerStateCheck
+  /** The last `mycel-backup server-check`: everything read, the newest backup restored and looked at. */
+  full?: CheckOutcome & { snapshot?: string; rooms?: number; files?: number }
 }
 
 export interface ServerBackupInfo {
@@ -65,6 +90,7 @@ export interface ServerBackupReport {
   added?: number
   /** Why no earlier backup is let go of until the operator confirms. */
   held?: string
+  checks?: ServerBackupChecks
 }
 
 /** The same on its way: how long ago it ended, since the two clocks need not agree and the server may have been away. */

@@ -8,7 +8,7 @@
 //   mycel-backup revoke <id>         withdraw an invitation
 //   mycel-backup vaults              the vaults connected
 //   mycel-backup disconnect <vault>  forget a vault: it is backed up no more
-//   mycel-backup server-…            a whole sync server: its backups, restoring one (docs/SERVERBACKUP.md)
+//   mycel-backup server-…            a whole sync server: its backups and checks, restoring one (docs/SERVERBACKUP.md)
 //
 // Settings come from the environment; see docs/BACKUP.md.
 import { rm, writeFile } from 'node:fs/promises'
@@ -23,7 +23,7 @@ import { Invites } from './invites.js'
 import { log, print } from './log.js'
 import { allowedHosts } from './network.js'
 import { RESTIC_HOST, startBackupServer } from './server.js'
-import { disconnectServer, listServers, restoreServer, serverStates, type ListedServer } from './servers.js'
+import { checkServerWhole, disconnectServer, listServers, restoreServer, serverStates, type ListedServer } from './servers.js'
 import { Restic } from './restic.js'
 import { checkRelay } from './probe.js'
 import { listVaults } from './service.js'
@@ -43,7 +43,8 @@ const USAGE = `usage:
   mycel-backup disconnect <vault>  forget a vault - its repository and decrypted copy stay
 
 a whole sync server, connected there with "mycel backup connect <invitation>":
-  mycel-backup server-backups      its backups, the newest last
+  mycel-backup server-backups      its backups, the newest last, and how its checks went
+  mycel-backup server-check        read all of its repository, restore the newest backup beside it and look at it
   mycel-backup server-restore <id> lay one out, to put into the sync server's data folder
   mycel-backup server-confirm      much vanished and that is right: let go of old backups again
   mycel-backup server-disconnect   forget it - its repository stays`
@@ -72,6 +73,16 @@ function describeServer(server: ListedServer): string[] {
   else if (server.ok) lines.push(`  last backup ${day(server.lastAt)} ok`)
   else lines.push(`  last backup ${day(server.lastAt)} FAILED: ${server.error ?? 'no reason kept'}`, `  last good one ${server.goodAt === null ? 'none' : day(server.goodAt)}`)
   if (server.held) lines.push(`  NO EARLIER BACKUP IS LET GO OF: ${server.held}`)
+  const { structure, data, state, full } = server.checks
+  const outcome = (check: { ok: boolean; error?: string }): string => (check.ok ? 'ok' : `FAILED - ${check.error ?? 'see the log'}`)
+  if (structure) lines.push(`  repository checked ${day(structure.at)}: ${outcome(structure)}`)
+  if (data) {
+    const round = data.lastRound ? `; all of it read from ${day(data.lastRound.from)} to ${day(data.lastRound.to)}` : `; the first round has read ${data.ok ? data.part : data.part - 1} of ${data.parts} parts`
+    lines.push(`  data read in full ${day(data.at)}, part ${data.part} of ${data.parts}: ${outcome(data)}${round}`)
+  }
+  if (state) lines.push(`  server data looked at ${day(state.at)} (${state.whole ? 'all of it' : 'what changed'}): ${state.errors} damaged, ${state.warnings} warning(s)`)
+  lines.push(full ? `  full check ${day(full.at)}: ${outcome(full)}` : '  no full check yet: mycel-backup server-check')
+  lines.push(`  log: ${server.logFile}`)
   return lines
 }
 
@@ -119,6 +130,15 @@ async function wholeServer(command: string, args: string[]): Promise<number> {
       print(`  ${restored.folder}`)
       for (const line of COPYING) print(line)
       return 0
+    }
+    case 'server-check': {
+      print('Reading the whole repository, then restoring the newest backup beside it - this takes as long as reading the server twice.')
+      const checked = await checkServerWhole(restic, dataDir, encryptedRoot, server.serverId)
+      for (const finding of checked.findings.slice(0, 50)) print(`  ${finding.level === 'error' ? 'DAMAGED' : 'note'}  ${finding.path} ${finding.what}`)
+      if (checked.ok) print(`All of it reads as it was stored, and backup ${checked.snapshot?.slice(0, 8) ?? ''} restores whole: ${checked.rooms ?? 0} room(s), ${checked.files ?? 0} file(s).`)
+      else print(`FAILED: ${checked.error ?? 'see the log'}`)
+      print(`The log says more: ${server.logFile}`)
+      return checked.ok ? 0 : 1
     }
     case 'server-confirm':
       await writeFile(join(dataDir, 'servers', server.serverId, 'confirmed'), '')
@@ -245,6 +265,7 @@ async function main(argv: string[]): Promise<number> {
       return 0
     }
     case 'server-backups':
+    case 'server-check':
     case 'server-restore':
     case 'server-confirm':
     case 'server-disconnect':
