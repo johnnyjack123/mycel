@@ -18,6 +18,8 @@ import { MIN_JWT_SECRET_LENGTH, type ServerConfig } from './config.js'
 import { createHttpApp } from './http.js'
 import { Relay } from './relay.js'
 import { RoomHub, linkPrincipal } from './rooms.js'
+import { ServerBackupStore } from './serverBackup.js'
+import { applyRestore } from './serverRestore.js'
 import { setupVaultConnection } from './wshub.js'
 
 // The whole server behind one function, so a self-test can start one on a
@@ -58,6 +60,8 @@ const RELAY_MAX_BYTES = 1024 * 1024
 export const VAULT_MAX_BYTES = 32 * 1024 * 1024
 const SWEEP_MS = 5 * 60 * 1000
 const SECRET_FILE = 'jwt-secret'
+/** Whom the relay takes the server's own command line for; no account id is written so. */
+const SERVER_PRINCIPAL = 'server'
 
 function reject(socket: Duplex, status: string): void {
   socket.write(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`)
@@ -117,11 +121,14 @@ export async function startServer(config: ServerConfig, options: StartOptions = 
   const serverLock = await takeServerLock(config.dataDir, options.serverLock?.beatMs, options.serverLock?.staleMs)
   let secret: { secret: string; made: boolean }
   try {
+    // Before anything of the data is read: a state of the whole server put back from its backup.
+    await applyRestore(config.dataDir)
     secret = await tokenSecret(config)
   } catch (error) {
     await serverLock.release()
     throw error
   }
+  const serverBackup = new ServerBackupStore(config.dataDir)
   const trust = config.trustProxy ? proxyAddr.compile(config.trustProxy) : null
   const tokens = new TokenService(secret.secret, config.accessTokenTtlSeconds)
   const accounts = new AccountStore(config.dataDir)
@@ -142,7 +149,8 @@ export async function startServer(config: ServerConfig, options: StartOptions = 
     logger: options.logger ?? true,
     paceMs: options.paceMs,
     now: options.now,
-    maxFailures: options.maxFailures
+    maxFailures: options.maxFailures,
+    serverBackup: { store: serverBackup, dataDir: config.dataDir }
   })
   // The CLI only marks an account as removed; its shares end and its folder
   // goes here, where the rooms are.
@@ -175,6 +183,11 @@ export async function startServer(config: ServerConfig, options: StartOptions = 
     const address = clientAddress(request, trust)
     if (url.searchParams.get('role') === 'backup') {
       relayWss.handleUpgrade(request, socket, head, (ws) => relay.attachBackup(heard(ws), address))
+      return
+    }
+    // The operator's command line handing this server over to a backup server: it has no account, and a key good for that.
+    if (await serverBackup.connecting(upgradeToken(request, url))) {
+      relayWss.handleUpgrade(request, socket, head, (ws) => relay.attachDevice(heard(ws), SERVER_PRINCIPAL, address))
       return
     }
     let session: TokenSession | null = null

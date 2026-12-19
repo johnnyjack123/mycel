@@ -11,7 +11,10 @@ lost.
 
 It is set up from the plugin. On the backup server itself you only start it.
 
-How it is built and why: `docs/PHASE6.md`.
+The operator of a sync server can have **the whole server** backed up by one too (1.1.2): everything in its data folder,
+which stays ciphertext to the backup server. How: `docs/SERVER.md`, "Backing up the whole server".
+
+How it is built and why: `docs/PHASE6.md`, the whole server: `docs/SERVERBACKUP.md`.
 
 ## What it can and cannot do
 
@@ -101,13 +104,17 @@ The operator's commands, all through `docker compose -f docker-compose.backup.ym
 
 | Command | What it does |
 |---|---|
-| `invite [name]` | An invitation for one person to connect one vault, once, within 7 days. |
+| `invite [name]` | An invitation for one person to connect one vault, or for the operator to connect the whole sync server, once, within 7 days. |
 | `status` | Whether it reaches the sync server - and why not -, and which invitations it answers. |
 | `check` | Tries the way to the sync server's relay from inside the container, now, step by step. |
 | `invites` | The invitations not used yet. |
 | `revoke <id>` | Withdraws an invitation. |
 | `vaults` | The vaults connected: id, vault and account name, the invitation's name, the last backup, their two folders. |
 | `disconnect <vault>` | Forgets a vault: its keys go, it is backed up no more. Its repository and decrypted copy stay. |
+| `server-backups` | The whole sync server's backups, if it is connected. |
+| `server-restore <id>` | Lays one of them out in `restored/` beside the repositories, to put into the sync server's data folder. |
+| `server-confirm` | Much of the server vanished and that is right: lets go of old backups again. |
+| `server-disconnect` | Forgets the sync server: its key and the copy go. Its repository stays, and its password is shown. |
 
 The running backup server takes each of them up within seconds.
 
@@ -145,6 +152,9 @@ connecting the vaults again with new invitations, and setting rclone's remotes u
 again, nothing more - the repositories are not in it. A
 vault connected again finds its repository in its folder and carries on with it,
 given the password it had.
+
+With a whole sync server connected, the folder also holds a copy of that server's data folder, as large as it is
+(`servers/`): only what changed travels then. Lost, it is fetched again.
 
 ### Keeping it out of your network
 

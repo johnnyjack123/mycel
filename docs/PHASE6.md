@@ -13,7 +13,7 @@ The sync server stays what it is: it never holds a key (invariant 14). To it the
 backup server is one more device of the account, one that only reads.
 
 The server operator's backup - the data directory as it is, ciphertext only - is not
-part of 0.7; it may come later.
+part of 0.7. (It came in 1.1.2, `docs/SERVERBACKUP.md`.)
 
 ## Decided with the user
 

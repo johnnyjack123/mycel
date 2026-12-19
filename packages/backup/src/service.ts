@@ -657,6 +657,13 @@ export class BackupService {
     }
   }
 
+  /** Runs `task` between the vaults' runs, never beside one: the whole server's backup starts restic as they do. */
+  exclusive<T>(task: () => Promise<T>): Promise<T> {
+    const queued = this.queue.then(task)
+    this.queue = queued.catch(() => undefined)
+    return queued
+  }
+
   /** Waits for the runs under way. */
   async idle(): Promise<void> {
     await this.queue

@@ -5,6 +5,7 @@ import { Invites } from './invites.js'
 import { log } from './log.js'
 import { RelayLink } from './relay.js'
 import { Restic } from './restic.js'
+import { ServerBackups } from './servers.js'
 import { BackupService } from './service.js'
 import { serveSession, type Route } from './sessions.js'
 import { STATUS_EVERY_MS, writeStatus } from './status.js'
@@ -37,6 +38,7 @@ export interface BackupServerOptions {
 
 export interface RunningBackupServer {
   service: BackupService
+  servers: ServerBackups
   /** An invitation, as the command line makes one; resolves once the relay answers its route. */
   invite(label: string): Promise<string>
   /** Resolves once the relay answers this route. */
@@ -45,9 +47,11 @@ export interface RunningBackupServer {
 }
 
 const REGISTER_WAIT_MS = 10_000
+/** Every snapshot carries it: restic finds the last one of a vault, or of a server, whatever the container is called. */
+export const RESTIC_HOST = 'mycel-backup'
 
 export async function startBackupServer(options: BackupServerOptions): Promise<RunningBackupServer> {
-  const restic = new Restic(options.resticBinary, join(options.dataDir, 'restic-cache'), 'mycel-backup', options.allowHosts)
+  const restic = new Restic(options.resticBinary, join(options.dataDir, 'restic-cache'), RESTIC_HOST, options.allowHosts)
   const invites = new Invites(options.dataDir)
   const service = await BackupService.open({
     server: options.server,
@@ -59,6 +63,17 @@ export async function startBackupServer(options: BackupServerOptions): Promise<R
     name: options.name,
     version: options.version,
     now: options.now
+  })
+
+  const servers = await ServerBackups.open({
+    server: options.server,
+    dataDir: options.dataDir,
+    encryptedRoot: options.encryptedRoot,
+    restic,
+    name: options.name,
+    version: options.version,
+    now: options.now,
+    exclusive: (task) => service.exclusive(task)
   })
 
   // Route id -> what it answers, with the handshake's key; and the tokens the relay registers them by.
@@ -114,6 +129,7 @@ export async function startBackupServer(options: BackupServerOptions): Promise<R
     serveSession(session, {
       route: (routeId) => routes.get(routeId) ?? null,
       service,
+      servers,
       now: options.now ?? Date.now,
       paired: async (routeId) => {
         await refreshRoutes()
@@ -135,6 +151,7 @@ export async function startBackupServer(options: BackupServerOptions): Promise<R
   // keeps the process alive, and it ended quietly a second after starting.
   const ticker = setInterval(() => {
     void service.tick().catch((error: unknown) => log.warn('looking for due backups failed', error))
+    void servers.tick().catch((error: unknown) => log.warn('looking for a due backup of the sync server failed', error))
     // An invitation that ran out stops being answered; the status says it runs.
     void refreshRoutes()
   }, Math.min(options.tickMs ?? STATUS_EVERY_MS, STATUS_EVERY_MS))
@@ -154,6 +171,7 @@ export async function startBackupServer(options: BackupServerOptions): Promise<R
 
   return {
     service,
+    servers,
     async invite(label) {
       const { code, invite } = await invites.create(label, options.now?.())
       await refreshRoutes()

@@ -8,9 +8,10 @@
 //   mycel-backup revoke <id>         withdraw an invitation
 //   mycel-backup vaults              the vaults connected
 //   mycel-backup disconnect <vault>  forget a vault: it is backed up no more
+//   mycel-backup server-…            a whole sync server: its backups, restoring one (docs/SERVERBACKUP.md)
 //
 // Settings come from the environment; see docs/BACKUP.md.
-import { rm } from 'node:fs/promises'
+import { rm, writeFile } from 'node:fs/promises'
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout } from 'node:timers'
@@ -21,7 +22,9 @@ import { writable } from './config.js'
 import { Invites } from './invites.js'
 import { log, print } from './log.js'
 import { allowedHosts } from './network.js'
-import { startBackupServer } from './server.js'
+import { RESTIC_HOST, startBackupServer } from './server.js'
+import { disconnectServer, listServers, restoreServer, serverStates, type ListedServer } from './servers.js'
+import { Restic } from './restic.js'
 import { checkRelay } from './probe.js'
 import { listVaults } from './service.js'
 import { STATUS_EVERY_MS, readStatus, type ServerStatus } from './status.js'
@@ -37,7 +40,13 @@ const USAGE = `usage:
   mycel-backup invites             the invitations not used yet
   mycel-backup revoke <id>         withdraw an invitation
   mycel-backup vaults              the vaults connected: whose, which, their folders, the last backup
-  mycel-backup disconnect <vault>  forget a vault - its repository and decrypted copy stay`
+  mycel-backup disconnect <vault>  forget a vault - its repository and decrypted copy stay
+
+a whole sync server, connected there with "mycel backup connect <invitation>":
+  mycel-backup server-backups      its backups, the newest last
+  mycel-backup server-restore <id> lay one out, to put into the sync server's data folder
+  mycel-backup server-confirm      much vanished and that is right: let go of old backups again
+  mycel-backup server-disconnect   forget it - its repository stays`
 
 const day = (ms: number): string => new Date(ms).toISOString().slice(0, 16).replace('T', ' ')
 
@@ -54,6 +63,75 @@ function describeStatus(status: ServerStatus | null): string[] {
   else if (status.error) lines.push(`NOT connected since ${day(status.since)}: ${status.error}`)
   else lines.push('not connected: it connects only while it has an invitation or a vault to answer')
   return lines
+}
+
+/** The whole sync server's last backup, for `status` and `server-backups`. */
+function describeServer(server: ListedServer): string[] {
+  const lines = [`sync server ${server.serverId}  connected ${day(server.connectedAt)}  encrypted/server-${server.serverId}`]
+  if (server.lastAt === null) lines.push('  no backup yet')
+  else if (server.ok) lines.push(`  last backup ${day(server.lastAt)} ok`)
+  else lines.push(`  last backup ${day(server.lastAt)} FAILED: ${server.error ?? 'no reason kept'}`, `  last good one ${server.goodAt === null ? 'none' : day(server.goodAt)}`)
+  if (server.held) lines.push(`  NO EARLIER BACKUP IS LET GO OF: ${server.held}`)
+  return lines
+}
+
+const COPYING = [
+  'To restore it, on the machine of the sync server:',
+  '  1. docker compose stop mycel',
+  '  2. copy that folder "restore", as it is, into the server\'s data folder: data/restore',
+  '  3. docker compose start mycel, and look at the log: it checks every file, moves what it has to',
+  '     data/before-restore-<time>, and starts with the restored state',
+  'Each device then says the server lost data and asks what to do (docs/SERVERBACKUP.md).'
+]
+
+/** `server-backups`, `server-restore`, `server-confirm`, `server-disconnect`. */
+async function wholeServer(command: string, args: string[]): Promise<number> {
+  const servers = await listServers(dataDir)
+  const named = args.find((arg) => servers.some((server) => server.serverId === arg))
+  if (servers.length === 0) {
+    console.error('no sync server is connected whole: make an invitation here ("mycel-backup invite"), and on the sync server: mycel backup connect <invitation>')
+    return 1
+  }
+  if (servers.length > 1 && !named) {
+    console.error('more than one sync server is connected; name one after the command:')
+    for (const server of servers) console.error(`  ${server.serverId}`)
+    return 1
+  }
+  const server = servers.find((candidate) => candidate.serverId === named) ?? servers[0]
+  const encryptedRoot = env.MYCEL_BACKUP_ENCRYPTED ?? '/encrypted'
+  const restic = new Restic(env.MYCEL_RESTIC ?? 'restic', join(dataDir, 'restic-cache'), RESTIC_HOST)
+  switch (command) {
+    case 'server-backups': {
+      for (const line of describeServer(server)) print(line)
+      const states = await serverStates(restic, dataDir, encryptedRoot, server.serverId)
+      for (const state of states) print(`  ${state.id.slice(0, 8)}  ${day(Date.parse(state.time))} UTC`)
+      print(states.length === 0 ? '  none to restore yet' : '"mycel-backup server-restore <id>" lays one out.')
+      return 0
+    }
+    case 'server-restore': {
+      const snapshot = args.find((arg) => arg !== named)
+      if (!snapshot) {
+        console.error('usage: mycel-backup server-restore <id>   (see: mycel-backup server-backups)')
+        return 1
+      }
+      const restored = await restoreServer(restic, dataDir, encryptedRoot, server.serverId, snapshot)
+      print(`The sync server as it was on ${day(restored.takenAt)} UTC, ${restored.files} file(s), lies in`)
+      print(`  ${restored.folder}`)
+      for (const line of COPYING) print(line)
+      return 0
+    }
+    case 'server-confirm':
+      await writeFile(join(dataDir, 'servers', server.serverId, 'confirmed'), '')
+      print('Confirmed: from its next backup on, earlier ones are let go of as the schedule says.')
+      return 0
+    default: {
+      const password = await disconnectServer(dataDir, server.serverId)
+      print(`${server.serverId} is disconnected: its key and copy are gone. Its backups stay in encrypted/server-${server.serverId}, with the password`)
+      print(`  ${password}`)
+      print('"mycel backup off" on the sync server ends the key there.')
+      return 0
+    }
+  }
 }
 
 /** What to try when the backup server runs on the same host as the sync server, or does not reach it. */
@@ -83,7 +161,8 @@ async function main(argv: string[]): Promise<number> {
       const { code, invite } = await invites.create(label)
       print(`Invitation${label ? ` for ${label}` : ''}, valid until ${day(invite.expiresAt)}, once:`)
       print(`  ${code}`)
-      print('In Obsidian: Settings -> Mycel -> Backups -> Connect a backup server, with this invitation.')
+      print('For a vault, in Obsidian: Settings -> Mycel -> Backups -> Connect a backup server, with this invitation.')
+      print('For the whole sync server, on its machine: docker compose exec mycel mycel backup connect <invitation>')
       print('Whoever enters it connects a vault of theirs to this backup server; pass it on as you would a password.')
       // The running backup server takes it up from the data folder and registers it at the sync server; wait for that.
       const routeId = (await backupRouteKeys(Invites.secretOf(invite))).routeId
@@ -128,6 +207,7 @@ async function main(argv: string[]): Promise<number> {
         print(`  ${invite.id}  ${invite.label || '-'}  valid until ${day(invite.expiresAt)}  ${answered ? 'answered' : 'NOT answered'}`)
       }
       print(`vaults connected: ${(await listVaults(dataDir)).length}`)
+      for (const server of await listServers(dataDir)) for (const line of describeServer(server)) print(line)
       return 0
     }
     case 'invites': {
@@ -164,6 +244,11 @@ async function main(argv: string[]): Promise<number> {
       print(`${vaultId} is disconnected: its keys and cache are gone, its repository and decrypted copy stay.`)
       return 0
     }
+    case 'server-backups':
+    case 'server-restore':
+    case 'server-confirm':
+    case 'server-disconnect':
+      return wholeServer(command, rest)
     case undefined:
     case 'run':
       break
@@ -211,8 +296,9 @@ async function main(argv: string[]): Promise<number> {
     version: pkg.version
   })
   const vaults = running.service.pairings().length
-  log.info(`backup server ${pkg.version} for ${server}, ${vaults} vault(s) connected`)
-  if (vaults === 0) log.info('to connect a vault, make an invitation: mycel-backup invite <name>')
+  const servers = running.servers.connected.length
+  log.info(`backup server ${pkg.version} for ${server}, ${vaults} vault(s) connected${servers > 0 ? ', and the whole server' : ''}`)
+  if (vaults === 0 && servers === 0) log.info('to connect a vault, make an invitation: mycel-backup invite <name>')
   await new Promise<void>((resolve) => {
     for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => resolve())
   })

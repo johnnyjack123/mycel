@@ -136,9 +136,10 @@ jobs:
       matrix:
         include:
           # Its own sync server in-process and real devices: a vault backed up, read back with restic and tar and
-          # compared, through edits, deletions, a stream that breaks off and a sync server restored from a copy.
+          # compared, through edits, deletions, a stream that breaks off and a sync server restored from a copy. And the
+          # whole sync server backed up and restored, on the same machine and on an empty one.
           - group: backup
-            suites: test:backup
+            suites: test:backup test:server-backup
 
           # Every attack of the audits (docs/AUDIT2.md to docs/AUDIT11.md), each script against servers of its own:
           # a FAIL means one works again. Split in two halves of about the same time.
@@ -386,6 +387,7 @@ jobs:
             exit 1
           fi
           docker exec smoke mycel invite
+          docker exec smoke mycel backup status | grep -q 'No backup server is connected'
           if ! docker exec smoke mycel user list | grep -q 'invite code(s) not used yet'; then
             echo "::error::the CLI did not write the data volume"
             docker logs smoke
@@ -586,6 +588,32 @@ jobs:
           echo "owners: $owners"
           if [ "$owners" != "1000" ]; then
             echo "::error::a folder, the invitation or rclone's configuration written through docker exec, or the backup server process is not user 1000's"
+            exit 1
+          fi
+          # The same invitation connects the whole server: backed up by itself, listed, and laid out to restore.
+          code=$(sed -n 2p <<< "$made" | tr -d ' ')
+          npm run --silent cli -w @mycel/server -- invite
+          npm run --silent cli -w @mycel/server -- backup connect "$code"
+          for _ in $(seq 1 90); do
+            whole=$(npm run --silent cli -w @mycel/server -- backup status)
+            grep -q 'last backup' <<< "$whole" && break
+            sleep 2
+          done
+          echo "$whole"
+          states=$(docker exec relay-backup mycel-backup server-backups)
+          echo "$states"
+          state=$(grep -Eo '^  [0-9a-f]{8}  ' <<< "$states" | tr -d ' ' | tail -1)
+          restored=$(docker exec relay-backup mycel-backup server-restore "$state")
+          echo "$restored"
+          if ! grep -q 'last backup .*: ok' <<< "$whole" || ! docker exec relay-backup sh -c 'test -s /encrypted/restored/*/restore/accounts.json'; then
+            echo "::error::the backup server in the image did not back the whole sync server up, or cannot restore it"
+            docker logs relay-backup
+            exit 1
+          fi
+          owners=$(docker exec relay-backup sh -c 'find /data/servers /encrypted -exec stat -c %u {} +' | sort -u)
+          echo "owners: $owners"
+          if [ "$owners" != "1000" ]; then
+            echo "::error::something of the whole server's backup is not user 1000's"
             exit 1
           fi
           docker rm -f relay-backup

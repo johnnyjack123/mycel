@@ -38,6 +38,27 @@ export async function ensureDir(dir: string): Promise<void> {
 
 let temps = 0
 
+/** How long Windows may refuse to replace a file before that is an error. */
+const REPLACE_WAIT_MS = 2_000
+
+/**
+ * A rename over a file that is there. Windows refuses it while anything has the file open, if only to read it - the
+ * admin CLI, or a request asking whose key it was given - and lets it through a moment later.
+ */
+async function replace(from: string, to: string): Promise<void> {
+  const deadline = Date.now() + REPLACE_WAIT_MS
+  for (;;) {
+    try {
+      await rename(from, to)
+      return
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (process.platform !== 'win32' || (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY') || Date.now() > deadline) throw error
+      await new Promise((resolve) => setTimeout(resolve, 5 + Math.random() * 20))
+    }
+  }
+}
+
 /**
  * Replaces a file whole: the new content synced under another name, then
  * renamed over the old one, then the folder synced. A crash leaves the old
@@ -54,7 +75,7 @@ export async function writeDurable(path: string, data: string | Uint8Array): Pro
     } finally {
       await handle.close()
     }
-    await rename(temp, path)
+    await replace(temp, path)
   } catch (error) {
     await unlink(temp).catch(() => undefined)
     throw error
