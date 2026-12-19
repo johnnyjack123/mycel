@@ -1,6 +1,6 @@
 import { TFile, getLinkpath, type App } from 'obsidian'
 import { Notice } from '../notices.js'
-import { pathKey, type AttachmentEntry, type AttachmentVersion, type SharedAttachment } from '@mycel/shared'
+import { mergeCanvas, pathKey, type AttachmentEntry, type AttachmentVersion, type SharedAttachment } from '@mycel/shared'
 import { contentHash, type Bytes } from '@mycel/shared/crypto'
 import { ApiError } from '../account/api.js'
 import type { AttachmentIndex, SharedBase } from './AttachmentIndex.js'
@@ -686,6 +686,7 @@ export class AttachmentStore {
       this.settle(file)
       return
     }
+    if (await this.mergeCanvasInto(fileId, file, read, entry, theirs)) return
     const copyPath = this.freeConflictPath(file.path, new Date())
     const copy = await this.app.vault.createBinary(copyPath, buffer(read.data))
     const copyId = await this.index.add(copyPath, read.hash, read.data.length)
@@ -700,6 +701,50 @@ export class AttachmentStore {
     await this.overwrite(fileId, file, theirs, entry.hash)
     log.error(`${file.path}: two versions kept - changed here and elsewhere; this device's version is ${copyPath}`)
     new Notice(`${file.name} was changed here and on another device. Both are kept: this device's version is ${nameOf(copyPath)}.`, 12_000)
+  }
+
+  /**
+   * A canvas changed here and elsewhere, merged card by card against the version both last agreed on (`mergeCanvas`,
+   * the user's rules): the merge takes the file and the index, and both versions it was made from stay in the file's
+   * version history. False when there is nothing to merge by - the agreed version cannot be had, or a side is no
+   * canvas -: both are kept as two files then, as every other file is.
+   */
+  private async mergeCanvasInto(fileId: string, file: TFile, read: Read, entry: AttachmentEntry, theirs: Bytes): Promise<boolean> {
+    const base = this.state.attachment(fileId)?.hash ?? null
+    if (file.extension !== 'canvas' || base === null || base === read.hash || base === entry.hash) return false
+    let texts: [string, string, string]
+    try {
+      const decode = new TextDecoder('utf-8', { fatal: true })
+      texts = [decode.decode(await this.download(base)), decode.decode(read.data), decode.decode(theirs)]
+    } catch (error) {
+      log.warn(`${file.path}: changed here and elsewhere, and the version both agreed on cannot be read - both are kept`, error)
+      return false
+    }
+    const result = mergeCanvas(texts[0], texts[1], texts[2], { mineAt: read.stat.mtime, theirsAt: entry.updatedAt })
+    if (!result) {
+      log.warn(`${file.path}: changed here and elsewhere, and one of them is no canvas this can merge - both are kept`)
+      return false
+    }
+    const data = new TextEncoder().encode(result.text)
+    const hash = await contentHash(data)
+    // The index names only what the server holds (invariant 23).
+    await this.upload(data, hash)
+    // Changed again here or there while this merged: decided anew, from what is there then.
+    if (this.index.entry(fileId)?.hash !== entry.hash || !(await this.stillHolds(file, read))) {
+      this.settle(file)
+      return true
+    }
+    if (hash === read.hash) this.agree(fileId, file.path, read.stat, hash)
+    else await this.overwrite(fileId, file, data, hash)
+    this.index.setMerged(fileId, hash, data.length, { hash: read.hash, size: read.data.length, since: read.stat.mtime })
+    if (result.conflicts > 0) {
+      log.error(`${file.path}: changed here and elsewhere, merged; ${result.conflicts} card(s) changed in the same lines on both keep both versions of those lines`)
+      new Notice(
+        `${file.name} was changed here and on another device, and the changes are merged. ${result.conflicts === 1 ? 'One card' : `${result.conflicts} cards`} changed in the same place on both keep both versions of their text, one under the other.`,
+        12_000
+      )
+    } else log.info(`${file.path}: changed here and elsewhere, merged card by card`)
+    return true
   }
 
   /**

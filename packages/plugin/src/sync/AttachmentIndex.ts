@@ -303,6 +303,25 @@ export class AttachmentIndex {
     }, 'local')
   }
 
+  /**
+   * Two versions of a file merged into one (a canvas, `mergeCanvas`): the one the index names and this device's,
+   * which it never named. Both stay in the version history, restorable; the merge names the index's as what it
+   * replaced, so the device that wrote that one takes the merge as news - and this device's, since it made it.
+   */
+  setMerged(fileId: string, hash: string, size: number, mine: { hash: string; size: number; since: number }): void {
+    const entry = this.files.get(fileId)
+    if (!entry || entry.deletedAt) return
+    const now = Date.now()
+    this.doc.transact(() => {
+      if (mine.hash !== hash && mine.hash !== entry.hash) {
+        this.versionMap.set(`${fileId}:${mine.hash}`, { fileId, hash: mine.hash, size: mine.size, since: mine.since, at: now })
+      }
+      if (entry.hash === hash) return
+      this.recordVersion(fileId, entry, now)
+      this.files.set(fileId, { ...entry, hash, size, prev: entry.hash, updatedAt: now })
+    }, 'local')
+  }
+
   /** Whether this content was the file's once and was replaced by someone who knew it. */
   replaced(fileId: string, hash: string): boolean {
     return this.files.get(fileId)?.prev === hash || this.versionMap.has(`${fileId}:${hash}`)

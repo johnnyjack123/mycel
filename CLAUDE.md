@@ -676,7 +676,11 @@ and the server holds immutable blobs of its versions:
   `users/<account>/<vault>/blobs/`.
 - The device keeps a **base** per file (`StateStore.attachment`: path, mtime,
   size, hash): what file and index last agreed on. Changed here and there, or no
-  base, means both are kept as two files (`name (conflict <date time>).ext`).
+  base, means both are kept as two files (`name (conflict <date time>).ext`) - except a
+  canvas of the vault's own, merged card by card against the agreed version (1.1.4,
+  `mergeCanvas`, `docs/PHASE4.md` "A canvas merged"): text as a note's, both lines kept
+  inside the card where the same line changed twice, anything else changed twice the later
+  change; both versions it came from stay in its version history.
 - Remote renames use `vault.rename` (invariant 22); a remote delete trashes only
   an unchanged file whose content the deleter had seen (invariant 24).
 - A per-device download limit (`attachmentDownloadLimitMb`, 10 MB on a phone)
@@ -1478,13 +1482,6 @@ names what is known and left for later (signatures per author).
 In the order of the roadmap (Conventions); what goes into 0.8 and 0.9 besides
 is listed in `docs/PROGRESS.md`, "Roadmap". (Recovery codes and 2FA: built in
 0.6, `docs/PHASE5.md`.)
-
-**Merging a canvas three ways (next, for 1.2; the user, 2026-12-16, its rules 2026-12-19).** A
-canvas changed on two devices at once is kept twice today. Merged per card and edge by `id`
-against the last agreed version instead: a card's text as a note's, both lines kept inside the
-card where the same line changed twice; position, size and colour changed on both sides, the
-later change; no base or no valid JSON, two files as today. The rules are in
-`docs/PROGRESS.md`, Roadmap.
 
 **Syncing plugins and their settings (not for now, the user, 2026-12-16).** Not through the
 CRDT: a plugin's `data.json` is JSON, not text two people edit, many plugins
