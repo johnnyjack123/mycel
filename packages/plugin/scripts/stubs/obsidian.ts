@@ -280,6 +280,11 @@ export class Setting {
     build(new ButtonComponent(this.settingEl))
     return this
   }
+
+  addDropdown(build: (dropdown: DropdownComponent) => unknown): this {
+    build(new DropdownComponent(this.settingEl))
+    return this
+  }
 }
 
 // --- the settings tab, for a test that draws one in jsdom (`installDomHelpers` first) -------------

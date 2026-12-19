@@ -15,6 +15,7 @@ import {
 } from '@mycel/shared'
 import { describeGuard, describeKeep, describeRepository } from './backup/BackupModals'
 import { NO_LONGER_HAS_VAULT, defaultSchedule, deviceZone, type Backups } from './backup/Backups'
+import { checksCard } from './backup/ChecksCard'
 import type { TickChoice } from './history/TimeMachine'
 import type MycelPlugin from './main'
 import { NewKeysError, type OpenCode } from './share/Contacts'
@@ -1210,6 +1211,7 @@ export class MycelSettingTab extends PluginSettingTab {
           .setName(`Decrypted copy: on the backup server${status ? `, ${status.folders.decrypted}` : ''}`)
           .setDesc(describeCopy(task, last?.trusted))
       }
+      checksCard(containerEl, status?.checks, task, when, (checkPercent) => void this.run(() => backups.updateTask(routeId, { checkPercent })))
     }
 
     if (backups.following(routeId)) {

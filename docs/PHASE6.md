@@ -232,7 +232,8 @@ that is down) does not hold up the others.
    - `restic forget` with the destination's retention; `prune` once a week.
 5. **Check.** `restic check`; the new snapshot's list of files and sizes against what
    was written; a few files read back with `restic dump` and compared by hash. Once a
-   week a part of the data is read in full (`check --read-data-subset`).
+   week a part of the data is read in full (`check --read-data-subset=<n>/<t>`), each
+   week the next part (1.1.3, "Checks" below).
 6. **The trusted copy**, if there is one: brought level with the run - changed files
    written (to a temporary name, then renamed), files gone deleted - never emptied and
    written again, so a run that breaks off leaves a whole copy. It deletes only files
@@ -281,9 +282,9 @@ asking:
   at the destination's last one and that snapshot is still in the repository.
 - **The check**, every run: `restic check`, the notes snapshot's listing against every
   note's path and size, the three newest notes read back with `restic dump`, and the
-  stream's length. Once a week per destination, deep: `check --read-data-subset=5%`,
-  and the whole files stream read back and every file hashed (`TarHasher`). `forget`
-  only with a retention set; then `prune` once a week.
+  stream's length. Once a week per destination, deep: `check --read-data-subset=<n>/<t>`
+  (until 1.1.3 a random `5%`), and the whole files stream read back and every file hashed
+  (`TarHasher`). `forget` only with a retention set; then `prune` once a week.
 - **restic** gets the repository's password and credentials in the environment of
   that one call; nothing of the backup server's own `RESTIC_*` or `MYCEL_*`
   passes. A stream whose producer fails kills restic before the stream ends -
@@ -771,3 +772,49 @@ older ones by its retention.
   pinged its connections, unlike the vault socket: behind nginx a quiet backup server
   lost its connection every minute. The server pings every relay connection every
   30 s now.
+
+## Checks (1.1.3)
+
+Asked for by the user (2026-12-19): every check in turn over all of the data, its outcome shown, and the share chosen.
+
+**What each compares against.** restic names every piece of a backup by the SHA-256 of its plaintext, computed when it
+was backed up, and every pack file by the SHA-256 of its bytes; each piece is encrypted with a MAC. `check --read-data`
+reads a pack, compares its hash, decrypts every piece with the repository's password, checks its MAC and compares the
+plaintext's hash with the piece's name: what is in the repository is what was read then, encrypted or not. Whether that
+was right is what the run checks as it reads - every note's frames by their signature, every file by the hash the vault's
+index names (`fetch.ts`, `damaged`), which the device that uploaded it computed.
+
+**The repository**, per vault and per whole server:
+- every day `restic check`: every snapshot and index whole and consistent;
+- every week one part of the data read in full, `--read-data-subset=<n>/<t>`: restic splits the packs into `t` parts by
+  their names, the same each time, and the next week reads the next part, so every pack - one that came in since
+  included - is read within `t` weeks. A random share, as before (`5%`), could leave a pack unread for good. A part that
+  failed is read again until it passes; another share starts again at the first part. `t` is 100 divided by the share:
+  5, 10, 20, 25, 50 or 100 % (`CHECK_PERCENTS`, 10 unless set; a vault's task `checkPercent`, a server's
+  `mycel backup set check`).
+- A vault's weekly check also reads the whole files stream of its newest backup and compares every file with its hash,
+  as before.
+
+**The decrypted copy:**
+- written: each file hashed as it is written, compared with the hash the vault's index names (a note: the hash of its
+  text);
+- every run that brings it level: every file's size on the disk against what was written; once a week the files of one
+  part (`pathPart`, by the hash of their path) read whole from the disk and compared with their hash;
+- damaged or gone: written anew from the cache at once, counted in the run's report (`trusted.damaged`,
+  `trusted.missing`), and a notice on the devices - the backup server's disk may be failing.
+
+**A whole server's data** (`serverState.ts`, without a key - the content is ciphertext no one here can read): every
+room's log whole frames from its first to its last seq without a gap; a frame torn at the log's end a warning (the
+server cuts it off at its start), a break before that an error (the server would drop what follows); its metadata
+readable and every snapshot it names there; its first frame where its snapshots end; every file as long as its record
+says, in as many chunks; every other JSON file readable. What a run fetched every run, all of it with the week's part.
+An error holds the retention until `mycel-backup server-confirm`. `mycel-backup server-check` reads all of the
+repository and restores its newest backup into a folder beside it, looked at the same way, and keeps the outcome for
+the reports (`full-check.json`).
+
+**Shown:** every run carries `checks` (`BackupChecksStatus`, `ServerBackupChecks`): per repository when it last held
+the vault and took a backup, the structure's check, the part read and the last round that read all parts; for the copy
+when it was brought level and read again. A device shows it in the *Checks* card in *Backups*
+(`backup/ChecksCard.ts`); a sync server in `mycel backup status`. Every step is a line in the backup server's
+`logs/vault-<id>.log` or `logs/server-<id>.log`, its level in capitals (`INFO`, `WARN`, `ERROR`) for grep, two files of
+2 MB at most (`RunLog`).

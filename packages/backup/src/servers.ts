@@ -5,9 +5,17 @@ import { join } from 'node:path'
 import {
   RESTORE_FOLDER,
   RESTORE_MANIFEST,
+  checkParts,
+  checkPercent,
   isHexId,
   isServerBackupPath,
+  partFollowing,
+  partRead,
+  type CheckOutcome,
+  type PartCheckOutcome,
+  type ServerBackupChecks,
   type ServerBackupReport,
+  type ServerStateCheck,
   type ServerBackupTask,
   type ServerConnected,
   type ServerGrant,
@@ -15,10 +23,12 @@ import {
 } from '@mycel/shared'
 import { keepOf, writable } from './config.js'
 import { log } from './log.js'
-import type { Restic, ResticRepo, SnapshotInfo } from './restic.js'
+import { ResticError, type Restic, type ResticRepo, type SnapshotInfo } from './restic.js'
 import { followedAt, guardReference, shrunk, type Counted } from './run.js'
+import { RunLog } from './runLog.js'
 import { atOf, nextAt } from './schedule.js'
 import { ServerClient, ServerMirror } from './serverMirror.js'
+import { checkServerState, type StateFinding } from './serverState.js'
 import { AccessEnded } from './sync.js'
 
 // Whole sync servers backed up here (`docs/SERVERBACKUP.md`). One is connected with an invitation as a vault is, by
@@ -29,6 +39,8 @@ import { AccessEnded } from './sync.js'
 //   servers/<serverId>/index.json        what lies in the copy
 //   servers/<serverId>/job.json          the last backup, what the retention goes by
 //   servers/<serverId>/confirmed         made by `server-confirm`, taken up by the next run
+//   servers/<serverId>/full-check.json   the last `server-check`, written by the command line
+//   logs/server-<serverId>.log           every backup and check, a line each (`RunLog`)
 
 const HOUR_MS = 60 * 60 * 1000
 const DAY_MS = 24 * HOUR_MS
@@ -65,11 +77,34 @@ interface Job {
   askedAt?: number | null
   followed?: Counted[]
   held?: string
+  /** Before 1.1.3: when the repository was last checked, and read in part. */
   checkAt?: number
   deepCheckAt?: number
   pruneAt?: number
   /** What came of the last run, until the sync server took it: it may be away just then. */
   untold?: { at: number; report: Report }
+  checks?: { structure?: CheckOutcome; data?: PartCheckOutcome; state?: ServerStateCheck }
+  /** Files of the server's data found damaged and not seen whole since. */
+  damaged?: string[]
+  /** Damaged files of the server's data the operator confirmed: they hold the retention no more. */
+  acknowledged?: string[]
+}
+
+/** The last `server-check`, kept apart: the command line writes it while the backup server may write the job. */
+type FullCheck = NonNullable<ServerBackupChecks['full']>
+
+/** The findings worth a line of their own in the log; the rest are counted. */
+const LOGGED_FINDINGS = 200
+
+/** A failed restic as lines for the log: the message, and what restic said. */
+function failureLines(error: unknown): string {
+  const said = error instanceof ResticError ? error.stderr.trim().split('\n').filter(Boolean).slice(-20) : []
+  return [reasonOf(error), ...said.map((line) => `  restic: ${line}`)].join('\n')
+}
+
+async function logFindings(runLog: RunLog, findings: readonly StateFinding[]): Promise<void> {
+  for (const finding of findings.slice(0, LOGGED_FINDINGS)) await runLog.write(finding.level === 'error' ? 'ERROR' : 'WARN', `server data: ${finding.path} ${finding.what}`)
+  if (findings.length > LOGGED_FINDINGS) await runLog.warn(`server data: ${findings.length - LOGGED_FINDINGS} more finding(s) not listed`)
 }
 
 export interface ServersOptions {
@@ -122,7 +157,11 @@ function repoOf(encryptedRoot: string, connection: Connection): ResticRepo {
 /** A task as the sync server sent it, its fields checked: no schedule is once a day, and no policy keeps everything. */
 function taskOf(task: Partial<ServerBackupTask> | undefined): ServerBackupTask {
   const hours = task?.everyHours
-  const checked: ServerBackupTask = { everyHours: typeof hours === 'number' && Number.isInteger(hours) && hours >= 0 ? hours : 24, keep: keepOf(task?.keep) ?? {} }
+  const checked: ServerBackupTask = {
+    everyHours: typeof hours === 'number' && Number.isInteger(hours) && hours >= 0 ? hours : 24,
+    keep: keepOf(task?.keep) ?? {},
+    checkPercent: checkPercent(task?.checkPercent)
+  }
   const at = atOf(task?.at)
   if (at) checked.at = at
   return checked
@@ -138,6 +177,9 @@ export interface ListedServer {
   error?: string
   goodAt: number | null
   held?: string
+  checks: Omit<ServerBackupChecks, 'percent'>
+  /** The file every backup and check of it is logged in. */
+  logFile: string
 }
 
 export async function listServers(dataDir: string): Promise<ListedServer[]> {
@@ -146,7 +188,19 @@ export async function listServers(dataDir: string): Promise<ListedServer[]> {
     const connection = await readJson<Connection>(join(serverDir(dataDir, serverId), 'connection.json')).catch(() => null)
     if (!connection) continue
     const job = (await readJson<Job>(join(serverDir(dataDir, serverId), 'job.json')).catch(() => null)) ?? {}
-    found.push({ serverId, label: connection.label, connectedAt: connection.connectedAt, lastAt: job.startedAt ?? null, ok: job.ok ?? true, error: job.error, goodAt: job.goodAt ?? null, held: job.held })
+    const full = await readJson<FullCheck>(join(serverDir(dataDir, serverId), 'full-check.json')).catch(() => null)
+    found.push({
+      serverId,
+      label: connection.label,
+      connectedAt: connection.connectedAt,
+      lastAt: job.startedAt ?? null,
+      ok: job.ok ?? true,
+      error: job.error,
+      goodAt: job.goodAt ?? null,
+      held: job.held,
+      checks: { ...job.checks, ...(full ? { full } : {}) },
+      logFile: RunLog.forServer(dataDir, serverId).path
+    })
   }
   return found
 }
@@ -193,6 +247,48 @@ export async function restoreServer(restic: Restic, dataDir: string, encryptedRo
   }
   await writeJson(join(folder, RESTORE_MANIFEST), manifest)
   return { folder, files: manifest.files.length, takenAt: manifest.takenAt }
+}
+
+/** How long `server-check` waits for a backup the running backup server is making meanwhile. */
+const CHECK_WAIT_MINUTES = 120
+
+/**
+ * `mycel-backup server-check`: the whole repository read, decrypted and compared with the hash each piece was stored
+ * under; the newest backup restored beside it and looked at as the server's data is after every run; every file of it
+ * listed by its hash. Kept for the reports, and written to the server's log.
+ */
+export async function checkServerWhole(restic: Restic, dataDir: string, encryptedRoot: string, serverId: string, now: () => number = Date.now): Promise<FullCheck & { findings: StateFinding[] }> {
+  const connection = await readJson<Connection>(join(serverDir(dataDir, serverId), 'connection.json'))
+  if (!connection) throw new Error(`no server ${serverId} is connected`)
+  const repo = repoOf(encryptedRoot, connection)
+  const runLog = RunLog.forServer(dataDir, serverId, now)
+  const at = now()
+  const target = join(serverDir(dataDir, serverId), 'check-restore')
+  let result: FullCheck & { findings: StateFinding[] }
+  try {
+    await runLog.info('full check started: the whole repository read, the newest backup restored and looked at')
+    await restic.check(repo, 'all', CHECK_WAIT_MINUTES)
+    await runLog.info('full check: every piece of the repository read and its hash right')
+    const newest = (await serverStates(restic, dataDir, encryptedRoot, serverId)).at(-1)
+    if (!newest) throw new Error('the repository holds no backup yet')
+    await rm(target, { recursive: true, force: true })
+    await restic.restore(repo, newest.id, '/state', target, CHECK_WAIT_MINUTES)
+    const state = await checkServerState(target)
+    await logFindings(runLog, state.findings)
+    const errors = state.findings.filter((finding) => finding.level === 'error').length
+    result = { at, ok: errors === 0, snapshot: newest.id, rooms: state.rooms, files: state.files, findings: state.findings }
+    if (errors > 0) result.error = `the newest backup holds ${errors} damaged file(s) of the server's data`
+    await runLog.write(errors > 0 ? 'ERROR' : 'INFO', `full check: backup ${newest.id.slice(0, 8)} restored and looked at - ${state.rooms} room(s), ${state.files} file(s), ${errors} damaged`)
+  } catch (error) {
+    result = { at, ok: false, error: reasonOf(error), findings: [] }
+    await runLog.error(`full check failed: ${failureLines(error)}`)
+  } finally {
+    await rm(target, { recursive: true, force: true }).catch(() => undefined)
+  }
+  const { findings, ...kept } = result
+  void findings
+  await writeJson(join(serverDir(dataDir, serverId), 'full-check.json'), kept)
+  return result
 }
 
 export class ServerBackups {
@@ -344,18 +440,26 @@ export class ServerBackups {
         const job = await this.job(serverId)
         job.startedAt = this.now
         job.askedAt = askedAt
+        const runLog = this.logOf(serverId)
         let report: Report
         try {
           report = await this.backUp(connection, client, task, job)
           job.ok = true
           job.error = undefined
+          await runLog.info(
+            report.unchanged
+              ? `backup: nothing changed since ${report.snapshot?.slice(0, 8) ?? 'the last one'}, which holds the server as it is`
+              : `backup ${report.snapshot?.slice(0, 8) ?? ''} made and read back: ${report.bytes ?? 0} bytes of data, the repository grew by ${report.added ?? 0}`
+          )
         } catch (error) {
           report = { ok: false, error: reasonOf(error) }
           if (job.held) report.held = job.held
           job.ok = false
           job.error = report.error
           log.error(`the backup of the sync server ${serverId} failed`, error)
+          await runLog.error(`backup failed: ${failureLines(error)}`)
         }
+        report.checks = await this.checksOf(serverId, task, job)
         job.untold = { at: this.now, report }
         // Disconnected meanwhile: what the run wrote goes with the rest.
         if (await exists(join(this.dir(serverId), 'connection.json'))) {
@@ -369,29 +473,65 @@ export class ServerBackups {
     }
   }
 
+  private logOf(serverId: string): RunLog {
+    return RunLog.forServer(this.options.dataDir, serverId, this.options.now)
+  }
+
+  /** What the checks are at, for the report: the run's own, and the last `server-check` the command line made. */
+  private async checksOf(serverId: string, task: ServerBackupTask, job: Job): Promise<ServerBackupChecks> {
+    const full = await readJson<FullCheck>(join(this.dir(serverId), 'full-check.json')).catch(() => null)
+    return { percent: checkPercent(task.checkPercent), ...job.checks, ...(full ? { full } : {}) }
+  }
+
   private async backUp(connection: Connection, client: ServerClient, task: ServerBackupTask, job: Job): Promise<Report> {
     const { serverId } = connection
     const { restic } = this.options
     const dir = this.dir(serverId)
+    const runLog = this.logOf(serverId)
     const mirror = new ServerMirror(dir, client)
     const now = await mirror.pull()
     if (now.serverId !== serverId) throw new Error('another server answered')
 
+    const checks = (job.checks ??= {})
+    const percent = checkPercent(task.checkPercent)
+    const parts = checkParts(percent)
+    const at = this.now
+    const dataDue = at - (checks.data?.at ?? job.deepCheckAt ?? 0) >= WEEK_MS
+    const structureDue = dataDue || at - (checks.structure?.at ?? job.checkAt ?? 0) >= DAY_MS
+
+    // The server's data as far as it can be told without a key: what came in now, and once a week all of it.
+    const state = await checkServerState(mirror.root, dataDue ? undefined : now.changed)
+    const errors = state.findings.filter((finding) => finding.level === 'error')
+    const warnings = state.findings.length - errors.length
+    await logFindings(runLog, state.findings)
+    await runLog.write(errors.length > 0 ? 'ERROR' : 'INFO', `server data checked, ${dataDue ? 'all of it' : 'what changed'}: ${state.rooms} room(s), ${state.files} file(s), ${errors.length} damaged, ${warnings} warning(s)`)
+    // Damaged stays damaged until a check sees it whole again: what changed alone is looked at most runs.
+    const looked = dataDue ? null : new Set([...now.changed.rooms.map((room) => `${room}/`), ...now.changed.files])
+    const stillDamaged = (job.damaged ?? []).filter((path) => looked !== null && !looked.has(path) && !looked.has(`${path.slice(0, path.lastIndexOf('/'))}/`))
+    job.damaged = Array.from(new Set([...stillDamaged, ...errors.map((finding) => finding.path)])).sort()
+    checks.state = { at, ok: job.damaged.length === 0, whole: dataDue, rooms: state.rooms, files: state.files, errors: job.damaged.length, warnings }
+    if (job.damaged.length > 0) checks.state.error = `${job.damaged.length} damaged, e.g. ${job.damaged[0]}`
+
     const confirmed = await exists(join(dir, 'confirmed'))
-    if (confirmed) job.held = undefined
+    if (confirmed) {
+      job.held = undefined
+      job.acknowledged = job.damaged
+    }
     const counts: Counted = { at: this.now, notes: now.notes, files: now.blobs }
     const lost = confirmed ? [] : shrunk(guardReference(job.followed ?? []), counts, GUARD_PERCENT, 1)
+    const unknown = job.damaged.filter((path) => !(job.acknowledged ?? []).includes(path))
     if (lost.length > 0) {
       const words = lost.map((kind) => `${kind.now} ${kind.what} (${kind.before} in the week before)`).join(' and ')
       job.held = `the server has ${words}. If that is right, run "mycel-backup server-confirm" on the backup server`
+    } else if (unknown.length > 0) {
+      job.held = `${unknown.length} file(s) of the server's data are damaged (the backup server's ${runLog.path} names them). If that is known, run "mycel-backup server-confirm" on the backup server`
     } else if (!job.held) job.followed = followedAt(job.followed ?? [], counts, confirmed)
+    if (job.held) await runLog.warn(`no earlier backup is let go of: ${job.held}`)
 
     const repo = repoOf(this.options.encryptedRoot, connection)
     const policy = JSON.stringify(task.keep)
-    const deep = this.now - (job.deepCheckAt ?? 0) >= WEEK_MS
-    const structure = deep || this.now - (job.checkAt ?? 0) >= DAY_MS
     const held = job.held === undefined ? {} : { held: job.held }
-    if (!structure && job.digest === now.digest && job.snapshot && (job.keep === policy || job.held)) {
+    if (!structureDue && job.digest === now.digest && job.snapshot && (job.keep === policy || job.held)) {
       job.goodAt = this.now
       if (confirmed) await rm(join(dir, 'confirmed'), { force: true })
       return { ok: true, unchanged: true, snapshot: job.snapshot, bytes: now.bytes, ...held }
@@ -411,10 +551,22 @@ export class ServerBackups {
         job.pruneAt = this.now
       }
     }
-    if (structure) {
-      await restic.check(repo, deep ? '5%' : undefined)
-      job.checkAt = this.now
-      if (deep) job.deepCheckAt = this.now
+    if (structureDue) {
+      // With a part to read restic checks the structure too: one run of it for both.
+      const checkedAt = this.now
+      const read = dataDue ? { ...partFollowing(checks.data, parts, checkedAt), parts } : null
+      try {
+        await restic.check(repo, read ? `${read.part}/${read.parts}` : undefined)
+        checks.structure = { at: checkedAt, ok: true }
+        if (read) checks.data = partRead(checks.data, read, { at: checkedAt, ok: true })
+        await runLog.info(read ? `repository checked, and part ${read.part} of ${read.parts} of its data read in full (${percent} %): no error` : 'repository checked: no error')
+      } catch (error) {
+        const failed = { at: checkedAt, ok: false, error: reasonOf(error) }
+        checks.structure = failed
+        if (read) checks.data = partRead(checks.data, read, failed)
+        await runLog.error(`repository check${read ? ` with part ${read.part} of ${read.parts} of its data` : ''} failed: ${failureLines(error)}`)
+        throw error
+      }
     }
     if (confirmed) await rm(join(dir, 'confirmed'), { force: true })
     log.info(`the sync server ${serverId} is backed up: ${now.notes} note(s), ${now.blobs} file(s), ${now.fetched} fetched, ${summary.dataAdded} bytes added`)

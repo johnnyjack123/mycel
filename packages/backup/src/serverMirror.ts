@@ -132,6 +132,8 @@ export interface Mirrored {
   bytes: number
   /** Fetched in this run. */
   fetched: number
+  /** What was fetched, to be looked at: rooms by their folder, other files by their path. */
+  changed: { rooms: string[]; files: string[] }
   /** Of everything the copy holds: the same digest, the same state. */
   digest: string
 }
@@ -154,6 +156,13 @@ async function inParallel<T>(items: readonly T[], task: (item: T) => Promise<voi
 export class ServerMirror {
   private index: Index = { rooms: {}, files: {} }
   private temps = 0
+  private readonly changedRooms = new Set<string>()
+  private readonly changedFiles = new Set<string>()
+
+  /** The copy: the folder restic backs up. */
+  get root(): string {
+    return join(this.dir, 'state')
+  }
 
   /** `dir`: the server's folder here; the copy is its `state`. */
   constructor(
@@ -192,7 +201,8 @@ export class ServerMirror {
           await this.clearStrays('', new Set(all.keys()))
           const blobs = Object.keys(this.index.files).filter((path) => path.includes('/blobs/') && !path.endsWith('.json')).length
           const digest = createHash('sha256').update(JSON.stringify([Object.entries(this.index.rooms).sort(byKey), Object.entries(this.index.files).sort(byKey)])).digest('hex')
-          return { serverId: after.serverId, notes: Object.keys(this.index.rooms).filter((dir) => dir.includes('/notes/')).length, blobs, bytes: Array.from(all.values()).reduce((sum, size) => sum + size, 0), fetched, digest }
+          const changed = { rooms: Array.from(this.changedRooms).filter((dir) => dir in this.index.rooms), files: Array.from(this.changedFiles).filter((path) => path in this.index.files) }
+          return { serverId: after.serverId, notes: Object.keys(this.index.rooms).filter((dir) => dir.includes('/notes/')).length, blobs, bytes: Array.from(all.values()).reduce((sum, size) => sum + size, 0), fetched, changed, digest }
         }
         if (pass >= PASSES) throw new Error(`the server's accounts changed during each of ${PASSES} passes; it is tried again later`)
       }
@@ -257,6 +267,7 @@ export class ServerMirror {
           files[name] = data.length
         }
         this.index.rooms[dir] = { tag: room.tag, files }
+        this.changedRooms.add(dir)
         fetched += 1
       }
     )
@@ -279,6 +290,7 @@ export class ServerMirror {
       await mkdir(dirname(this.at(path)), { recursive: true, mode: 0o700 })
       await rename(temp, this.at(path))
       this.index.files[path] = got
+      this.changedFiles.add(path)
       fetched += 1
     }
     const changed = files.filter((file) => {

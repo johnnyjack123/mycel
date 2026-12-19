@@ -8,6 +8,33 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.3** (2026-12-19, branch `feat/backup-checks`) - **The backups checked, and what came of it shown**, asked for by
+  the user (`docs/PHASE6.md`, "Checks").
+  - **A part of each repository read in full every week, in turn**: `--read-data-subset=<n>/<t>` instead of a random
+    `5%`, so every part - what came in since included - is read within `t` weeks; a part that failed is read again
+    until it passes. The share is set in *Backups* (a vault) or with `mycel backup set check <percent>` (a server):
+    5, 10, 20, 25, 50 or 100 %.
+  - **The decrypted copy**: each file compared with the hash the vault names for it while written; its size every run,
+    and once a week a part of it read again from the disk by its hash; damaged or gone, written anew at once, with a
+    notice - the disk may be failing.
+  - **A *Checks* card in *Backups***: when the repository last held the vault, when it was checked and read in part (and
+    all of it from when to when), when the copy was brought level and read again, and what came of each.
+  - **A whole server's backups**: after every run its rooms and files are looked at without a key, all of them once a
+    week; a damaged one holds the retention until confirmed. `mycel-backup server-check` reads everything and restores
+    the newest backup to look at it. `mycel backup status` shows every check.
+  - **A log per vault and per server** on the backup server (`logs/vault-<id>.log`, `logs/server-<id>.log`), a line
+    per step with `INFO`, `WARN` or `ERROR`, for grep.
+  - `mycel backup status` said "2 KB new of 1 KB": restic counts what it adds with its own metadata. Now "1 KB of
+    data, the repository grew by 2 KB".
+  - **CI**: the server image's smoke test failed on main with exit 141 - `mycel backup status | grep -q` under
+    `pipefail`, grep leaving before the output ended. The status is read whole first (`3cc4b57`, on main).
+  - **Checked by** `test:backup` (270 checks): the parts in turn, a day and a week on; a note turned and a picture gone
+    in the copy found and written anew; a byte turned in the repository failing the week's part, with restic's words in
+    the log. `test:server-backup` (97): the same for a server, a log broken in its middle on the sync server named and
+    holding the retention until confirmed, `server-check` passing and then failing on a turned byte. Seen failing with
+    the parts not moving on and with a broken log taken for whole. `test:sync`: the card's words, a failed check marked,
+    the share saved.
+
 - **1.1.2** (2026-12-16, branch `feat/server-backup`) - **The whole sync server backed up by a backup server**, asked for
   by the user (`docs/SERVERBACKUP.md`, O1 to O3 theirs). Not released; the plugin is unchanged.
   - **Connected as a vault is**: `mycel backup connect <invitation>` on the sync server. `mycel backup` shows how the last

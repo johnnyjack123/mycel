@@ -7,6 +7,7 @@ import {
   isHexId,
   isServerBackupFile,
   isServerBackupRoom,
+  type ServerBackupChecks,
   type ServerBackupFile,
   type ServerBackupInfo,
   type ServerBackupList,
@@ -220,6 +221,50 @@ async function accountsTag(dataDir: string): Promise<string> {
 }
 
 /** A report as the backup server sent it, its fields of the types they claim; null for anything else. */
+const text = (value: unknown): string | undefined => (typeof value === 'string' ? value.slice(0, 500) : undefined)
+const time = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined)
+const count = (value: unknown): number => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : 0)
+
+/** One check's outcome as the backup server told it; null for anything else. */
+function outcomeOf(value: unknown): { at: number; ok: boolean; error?: string } | null {
+  if (!value || typeof value !== 'object') return null
+  const raw = value as Record<string, unknown>
+  const at = time(raw.at)
+  if (at === undefined || typeof raw.ok !== 'boolean') return null
+  const error = text(raw.error)
+  return error === undefined ? { at, ok: raw.ok } : { at, ok: raw.ok, error }
+}
+
+/** The checks a report carries, only what reads as such kept: `mycel backup status` prints it. */
+function checksOf(value: unknown): ServerBackupChecks | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const raw = value as Record<string, unknown>
+  const checks: ServerBackupChecks = { percent: count(raw.percent) }
+  const structure = outcomeOf(raw.structure)
+  if (structure) checks.structure = structure
+  const data = outcomeOf(raw.data)
+  if (data) {
+    const part = raw.data as Record<string, unknown>
+    const round = part.lastRound as Record<string, unknown> | undefined
+    checks.data = { ...data, part: count(part.part), parts: count(part.parts), roundFrom: time(part.roundFrom) ?? data.at }
+    const from = time(round?.from)
+    const to = time(round?.to)
+    if (from !== undefined && to !== undefined) checks.data.lastRound = { from, to }
+  }
+  const state = outcomeOf(raw.state)
+  if (state) {
+    const seen = raw.state as Record<string, unknown>
+    checks.state = { ...state, whole: seen.whole === true, rooms: count(seen.rooms), files: count(seen.files), errors: count(seen.errors), warnings: count(seen.warnings) }
+  }
+  const full = outcomeOf(raw.full)
+  if (full) {
+    const whole = raw.full as Record<string, unknown>
+    checks.full = { ...full, rooms: count(whole.rooms), files: count(whole.files) }
+    if (typeof whole.snapshot === 'string' && /^[0-9a-f]{8,64}$/.test(whole.snapshot)) checks.full.snapshot = whole.snapshot
+  }
+  return checks
+}
+
 function reportOf(body: unknown, now: number): ServerBackupReport | null {
   if (!body || typeof body !== 'object') return null
   const raw = body as Record<string, unknown>
@@ -232,6 +277,8 @@ function reportOf(body: unknown, now: number): ServerBackupReport | null {
   if (raw.unchanged === true) report.unchanged = true
   if (typeof raw.bytes === 'number' && Number.isFinite(raw.bytes)) report.bytes = raw.bytes
   if (typeof raw.added === 'number' && Number.isFinite(raw.added)) report.added = raw.added
+  const checks = checksOf(raw.checks)
+  if (checks) report.checks = checks
   return report
 }
 

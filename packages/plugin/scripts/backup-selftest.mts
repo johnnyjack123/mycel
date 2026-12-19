@@ -6,7 +6,7 @@
 //   npm run test:backup            (restic on the PATH, or MYCEL_RESTIC naming it)
 import { execFile, spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -500,6 +500,121 @@ try {
       "once the day's check of the repository is due, a run with nothing changed backs up and checks it",
       { dueCalls, destinations: due.destinations }
     )
+  }
+
+  // --- the checks (1.1.3): a part of the repository read in full each week, in turn, and the copy read again ---
+  {
+    let checkClock = Date.now()
+    const DAY = 24 * 60 * 60 * 1000
+    const reads: string[] = []
+    const watched = new Proxy(options.restic, {
+      get(target, key, receiver) {
+        const value = Reflect.get(target, key, receiver) as unknown
+        if (typeof value !== 'function') return value
+        return (...args: unknown[]) => {
+          if (key === 'check') reads.push(typeof args[1] === 'string' ? args[1] : 'structure')
+          return (value as (...args: unknown[]) => unknown).apply(target, args)
+        }
+      }
+    })
+    const checksDir = join(root, 'trusted-checks')
+    const checksRepo = join(root, 'repo-checks')
+    const checksJob = (percent: number) => ({
+      id: 'job-checks',
+      grant,
+      config: { destinations: [{ id: 'checked', repository: checksRepo, password: 'password c' }], trusted: checksDir, checkPercent: percent }
+    })
+    const checksOptions = { ...options, restic: watched, now: () => checkClock }
+    const runLogFile = join(options.dataDir, 'logs', `vault-${grant.vaultId}.log`)
+    const runLogLines = (): string[] => (existsSync(runLogFile) ? readFileSync(runLogFile, 'utf8').split('\n').filter(Boolean) : [])
+
+    const one = await runBackup(checksJob(50), checksOptions)
+    const firstRepo = one.checks?.repositories[0]
+    check(
+      one.ok && reads.join(',') === '1/2' && firstRepo?.structure?.ok === true && firstRepo.data?.part === 1 && firstRepo.data.parts === 2 && firstRepo.data.ok && !firstRepo.data.lastRound,
+      'the first run checks the repository and reads the first of its parts in full - a part in turn, not a random share',
+      { reads, checks: one.checks }
+    )
+    check(
+      one.checks?.percent === 50 && firstRepo?.upToDateAt === checkClock && firstRepo.snapshotAt === checkClock,
+      'the report says when the repository last took a backup and the share each check reads',
+      one.checks
+    )
+    const copyOne = one.checks?.copy
+    check(
+      copyOne?.written?.ok === true && copyOne.written.files > 5 && copyOne.written.wrote === copyOne.written.files && copyOne.levelAt === checkClock && copyOne.read?.part === 1,
+      'the decrypted copy is written, every file compared with its hash as it went in, and its first part is checked',
+      copyOne
+    )
+    check(
+      runLogLines().length > 3 && runLogLines().every((line) => /^\d{4}-\d\d-\d\dT[\d:.]+Z (INFO |WARN |ERROR) \S/.test(line)) && runLogLines().some((line) => / INFO  checked: repository checked, part 1 of 2/.test(line)),
+      "every run is written into the vault's log on the backup server, a line each with its level for grep",
+      runLogLines().slice(-8)
+    )
+
+    reads.length = 0
+    checkClock += DAY + 60_000
+    const daily = await runBackup(checksJob(50), checksOptions)
+    check(daily.ok && reads.join(',') === 'structure' && daily.checks?.repositories[0]?.data?.at === firstRepo?.data?.at, 'a day on, the repository is checked, and no part is read', { reads })
+
+    reads.length = 0
+    checkClock += 7 * DAY
+    const weekly = await runBackup(checksJob(50), checksOptions)
+    const weeklyRepo = weekly.checks?.repositories[0]
+    check(
+      weekly.ok && reads.join(',') === '2/2' && weeklyRepo?.data?.part === 2 && weeklyRepo.data.lastRound?.from === firstRepo?.data?.at && weeklyRepo.data.lastRound?.to === checkClock,
+      'a week on, the second part: all of the repository has been read, and the report says from when to when',
+      { reads, data: weeklyRepo?.data }
+    )
+    check(weekly.checks?.copy?.read?.part === 2 && weekly.checks.copy.read.ok && (weekly.checks.copy.read.files ?? 0) > 0, 'and the next part of the copy is read again from the disk, each file compared with its hash', weekly.checks?.copy)
+
+    // The disk of the backup server turns a byte of a note, and a picture is gone.
+    writeFileSync(join(checksDir, 'Welcome.md'), 'hellO\n')
+    rmSync(join(checksDir, ...PHOTO.split('/')))
+    reads.length = 0
+    checkClock += 7 * DAY + 60_000
+    const healed = await runBackup(checksJob(100), checksOptions)
+    const healedCopy = healed.checks?.copy?.read
+    check(reads.join(',') === '1/1' && healed.checks?.repositories[0]?.data?.parts === 1, 'another share starts again from the first part: at 100 % all of it each week', reads)
+    check(
+      healed.trusted?.damaged === 1 && healed.trusted.missing === 1 && healedCopy?.ok === false && healedCopy.damaged === 1 && healedCopy.missing === 1,
+      'the check finds the damaged note and the missing picture in the decrypted copy',
+      { trusted: healed.trusted, read: healedCopy }
+    )
+    check(
+      readFileSync(join(checksDir, 'Welcome.md'), 'utf8') === 'hello\n' && same(readFileSync(join(checksDir, ...PHOTO.split('/'))), photo),
+      'and writes both anew from the backup at once'
+    )
+    check(runLogLines().some((line) => / ERROR decrypted copy: 1 file\(s\) damaged and 1 gone on the disk/.test(line)), 'the log says so as an error', runLogLines().filter((line) => line.includes('ERROR')))
+    reads.length = 0
+    checkClock += 7 * DAY + 60_000
+    const after = await runBackup(checksJob(100), checksOptions)
+    check(after.checks?.copy?.read?.ok === true && after.checks.copy.read.part === 1 && after.trusted?.damaged === undefined, 'a week later the same part is read again, and is whole', after.checks?.copy)
+
+    // A byte of the repository turned: the part read in full finds it.
+    const packs: string[] = []
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isDirectory()) walk(join(dir, entry.name))
+        else packs.push(join(dir, entry.name))
+      }
+    }
+    walk(join(checksRepo, 'data'))
+    const pack = packs.sort((a, b) => readFileSync(b).length - readFileSync(a).length)[0] as string
+    const packBytes = readFileSync(pack)
+    packBytes[Math.floor(packBytes.length / 2)] ^= 0xff
+    // restic writes its packs read-only, on Linux.
+    chmodSync(pack, 0o644)
+    writeFileSync(pack, packBytes)
+    checkClock += 7 * DAY + 60_000
+    const broken = await runBackup(checksJob(100), checksOptions)
+    const brokenRepo = broken.checks?.repositories[0]
+    check(
+      !broken.ok && brokenRepo?.data?.ok === false && brokenRepo.data.part === 1 && typeof brokenRepo.data.error === 'string' && brokenRepo.structure?.ok === false,
+      'a turned byte in the repository fails the weekly check, and the report says so',
+      brokenRepo
+    )
+    check(runLogLines().some((line) => / ERROR checked: repository check with part 1 of 1 of its data failed/.test(line)) && runLogLines().some((line) => / ERROR\s+restic: /.test(line)), "the log names it, with restic's own words", runLogLines().filter((line) => line.includes('ERROR')).slice(-6))
   }
 
   // --- a note changes, one is added ---------------------------------------------------
@@ -1224,6 +1339,21 @@ try {
     await backups.runNow(uiRoute)
     check(await eventually(async () => (await backups.ask(uiRoute))?.status?.runs[0]?.ok === true, 120_000), 'a backup started from the settings runs')
     check((await backups.problems()).length === 0, 'and nothing calls for a notice')
+    {
+      const checks = backups.view(uiRoute)?.status?.checks
+      check(
+        checks?.percent === 10 && checks.repositories[0]?.structure?.ok === true && checks.repositories[0].data?.parts === 10 && checks.repositories[0].upToDateAt !== undefined,
+        'the status the device asks for carries the checks: the share each reads, the repository checked and read in part',
+        checks
+      )
+      await backups.updateTask(uiRoute, { checkPercent: 25 })
+      check(backups.view(uiRoute)?.task?.checkPercent === 25 && backups.view(uiRoute)?.status?.settingsDigest !== '', 'the share is set in the task from a device, and the backup server reads it')
+      await backups.runNow(uiRoute)
+      check(
+        await eventually(async () => (await backups.ask(uiRoute))?.status?.checks?.percent === 25, 120_000),
+        'and goes by it from the next backup on'
+      )
+    }
 
     // A password change ends the key; the pairing stands, and the device that made it hands out a new key over it.
     const newPassword = 'a much newer password 4711'

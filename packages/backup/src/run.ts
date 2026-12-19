@@ -1,18 +1,30 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { BACKUP_GUARD_DEFAULT, type BackupGrant, type KeepPolicy } from '@mycel/shared'
+import {
+  BACKUP_GUARD_DEFAULT,
+  checkParts,
+  checkPercent,
+  partFollowing,
+  partRead,
+  type BackupChecksStatus,
+  type BackupGrant,
+  type CopyChecks,
+  type KeepPolicy,
+  type RepositoryChecks
+} from '@mycel/shared'
 import { Cache } from './cache.js'
 import { bytesOf, chunksOf, hashOf, sizeOf } from './content.js'
 import { fetchBlobs, fetchRooms } from './fetch.js'
 import { VaultKeys } from './keys.js'
 import { buildLayout, vaultFolder, type OutFile, type VaultLayout } from './layout.js'
 import { log } from './log.js'
-import type { Restic, ResticRepo } from './restic.js'
+import { RunLog } from './runLog.js'
+import { ResticError, type Restic, type ResticRepo } from './restic.js'
 import { AccessEnded, SyncClient } from './sync.js'
 import { TarHasher } from './tarcheck.js'
 import { TarWriter } from './tar.js'
-import { TrustedRefused, alignTrusted } from './trusted.js'
+import { TrustedRefused, alignTrusted, type CopyVerify } from './trusted.js'
 
 // One backup of one vault: fetch what changed into the encrypted cache, decide
 // what the backup holds, decrypt it in memory, hand it to restic, check that
@@ -32,6 +44,8 @@ export interface JobConfig {
   trusted: string | null
   /** The share of the notes, or of the files, in percent, that may vanish before the copy waits; 0: never. */
   trustedGuard?: number
+  /** The share of each repository, and of the copy, a weekly check reads (`checkPercent`); absent: the default. */
+  checkPercent?: number
 }
 
 export interface Job {
@@ -67,6 +81,9 @@ export interface TrustedReport {
   written?: number
   deleted?: number
   kept?: number
+  /** Files of the copy found damaged, or gone, and written anew. */
+  damaged?: number
+  missing?: number
   error?: string
 }
 
@@ -91,6 +108,8 @@ export interface RunReport {
   trusted?: TrustedReport
   /** The repositories forgot no backup this time, and go on keeping every one until the person confirms: why, in words. */
   retention?: { held: string; shrunk?: Shrunk[] }
+  /** What every repository's and the copy's checks are at after this run. */
+  checks?: BackupChecksStatus
 }
 
 export interface RunnerOptions {
@@ -137,9 +156,13 @@ interface DestinationState {
   notesSnapshot?: string
   /** The retention the last run here forgot by, as JSON; absent when it forgot nothing (a rollback's run). */
   keep?: string
+  /** Before 1.1.3: when the repository was last checked, and read in part. */
   checkAt?: number
   deepCheckAt?: number
   pruneAt?: number
+  checks?: RepositoryChecks
+  upToDateAt?: number
+  snapshotAt?: number
 }
 
 /** What the vault held at a run the trusted copy followed. */
@@ -173,6 +196,7 @@ interface JobState {
   verifiedCacheAt?: number
   /** What the trusted copy was last brought level with (`layoutDigest`). */
   trustedDigest?: string
+  copyChecks?: CopyChecks
   destinations: Record<string, DestinationState>
 }
 
@@ -391,6 +415,21 @@ export function decideRetention(
 }
 
 /** Lays the notes out below `root`, each file with the time it last changed. */
+/** What the checks are at, for the devices: every repository of the task, and the copy when it keeps one. */
+function checksOf(state: JobState, config: JobConfig): BackupChecksStatus {
+  const repositories = config.destinations.map((destination) => {
+    const known = state.destinations[destination.id] ?? {}
+    return { id: destination.id, ...known.checks, upToDateAt: known.upToDateAt, snapshotAt: known.snapshotAt }
+  })
+  return { percent: checkPercent(config.checkPercent), repositories, ...(config.trusted && state.copyChecks ? { copy: state.copyChecks } : {}) }
+}
+
+/** A failed check's words for the run's log: the message, and the lines restic wrote last. */
+function failureText(error: unknown): string {
+  const said = error instanceof ResticError ? error.stderr.trim().split(/\r?\n/).filter(Boolean).slice(-20) : []
+  return [message(error), ...said.map((line) => `  restic: ${line}`)].join('\n')
+}
+
 async function writeNotes(root: string, folder: string, files: readonly OutFile[], cache: Cache, keys: VaultKeys): Promise<void> {
   await rm(root, { recursive: true, force: true })
   await mkdir(join(root, folder), { recursive: true })
@@ -432,6 +471,7 @@ export async function runBackup(job: Job, options: RunnerOptions, control: RunCo
   const state = await readState(statePath)
   const cache = new Cache(join(jobDir, 'cache'))
   const watch = new Stopwatch()
+  const runLog = RunLog.forVault(options.dataDir, grant.vaultId, now)
 
   let layout: VaultLayout
   let keys: VaultKeys
@@ -472,7 +512,9 @@ export async function runBackup(job: Job, options: RunnerOptions, control: RunCo
     report.error = error instanceof AccessEnded ? 'the backup key no longer opens the vault; connect the backup server again' : message(error)
     report.accessEnded = error instanceof AccessEnded
     report.finishedAt = now()
+    report.checks = checksOf(state, job.config)
     log.error(`backup of ${grant.vaultId}: nothing backed up`, error)
+    await runLog.error(`nothing backed up: ${report.error}`)
     await writeState(statePath, state)
     return report
   }
@@ -505,8 +547,8 @@ export async function runBackup(job: Job, options: RunnerOptions, control: RunCo
 
   try {
     for (const destination of job.config.destinations) {
-      const target = { destination, workRoot, folder, notes, streamed, digest, whole, layOut, vaultTag: `vault-${grant.vaultId}` }
-      report.destinations.push(await backUpTo(target, state, cache, keys, options, now, forgetting, watch))
+      const target = { destination, workRoot, folder, notes, streamed, digest, whole, layOut, vaultTag: `vault-${grant.vaultId}`, percent: checkPercent(job.config.checkPercent) }
+      report.destinations.push(await backUpTo(target, state, cache, keys, options, now, forgetting, watch, runLog))
     }
   } catch (error) {
     report.error = message(error)
@@ -516,6 +558,11 @@ export async function runBackup(job: Job, options: RunnerOptions, control: RunCo
   }
 
   const counted: Counted = { at: now(), ...live }
+  // Once a week a part of the copy is read again from the disk, each time the next: a copy only written was never
+  // looked at again, and a disk that turns a bit stays silent until the copy is needed.
+  const copyParts = checkParts(checkPercent(job.config.checkPercent))
+  const copyDue = now() - (state.copyChecks?.read?.at ?? 0) >= (options.deepCheckMs ?? WEEK_MS)
+  const copyRead = copyDue ? { ...partFollowing(state.copyChecks?.read, copyParts, now()), parts: copyParts } : null
   if (job.config.trusted) {
     const reference = guardReference(state.followed)
     const lost = control.acceptShrink ? [] : shrunk(reference, live, guard, floor)
@@ -530,23 +577,45 @@ export async function runBackup(job: Job, options: RunnerOptions, control: RunCo
       report.trusted = { ok: true, held, shrunk: lost }
       state.trustedDigest = undefined
       log.warn(`backup of ${grant.vaultId}: trusted copy held, ${held}`)
-    } else if (state.trustedDigest === `${job.config.trusted}\n${whole}`) {
+    } else if (!copyRead && state.trustedDigest === `${job.config.trusted}\n${whole}`) {
       // Level with exactly this already.
       report.trusted = { ok: true, written: 0, deleted: 0 }
       state.followed = followedAt(state.followed, counted, confirmed)
+      const copy = (state.copyChecks ??= {})
+      copy.written = { at: now(), ok: true, files: copy.written?.files ?? 0, wrote: 0 }
+      copy.levelAt = now()
     } else {
+      const copy = (state.copyChecks ??= {})
+      const verify: CopyVerify | undefined = copyRead ? { part: copyRead.part, parts: copyRead.parts } : undefined
       try {
-        const aligned = await alignTrusted(job.config.trusted, grant.vaultId, folder, layout.files, layout.incomplete, cache, keys)
-        report.trusted = { ok: true, ...aligned }
+        const aligned = await alignTrusted(job.config.trusted, grant.vaultId, folder, layout.files, layout.incomplete, cache, keys, verify)
+        const { written, deleted, kept, damaged, missing } = aligned
+        report.trusted = { ok: true, written, deleted, kept, ...(damaged > 0 ? { damaged } : {}), ...(missing > 0 ? { missing } : {}) }
         state.followed = followedAt(state.followed, counted, confirmed)
         state.trustedDigest = `${job.config.trusted}\n${whole}`
+        copy.written = { at: now(), ok: true, files: aligned.files, wrote: written }
+        copy.levelAt = now()
+        if (damaged + missing > 0) {
+          await runLog.error(`decrypted copy: ${damaged} file(s) damaged and ${missing} gone on the disk, each written anew from the backup`)
+        }
+        if (copyRead) {
+          const found = damaged + missing
+          const outcome = found > 0 ? { at: now(), ok: false, error: `${found} file(s) were damaged or gone on the disk, and were written anew` } : { at: now(), ok: true }
+          copy.read = { ...partRead(copy.read, copyRead, outcome), files: aligned.checked, damaged, missing }
+          await runLog.write(found > 0 ? 'ERROR' : 'INFO', `decrypted copy: part ${copyRead.part} of ${copyRead.parts} read again from the disk, ${aligned.checked} file(s) compared with their hash - ${found > 0 ? `${found} wrong, written anew` : 'all as written'}`)
+        }
+        await runLog.info(`decrypted copy level with the vault: ${aligned.files} file(s), ${written} written and each compared with its hash, ${deleted} removed`)
         watch.lap('trusted copy')
       } catch (error) {
         report.trusted = { ok: false, error: message(error) }
         state.trustedDigest = undefined
+        copy.written = { at: now(), ok: false, error: message(error), files: copy.written?.files ?? 0, wrote: 0 }
         if (!(error instanceof TrustedRefused)) log.error(`backup of ${grant.vaultId}: trusted copy failed`, error)
+        await runLog.error(`decrypted copy not brought level: ${message(error)}`)
       }
     }
+    if (report.trusted?.held) await runLog.warn(`decrypted copy waits: ${report.trusted.held}`)
+    else if (report.trusted && !report.trusted.ok && report.destinations.every((destination) => !destination.ok)) await runLog.warn(`decrypted copy: ${report.trusted.error ?? 'left as it was'}`)
   } else if (!retention) {
     // As the copy's: nothing is counted while the backups are kept, or what vanished would soon be the measure.
     state.followed = followedAt(state.followed, counted, control.acceptShrink === true)
@@ -554,6 +623,10 @@ export async function runBackup(job: Job, options: RunnerOptions, control: RunCo
 
   report.ok = !report.error && report.destinations.every((destination) => destination.ok) && report.trusted?.ok !== false
   report.finishedAt = now()
+  report.checks = checksOf(state, job.config)
+  if (retention) await runLog.warn(`no earlier backup is let go of: ${retention.why}`)
+  await runLog.write(report.ok ? 'INFO' : 'ERROR', `run ${report.ok ? 'done' : 'FAILED'}: ${report.notes} note(s), ${report.files} file(s), ${report.problems.length} problem(s)${report.error ? ` - ${report.error}` : ''}`)
+  for (const problem of report.problems) await runLog.warn(problem)
   await writeState(statePath, state)
   const unchanged = report.destinations.length > 0 && report.destinations.every((destination) => destination.unchanged)
   log.info(
@@ -580,32 +653,40 @@ interface Target {
    * repository were one group to `forget`, and one vault's backups went for the other's (audit 2, L8).
    */
   vaultTag: string
+  /** The share of the repository a weekly check reads. */
+  percent: number
 }
 
 async function backUpTo(
-  { destination, workRoot, folder, notes, streamed, digest, whole, layOut, vaultTag }: Target,
+  { destination, workRoot, folder, notes, streamed, digest, whole, layOut, vaultTag, percent }: Target,
   state: JobState,
   cache: Cache,
   keys: VaultKeys,
   options: RunnerOptions,
   now: () => number,
   control: RunControl,
-  watch: Stopwatch
+  watch: Stopwatch,
+  runLog: RunLog
 ): Promise<DestinationReport> {
   const restic = options.restic
   const repo: ResticRepo = { repository: destination.repository, password: destination.password, env: destination.env }
   const known = (state.destinations[destination.id] ??= {})
   const result: DestinationReport = { id: destination.id, ok: false }
-  const deep = now() - (known.deepCheckAt ?? 0) >= (options.deepCheckMs ?? WEEK_MS)
-  const structure = deep || now() - (known.checkAt ?? 0) >= (options.checkMs ?? DAY_MS)
+  const checks = (known.checks ??= {})
+  const deep = now() - (checks.data?.at ?? known.deepCheckAt ?? 0) >= (options.deepCheckMs ?? WEEK_MS)
+  const structure = deep || now() - (checks.structure?.at ?? known.checkAt ?? 0) >= (options.checkMs ?? DAY_MS)
   const policy = JSON.stringify(destination.keep ?? null)
   // Nothing changed since the last backup here, no check is due and the retention is the one it last
   // forgot by: its snapshots hold the vault as it is, and a run asked for before a restore is done at
   // once instead of starting restic ten times. A run that forgets nothing - one before a restore, or
   // any while every backup is kept - needs no retention of the last one's either.
   if (!structure && known.digest === whole && (known.keep === policy || control.keepAll) && known.notesSnapshot && known.filesSnapshot) {
+    known.upToDateAt = now()
+    await runLog.info(`${destination.id}: nothing changed since backup ${known.notesSnapshot.slice(0, 8)}, which holds the vault as it is`)
     return { id: destination.id, ok: true, unchanged: true, notesSnapshot: known.notesSnapshot, filesSnapshot: known.filesSnapshot, filesUnchanged: true }
   }
+  // Read in full, a part a week: each time the next, so every part - what came in since included - is read in turn.
+  const read = deep ? { ...partFollowing(checks.data, checkParts(percent), now()), parts: checkParts(percent) } : null
   known.digest = undefined
   try {
     await layOut()
@@ -643,7 +724,31 @@ async function backUpTo(
       watch.lap(`${destination.id}: forget`)
     }
 
-    await checkBackup(repo, result.notesSnapshot, result.filesSnapshot, tarName, notes, streamed, streamedBytes, { structure, deep }, cache, keys, options)
+    if (structure) {
+      const at = now()
+      try {
+        await restic.check(repo, read ? `${read.part}/${read.parts}` : undefined)
+        checks.structure = { at, ok: true }
+      } catch (error) {
+        checks.structure = { at, ok: false, error: message(error) }
+        if (read) checks.data = partRead(checks.data, read, { at, ok: false, error: message(error) })
+        await runLog.error(`${destination.id}: repository check${read ? ` with part ${read.part} of ${read.parts} of its data` : ''} failed: ${failureText(error)}`)
+        throw error
+      }
+    }
+    await checkBackup(repo, result.notesSnapshot, result.filesSnapshot, tarName, notes, streamed, streamedBytes, cache, keys, options)
+    if (read) {
+      const at = now()
+      try {
+        await readFilesWhole(repo, result.filesSnapshot, tarName, streamed, restic)
+        checks.data = partRead(checks.data, read, { at, ok: true })
+        await runLog.info(`${destination.id}: repository checked, part ${read.part} of ${read.parts} of its data read in full (${percent} %), and every file of the files backup compared with its hash: no error`)
+      } catch (error) {
+        checks.data = partRead(checks.data, read, { at, ok: false, error: message(error) })
+        await runLog.error(`${destination.id}: the files backup read in full: ${failureText(error)}`)
+        throw error
+      }
+    } else if (structure) await runLog.info(`${destination.id}: repository checked: no error`)
     watch.lap(`${destination.id}: ${deep ? 'deep check' : structure ? 'check' : 'read back'}`)
     if (structure) known.checkAt = now()
     if (deep) known.deepCheckAt = now()
@@ -651,20 +756,22 @@ async function backUpTo(
     result.ok = true
     known.digest = whole
     known.notesSnapshot = result.notesSnapshot
+    known.upToDateAt = now()
+    known.snapshotAt = now()
+    await runLog.info(`${destination.id}: backup ${result.notesSnapshot.slice(0, 8)} made and read back - ${notes.length} note(s), ${streamed.length} file(s)${result.filesUnchanged ? ' (the files as in the last one)' : ''}`)
     // A rollback's run forgot nothing: the next one does, whatever changed.
     known.keep = destination.keep && control.keepAll ? undefined : policy
   } catch (error) {
     result.error = message(error)
     log.error(`backup to ${destination.id} failed`, error)
+    await runLog.error(`${destination.id}: backup failed: ${failureText(error)}`)
   }
   return result
 }
 
 /**
  * Reads the new snapshots back: every note's path and size in the listing, a
- * few notes compared byte for byte - with `structure` (once a day) restic's
- * own check of the repository first, and in a deep check (once a week) a part
- * of the stored data and every file of the files snapshot by its hash.
+ * few notes compared byte for byte, the files stream as long as it went in.
  */
 async function checkBackup(
   repo: ResticRepo,
@@ -674,14 +781,11 @@ async function checkBackup(
   notes: readonly OutFile[],
   streamed: readonly OutFile[],
   streamedBytes: number | null,
-  { structure, deep }: { structure: boolean; deep: boolean },
   cache: Cache,
   keys: VaultKeys,
   options: RunnerOptions
 ): Promise<void> {
   const restic = options.restic
-  if (structure || deep) await restic.check(repo, deep ? '5%' : undefined)
-
   const listed = await restic.ls(repo, notesSnapshot)
   const sizes = new Map<string, number>()
   for (const entry of listed) if (entry.type === 'file') sizes.set(entry.path.replace(/^\/+/, ''), entry.size ?? -1)
@@ -700,16 +804,17 @@ async function checkBackup(
   const tar = files.find((entry) => entry.path.replace(/^\/+/, '') === tarName)
   if (!tar) throw new Error('the files snapshot holds no stream')
   if (streamedBytes !== null && tar.size !== streamedBytes) throw new Error('the files snapshot is not as long as the stream that went in')
+}
 
-  if (deep) {
-    const hasher = new TarHasher()
-    await restic.dumpTo(repo, filesSnapshot, `/${tarName}`, async (chunk) => hasher.write(chunk))
-    if (!hasher.complete) throw new Error('the files snapshot ends in the middle of a file')
-    // An older files snapshot is used only while the files are as they were
-    // then, so it is held against this run's files too.
-    const wrong = streamed.filter((file) => hasher.hashes.get(file.path) !== hashOf(file))
-    if (wrong.length > 0 || hasher.hashes.size !== streamed.length) {
-      throw new Error(`${wrong.length} file(s) of the files snapshot do not read back as they went in`)
-    }
+/** Once a week: every file of the files snapshot read back and compared with the hash the vault's index names. */
+async function readFilesWhole(repo: ResticRepo, filesSnapshot: string, tarName: string, streamed: readonly OutFile[], restic: Restic): Promise<void> {
+  const hasher = new TarHasher()
+  await restic.dumpTo(repo, filesSnapshot, `/${tarName}`, async (chunk) => hasher.write(chunk))
+  if (!hasher.complete) throw new Error('the files snapshot ends in the middle of a file')
+  // An older files snapshot is used only while the files are as they were
+  // then, so it is held against this run's files too.
+  const wrong = streamed.filter((file) => hasher.hashes.get(file.path) !== hashOf(file))
+  if (wrong.length > 0 || hasher.hashes.size !== streamed.length) {
+    throw new Error(`${wrong.length} file(s) of the files snapshot do not read back as they went in`)
   }
 }

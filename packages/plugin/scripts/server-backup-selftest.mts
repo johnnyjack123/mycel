@@ -3,7 +3,7 @@
 //
 //   npm run test:server-backup            (restic on the PATH, or MYCEL_RESTIC naming it)
 import { execFile, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -293,6 +293,7 @@ interface Report {
   unchanged?: boolean
   added?: number
   held?: string
+  checks?: import('@mycel/shared').ServerBackupChecks
 }
 const reports = (dataDir = data): Report[] => {
   try {
@@ -579,6 +580,83 @@ try {
   check(withIt.code === 0 && /carries on/.test(withIt.out), 'and the same invitation goes on working with it', withIt.out)
   check((await eventually(() => reports(fresh).length > 0, 30_000)) && reports(fresh)[0].ok, 'the server is backed up again', reports(fresh))
   check(statSync(join(fresh, 'server-backup.json')).size > 0 && !readFileSync(join(fresh, 'server-backup.json'), 'utf8').includes((JSON.parse(readFileSync(join(backupData, 'servers', serverId, 'connection.json'), 'utf8')) as { key: string }).key), 'the sync server keeps the key as a hash alone')
+
+  // --- the checks ---------------------------------------------------------------------------------
+  const checksNow = (): Report['checks'] => reports(fresh).filter((report) => report.checks).at(-1)?.checks
+  const first = checksNow()
+  check(
+    first?.percent === 10 && first.state?.whole === true && first.state.errors === 0 && first.structure?.ok === true && first.data?.ok === true && first.data.part === 1 && first.data.parts === 10,
+    "a first backup looks at all of the server's data, checks the repository and reads the first of ten parts of it",
+    first
+  )
+  const logFile = join(backupData, 'logs', `server-${serverId}.log`)
+  const logLines = (): string[] => readFileSync(logFile, 'utf8').split('\n').filter(Boolean)
+  check(
+    logLines().length > 5 && logLines().every((line) => /^\d{4}-\d\d-\d\dT[\d:.]+Z (INFO |WARN |ERROR) \S/.test(line)) && logLines().some((line) => / INFO  backup [0-9a-f]{8} made/.test(line)),
+    'every backup and check is a line of its own in the log, its level in capitals for grep',
+    logLines().slice(-6)
+  )
+  const statusText = (await mycel(['backup', 'status'], fresh)).out
+  check(/checked +10 % a week, all of it every 10 weeks/.test(statusText) && /read whole +part 1 of 10 .*: ok; first round: 1 of 10 parts read/.test(statusText) && /data here +looked at .*\(all of it\): nothing damaged/.test(statusText), 'the sync server shows how the checks went', statusText)
+
+  check((await mycel(['backup', 'set', 'check', '7'], fresh)).code === 1, 'a share that does not divide the data into parts is refused')
+  const half = await mycel(['backup', 'set', 'check', '50'], fresh)
+  check(half.code === 0 && /50 % a week, all of it every 2 weeks/.test(half.out), 'the share each check reads is set on the sync server', half.out)
+  shift += 7.1 * 24 * HOUR
+  const week1 = await backUp(fresh)
+  check(week1?.checks?.data?.part === 1 && week1.checks.data.parts === 2 && week1.checks.data.ok && !week1.checks.data.lastRound && week1.checks.state?.whole === true, 'a week on, another share starts the parts again from the first', week1?.checks)
+  shift += 7.1 * 24 * HOUR
+  const week2 = await backUp(fresh)
+  check(week2?.checks?.data?.part === 2 && week2.checks.data.ok && week2.checks.data.lastRound !== undefined && week2.checks.data.lastRound.from === week1?.checks?.data?.at, 'and the week after reads the second: all of it has been read once', week2?.checks)
+  const daily = await backUp(fresh)
+  check(daily?.checks?.data?.at === week2?.checks?.data?.at, 'between two weeks no part is read')
+
+  const whole = await mycelBackup('server-check')
+  check(whole.code === 0 && /All of it reads as it was stored, and backup [0-9a-f]{8} restores whole/.test(whole.out), 'a full check reads all of the repository and restores the newest backup whole', whole.out)
+  check(logLines().some((line) => / INFO  full check: every piece of the repository read/.test(line)) && !existsSync(join(backupData, 'servers', serverId, 'check-restore')), 'it says so in the log, and leaves nothing behind')
+  const withFull = await backUp(fresh)
+  check(withFull?.checks?.full?.ok === true && /full check +.*: ok/.test((await mycel(['backup', 'status'], fresh)).out), 'and the sync server hears of it with the next backup')
+
+  // A note's log on the sync server damaged in its middle: what follows the break, the server would drop.
+  const benVault = readdirSync(join(fresh, 'users', B.accountId)).find((name) => name !== 'forks') as string
+  const benNote = readdirSync(join(fresh, 'users', B.accountId, benVault, 'notes'))[0]
+  const damagedLog = join(fresh, 'users', B.accountId, benVault, 'notes', benNote, 'log.bin')
+  const logBytes = readFileSync(damagedLog)
+  logBytes.writeUInt32BE(0xffffffff, 20)
+  writeFileSync(damagedLog, logBytes)
+  const damaged = await backUp(fresh)
+  check(
+    damaged?.ok === true && damaged.checks?.state?.errors === 1 && /1 file\(s\) of the server's data are damaged/.test(damaged.held ?? ''),
+    'a room damaged on the sync server is backed up as it is, named, and no earlier backup is let go of',
+    damaged
+  )
+  check(logLines().some((line) => line.includes(`ERROR server data: users/${B.accountId}/${benVault}/notes/${benNote}/log.bin the log breaks at byte 0`)), 'the log names it as an error', logLines().filter((line) => line.includes('ERROR')))
+  check(/DAMAGED/.test((await mycel(['backup', 'status'], fresh)).out), 'and so does the status on the sync server')
+  const stillHeld = await backUp(fresh)
+  check(stillHeld?.checks?.state?.errors === 1 && /damaged/.test(stillHeld.held ?? ''), 'it stays named while it is not looked at again', stillHeld)
+  const failedWhole = await mycelBackup('server-check')
+  check(failedWhole.code === 1 && /DAMAGED +users\//.test(failedWhole.out), 'a full check finds it in the backup too', failedWhole.out)
+  await mycelBackup('server-confirm')
+  const known = await backUp(fresh)
+  check(known?.held === undefined && known?.checks?.state?.errors === 1, 'confirmed, it holds no backup any more, and is still reported', known)
+
+  // The repository itself damaged: a byte of a pack file turned.
+  const packs: string[] = []
+  const walkPacks = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) walkPacks(join(dir, entry.name))
+      else packs.push(join(dir, entry.name))
+    }
+  }
+  walkPacks(join(encrypted, `server-${serverId}`, 'data'))
+  const pack = packs.sort((a, b) => statSync(b).size - statSync(a).size)[0]
+  const packBytes = readFileSync(pack)
+  packBytes[Math.floor(packBytes.length / 2)] ^= 0xff
+  // restic writes its packs read-only, on Linux.
+  chmodSync(pack, 0o644)
+  writeFileSync(pack, packBytes)
+  const broken = await mycelBackup('server-check')
+  check(broken.code === 1 && /FAILED/.test(broken.out) && logLines().some((line) => / ERROR full check failed/.test(line)), 'a repository with a byte turned fails the full check, and the log says what restic found', [broken.out, logLines().filter((line) => line.includes('ERROR')).slice(-4)])
 } catch (error) {
   console.error(error)
   failures.push('the test broke off')

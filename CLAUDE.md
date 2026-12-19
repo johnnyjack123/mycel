@@ -800,6 +800,14 @@ people: whoever runs it can read the vaults on it.
   Pi. A run with changes reads its new snapshot back every time; restic's `check` of the
   whole repository runs once a day, the deep check once a week. The log says how long
   each step of a run took.
+- **Checks in turn** (1.1.3, `shared/backupChecks.ts`): the deep check reads part `n` of `t`
+  (`--read-data-subset=n/t`, `partFollowing`/`partRead`), each week the next - never a random share, which
+  could leave a pack unread for good - and a failed part again until it passes; the share is the task's
+  `checkPercent`. The decrypted copy is hashed while written (against `hashOf`, the index's hash or the
+  note's text), its sizes looked at every run, and a part of it (`pathPart`) read again from the disk weekly;
+  what is wrong is written anew at once (`alignTrusted`'s `verify`). Every run's `checks` reach the devices
+  in the status (`BackupVaultStatus.checks`), shown in the Backups tab's card (`backup/ChecksCard.ts`), and
+  every step is a line in the backup server's `logs/vault-<id>.log` (`RunLog`).
 
 **The whole sync server** (1.1.2, `docs/SERVERBACKUP.md`; `server/src/serverBackup.ts`, `serverRestore.ts`,
 `backup/src/servers.ts`, `serverMirror.ts`): the operator's backup, ciphertext as it lies in the data folder. Connected
@@ -812,6 +820,9 @@ them. Only paths `isServerBackupPath` knows are given out or written, `jwt-secre
 - **What is new in the data folder must be named in `isServerBackupPath` and `SERVER_STATE`**, or left out on purpose:
   anything else is in no backup.
 - **A loss lets go of no backup**: half of the notes or files gone within a week, until `mycel-backup server-confirm`.
+  Nor does a file of the server's data found damaged (`checkServerState`, `serverState.ts`: what a run fetched, all of
+  it weekly; 1.1.3). The repository's checks go in turn as a vault's, `mycel-backup server-check` reads all of it and
+  restores the newest backup, and every run is a line in `logs/server-<id>.log`.
 - **Restoring** is `data/restore` at the server's start (`applyRestore`): checked whole before anything moves, the old
   state moved aside, carried on after a crash. The devices then meet a server further back (invariant 19).
 
@@ -1468,10 +1479,12 @@ In the order of the roadmap (Conventions); what goes into 0.8 and 0.9 besides
 is listed in `docs/PROGRESS.md`, "Roadmap". (Recovery codes and 2FA: built in
 0.6, `docs/PHASE5.md`.)
 
-**Merging a canvas three ways (next, for 1.2; the user, 2026-12-16).** A canvas changed on
-two devices at once is kept twice today. Merged per node and edge by `id` against the last
-agreed version instead, a real conflict kept twice inside the canvas and chosen in "Compare
-versions"; the design is in `docs/PROGRESS.md`, Roadmap.
+**Merging a canvas three ways (next, for 1.2; the user, 2026-12-16, its rules 2026-12-19).** A
+canvas changed on two devices at once is kept twice today. Merged per card and edge by `id`
+against the last agreed version instead: a card's text as a note's, both lines kept inside the
+card where the same line changed twice; position, size and colour changed on both sides, the
+later change; no base or no valid JSON, two files as today. The rules are in
+`docs/PROGRESS.md`, Roadmap.
 
 **Syncing plugins and their settings (not for now, the user, 2026-12-16).** Not through the
 CRDT: a plugin's `data.json` is JSON, not text two people edit, many plugins

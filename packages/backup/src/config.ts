@@ -6,6 +6,7 @@ import {
   SETTINGS_FIELD,
   backupGuard,
   backupSettingsText,
+  checkPercent,
   scheduleHours,
   settingsRoom,
   type BackupAt,
@@ -185,6 +186,7 @@ export function readConfig(settings: ReadonlyMap<string, unknown>, routeId: stri
   const keep = keepOf(task.keep)
   if (keep) destination.keep = keep
   result.config.destinations.push(destination)
+  result.config.checkPercent = checkPercent(task.checkPercent)
   if (task.decrypted === true) {
     result.config.trusted = folders.decrypted
     result.config.trustedGuard = backupGuard(task.guard)

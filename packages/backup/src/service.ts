@@ -521,8 +521,15 @@ export class BackupService {
       everyHours: vault.config?.everyHours ?? 0,
       settingsDigest: vault.config?.digest ?? '',
       problems: vault.config?.problems ?? [],
-      runs: vault.runs.map(statusOf).reverse()
+      runs: vault.runs.map(statusOf).reverse(),
+      ...this.checksNow(vault)
     }
+  }
+
+  /** The checks as the newest run that knew them left them; a run that broke off early carries them on unchanged. */
+  private checksNow(vault: Vault): { checks?: BackupVaultStatus['checks'] } {
+    const checks = [...vault.runs].reverse().find((run) => run.checks)?.checks
+    return checks ? { checks } : {}
   }
 
   /** After the last run started, or the pairing: a run started by hand counts too. */

@@ -1,4 +1,15 @@
-import { scheduleDays, scheduleHours, type KeepPolicy, type ServerBackupTask, type ServerConnected, type ServerGrant } from '@mycel/shared'
+import {
+  CHECK_PERCENTS,
+  checkParts,
+  checkPercent,
+  scheduleDays,
+  scheduleHours,
+  type KeepPolicy,
+  type ServerBackupChecks,
+  type ServerBackupTask,
+  type ServerConnected,
+  type ServerGrant
+} from '@mycel/shared'
 import type { AccountStore } from './accounts.js'
 import { askWithInvite } from './backupLink.js'
 import type { ServerConfig } from './config.js'
@@ -17,6 +28,8 @@ const USAGE = `usage:
   mycel backup set at <HH:MM> [<time zone>]  every day at that time, e.g. 03:30 Europe/Berlin (UTC unless given)
   mycel backup set keep <last> <daily> <weekly> <monthly> <yearly>
                                              how many backups stay, by each rule; 0 keeps none by it
+  mycel backup set check <percent>           how much of the repository each weekly check reads in full: 5, 10, 20,
+                                             25, 50 or 100 - every week the next part, so all of it in turn
   mycel backup off                           end it: the backup server reads nothing any more, and keeps what it has`
 
 const HOUR_MS = 60 * 60 * 1000
@@ -37,6 +50,27 @@ function keepWords(keep: KeepPolicy): string {
   return rules.length === 0 ? 'every backup' : rules.map(([rule, count]) => `${count} ${rule}`).join(', ')
 }
 
+function checkWords(percent: number): string {
+  const parts = checkParts(percent)
+  return parts === 1 ? 'all of it every week' : `${checkPercent(percent)} % a week, all of it every ${parts} weeks`
+}
+
+/** How the backup server's checks went, as its last report told; their log lies on the backup server. */
+function checkLines(checks: ServerBackupChecks | undefined): string[] {
+  if (!checks) return ['  checks: none reported yet']
+  const outcome = (check: { ok: boolean; error?: string }): string => (check.ok ? 'ok' : `FAILED - ${check.error ?? 'see the log on the backup server'}`)
+  const lines: string[] = []
+  const { structure, data, state, full } = checks
+  if (state) lines.push(`  data here   looked at ${when(state.at)} (${state.whole ? 'all of it' : 'what changed'}): ${state.errors === 0 ? 'nothing damaged' : `${state.errors} DAMAGED`}${state.warnings > 0 ? `, ${state.warnings} warning(s)` : ''}`)
+  if (structure) lines.push(`  repository  checked ${when(structure.at)}: ${outcome(structure)}`)
+  if (data) {
+    const round = data.lastRound ? `all of it read from ${when(data.lastRound.from)} to ${when(data.lastRound.to)}` : `first round: ${data.ok ? data.part : data.part - 1} of ${data.parts} parts read`
+    lines.push(`  read whole  part ${data.part} of ${data.parts} ${when(data.at)}: ${outcome(data)}; ${round}`)
+  }
+  lines.push(full ? `  full check  ${when(full.at)}: ${outcome(full)}` : '  full check  none yet ("mycel-backup server-check" on the backup server)')
+  return lines
+}
+
 function status(stored: StoredServerBackup, now: number): string[] {
   const { backup, task, reports } = stored
   if (!backup || !stored.keyHash) return ['No backup server is connected: nobody backs this server up.', '', USAGE]
@@ -44,16 +78,18 @@ function status(stored: StoredServerBackup, now: number): string[] {
     `Backed up by "${backup.name}" (${backup.version}), connected ${when(backup.connectedAt)}`,
     `  repository  ${backup.repository} on the backup server`,
     `  when        ${scheduleWords(task)}`,
-    `  kept        ${keepWords(task.keep)}`
+    `  kept        ${keepWords(task.keep)}`,
+    `  checked     ${checkWords(checkPercent(task.checkPercent))}`
   ]
   const last = reports.at(-1)
   const good = reports.filter((report) => report.ok).at(-1)
   if (!last) lines.push('  No backup was reported yet.')
   else if (last.ok) {
-    const what = last.unchanged ? 'nothing had changed' : `${size(last.added ?? 0)} new of ${size(last.bytes ?? 0)}`
+    const what = last.unchanged ? 'nothing had changed' : `${size(last.bytes ?? 0)} of data, the repository grew by ${size(last.added ?? 0)}`
     lines.push(`  last backup ${when(last.at)}: ok, ${what}${last.snapshot ? ` (${last.snapshot.slice(0, 8)})` : ''}`)
   } else lines.push(`  last backup ${when(last.at)}: FAILED - ${last.error ?? 'no reason given'}`, `  last good one: ${good ? when(good.at) : 'none reported'}`)
   if (last?.held) lines.push(`  NO EARLIER BACKUP IS LET GO OF: ${last.held}`)
+  lines.push(...checkLines(reports.filter((report) => report.checks).at(-1)?.checks))
   // A backup server that is gone reports nothing at all: silence is what has to stand out.
   const due = Math.max(2 * scheduleHours(task) * HOUR_MS, HOUR_MS)
   if (scheduleHours(task) > 0 && now - (good?.at ?? backup.connectedAt) > due) lines.push('  WARNING: no good backup for longer than twice the time between two. Look at the backup server.')
@@ -68,7 +104,12 @@ function count(text: string | undefined, most: number): number | null {
 function changeOf([what, ...values]: string[]): ((task: ServerBackupTask) => ServerBackupTask) | null {
   if (what === 'every') {
     const hours = count(values[0], 24 * 31)
-    return hours === null ? null : (task) => ({ everyHours: hours, keep: task.keep })
+    return hours === null ? null : (task) => {
+          // Every so many hours instead of at a time of day; the rest as it was.
+          const next: ServerBackupTask = { ...task, everyHours: hours }
+          delete next.at
+          return next
+        }
   }
   if (what === 'at') {
     const time = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(values[0] ?? '')
@@ -79,6 +120,11 @@ function changeOf([what, ...values]: string[]): ((task: ServerBackupTask) => Ser
       return null
     }
     return time ? (task) => ({ ...task, at: { minutes: Number(time[1]) * 60 + Number(time[2]), zone } }) : null
+  }
+  if (what === 'check' && values.length === 1) {
+    const percent = Number(values[0])
+    if (!(CHECK_PERCENTS as readonly number[]).includes(percent)) return null
+    return (task) => ({ ...task, checkPercent: percent })
   }
   if (what === 'keep' && values.length === 5) {
     const [last, daily, weekly, monthly, yearly] = values.map((value) => count(value, 10_000))
@@ -142,7 +188,7 @@ export async function backup(config: ServerConfig, accounts: AccountStore, argv:
       const change = changeOf(rest)
       if (!change) break
       const task = await store.setTask(change)
-      print(`Backed up ${scheduleWords(task)}; kept: ${keepWords(task.keep)}.${connected ? '' : ' No backup server is connected yet.'}`)
+      print(`Backed up ${scheduleWords(task)}; kept: ${keepWords(task.keep)}; checked: ${checkWords(checkPercent(task.checkPercent))}.${connected ? '' : ' No backup server is connected yet.'}`)
       return 0
     }
     case 'off':

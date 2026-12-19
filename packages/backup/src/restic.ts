@@ -241,9 +241,14 @@ export class Restic {
     await this.ok(repo, ['prune'])
   }
 
-  /** `readData`: also read a part of the stored data, e.g. `5%`. */
-  async check(repo: ResticRepo, readData?: string): Promise<void> {
-    await this.ok(repo, ['check', ...(readData ? [`--read-data-subset=${readData}`] : [])])
+  /**
+   * `readData`: also read a part of the stored data - `3/10` the third of ten parts, `all` everything - decrypted
+   * and compared with the hash it was stored under. `waitMinutes`: how long to wait for another restic's lock (the
+   * command line beside the running backup server).
+   */
+  async check(repo: ResticRepo, readData?: string, waitMinutes = 0): Promise<void> {
+    const read = readData === 'all' ? ['--read-data'] : readData ? [`--read-data-subset=${readData}`] : []
+    await this.ok(repo, ['check', ...read, ...(waitMinutes > 0 ? ['--retry-lock', `${waitMinutes}m`] : [])])
   }
 
   async ls(repo: ResticRepo, id: string): Promise<LsEntry[]> {
@@ -254,8 +259,8 @@ export class Restic {
   }
 
   /** A folder of a snapshot laid out in `target`, every file read back and compared once written. */
-  async restore(repo: ResticRepo, id: string, folder: string, target: string): Promise<void> {
-    await this.ok(repo, ['restore', '--verify', '--target', target, '--', `${snapshotId(id)}:${folder}`])
+  async restore(repo: ResticRepo, id: string, folder: string, target: string, waitMinutes = 0): Promise<void> {
+    await this.ok(repo, ['restore', '--verify', '--target', target, ...(waitMinutes > 0 ? ['--retry-lock', `${waitMinutes}m`] : []), '--', `${snapshotId(id)}:${folder}`])
   }
 
   /** One file of a snapshot, whole. Only for small ones: the check reads notes back this way. */
