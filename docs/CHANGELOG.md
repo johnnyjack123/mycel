@@ -8,15 +8,31 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.5** (2026-12-19, branch `fix/same-place-insertions`) - **Lines added at the same place on both sides are a
+  conflict** in the notes' merge (`threeWayMerge`), the user's wish: it took them for two changes one after the other,
+  so a line added at a note's end on two devices, neither with a line break after it, became one line (`- milk` and
+  `- bread` as `- milk- bread`), and no conflict was counted - no "Compare versions", no mark in the Time Machine.
+  Now both lines stand one under the other and the merge counts a conflict, whatever their breaks; the same line added
+  at the same place on both sides is there once (it stood there twice). And a last line without its line break, a line
+  added after it on both sides, stands there once (it was taken for changed on both, and kept twice): the three texts
+  are merged with a break each, and the break the result ends in is decided apart. It is the merge of a note whose file
+  changed while its document did - edited outside Obsidian, or while Mycel did not run -, of "Compare versions"
+  applied, and of a canvas card's text (whose own workaround for it went). Typing in Obsidian on two devices at once
+  goes through the CRDT, not this merge.
+  - **Checked by** `test:merge` (11 checks: the user's case, with and without breaks, an empty base, the last line
+    without its break, the same line added on both, changes next to an insertion that stay no conflict, the break at the
+    end decided, markers, a note's reconcile counting the conflict, a canvas card added on both sides). Without the fix
+    eight of them fail. `test:sync`, `test:join`, `test:moves`, `test:rollback`, `test:vault` pass.
+
 - **1.1.4** (2026-12-19, branch `feat/canvas-merge`) - **A canvas changed on two devices is merged**, no longer kept
   twice; the rules are the user's (`docs/PHASE4.md`, "A canvas merged"). Card by card and edge by edge, by their ids,
   against the version both devices last agreed on: what one side added is taken, what one side deleted goes unless the
   other changed it, a card's text is merged as a note's - the same line changed twice keeps both lines in the card, with
   a notice -, a card moved, resized or coloured on both the later change. No agreed version, or a side that is no
   canvas: two files, as before; also for a canvas of a shared note or folder. Both versions stay in the version history.
-  - Found on the way, not changed: the notes' merge (`threeWayMerge`) joins two lines added at the same place without
-    a line break after them into one line (`X` and `Y` become `XY`), and counts no conflict. Every character stays; a
-    card's text is given a line break for its merge.
+  - Found on the way, fixed in 1.1.5: the notes' merge (`threeWayMerge`) joined two lines added at the same place
+    without a line break after them into one line (`X` and `Y` became `XY`), and counted no conflict. A card's text
+    was given a line break for its merge meanwhile.
   - **Checked by** `test:merge` (each rule, 18 checks) and `test:vault`: the canvas B and A both added a card to while
     B was away - B's saved again while A's version came - is merged on both devices, with no second file, both versions
     in its history (the test made two files before).

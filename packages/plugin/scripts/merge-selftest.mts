@@ -115,6 +115,35 @@ check(applyToText('a\nb\nc\n', 'a\nc\n') === 'a\nc\n', 'deleting a line in the m
   check(merged.text.includes('LOCAL') && merged.text.includes('REMOTE'), 'both versions are kept')
 }
 
+// Lines both sides added at the same place (1.1.5): which comes first nobody decided.
+{
+  const merge = (base: string, local: string, remote: string): string => {
+    const merged = threeWayMerge(base, local, remote, { markers: false })
+    return `${merged.conflicts}:${merged.text}`
+  }
+  check(merge('a\n', 'a\nX', 'a\nY') === '1:a\nX\nY', 'a line added at the end on both sides, neither with its break: two lines, a conflict - not "XY"', merge('a\n', 'a\nX', 'a\nY'))
+  check(merge('a\n', 'a\nX\n', 'a\nY\n') === '1:a\nX\nY\n', 'with their breaks the same: both lines, one under the other, a conflict', merge('a\n', 'a\nX\n', 'a\nY\n'))
+  check(merge('', 'X', 'Y') === '1:X\nY', 'an empty base: both lines, a conflict', merge('', 'X', 'Y'))
+  check(merge('a\nb', 'a\nb\nX', 'a\nb\nY') === '1:a\nb\nX\nY', 'the last line without its break, a line added after it on both sides: that line once, not twice', merge('a\nb', 'a\nb\nX', 'a\nb\nY'))
+  check(
+    merge('a\nb\nc\n', 'a\nX\nb\nc\nL\n', 'a\nX\nb\nc\nR\n') === '1:a\nX\nb\nc\nL\nR\n',
+    'the same line added at the same place on both sides is there once, and is no conflict',
+    merge('a\nb\nc\n', 'a\nX\nb\nc\nL\n', 'a\nX\nb\nc\nR\n')
+  )
+  check(merge('a', 'a\nX', 'b') === '0:b\nX', 'a line added after a last line without its break, that line changed on the other side: both, no conflict', merge('a', 'a\nX', 'b'))
+  check(merge('a\nb', 'a\nb\n', 'a\nc') === '0:a\nc\n', 'a break added at the end on one side, the last line changed on the other: both taken', merge('a\nb', 'a\nb\n', 'a\nc'))
+  check(merge('a\nb\n', 'a\nX\nb\n', 'a\nB\n') === '0:a\nX\nB\n', 'a line added before a line the other side changed: both, no conflict', merge('a\nb\n', 'a\nX\nb\n', 'a\nB\n'))
+  check(merge('a\nb\n', 'a\nb', 'a\nb\nc\n') === '0:a\nb\nc', 'a break taken away at the end on one side, a line added on the other: the line, and no break after it', merge('a\nb\n', 'a\nb', 'a\nb\nc\n'))
+  const marked = threeWayMerge('a\n', 'a\nX', 'a\nY')
+  check(marked.conflicts === 1 && marked.text === 'a\n<<<<<<< local\nX\n=======\nY\n>>>>>>> remote', 'in markers when asked for them', marked.text)
+  const outcome = reconcile({ base: 'Shopping\n', local: 'Shopping\n- milk', remote: 'Shopping\n- bread', pristine: false })
+  check(
+    outcome.kind === 'merge' && outcome.conflicts === 1 && outcome.text === 'Shopping\n- milk\n- bread',
+    'a note: a line added at its end here and on another device is a conflict - the note goes to "Compare versions" and the Time Machine marks it',
+    outcome
+  )
+}
+
 {
   // A deletion on one side, an untouched document on the other.
   const base = 'one\ntwo\nthree\n'
@@ -1718,8 +1747,9 @@ async function rejects(task: () => Promise<unknown>): Promise<boolean> {
   const empty = merged('', canvas([card('m', 'mine')]), canvas([card('t', 'theirs')]))
   check(ids(empty?.nodes) === 'm,t', 'an empty file as the base is an empty canvas', empty)
   check(mergeCanvas(base, base, base, later)?.text === base, 'equal sides merge to this text unchanged')
-  const both2 = merged(base, canvas([card('a', 'alpha'), card('b', 'beta', 300), card('n', 'same new')]), canvas([card('a', 'alpha'), card('b', 'beta', 300), card('n', 'same new, other')]))
-  check(both2?.nodes[2]?.text === 'same new\nsame new, other', 'the same id added on both sides: merged without a base, both texts kept', both2?.nodes[2])
+  const both2 = mergeCanvas(base, canvas([card('a', 'alpha'), card('b', 'beta', 300), card('n', 'same new')]), canvas([card('a', 'alpha'), card('b', 'beta', 300), card('n', 'same new, other')]), later)
+  const both2Card = (JSON.parse(both2?.text ?? '{}') as { nodes?: Node[] }).nodes?.[2]
+  check(both2Card?.text === 'same new\nsame new, other' && both2?.conflicts === 1, 'the same id added on both sides: merged without a base, both texts kept, as a conflict (1.1.5)', both2)
 }
 
 console.log(failures.length === 0 ? '\nALL PASS' : `\n${failures.length} FAILED: ${failures.join(', ')}`)
