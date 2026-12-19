@@ -387,7 +387,13 @@ jobs:
             exit 1
           fi
           docker exec smoke mycel invite
-          docker exec smoke mycel backup status | grep -q 'No backup server is connected'
+          # Read whole first: grep -q leaving early broke the pipe, and pipefail failed the step on a right answer.
+          backup_status=$(docker exec smoke mycel backup status)
+          if ! grep -q 'No backup server is connected' <<<"$backup_status"; then
+            echo "::error::mycel backup status does not say that no backup server is connected"
+            echo "$backup_status"
+            exit 1
+          fi
           if ! docker exec smoke mycel user list | grep -q 'invite code(s) not used yet'; then
             echo "::error::the CLI did not write the data volume"
             docker logs smoke
