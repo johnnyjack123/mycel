@@ -380,8 +380,14 @@ the settings in `.mycel/settings.json`.
 
 Every backup is checked: every note's path and size in the new snapshot, the newest
 notes read back byte for byte; once a day restic's own check of the whole repository;
-once a week a part of the stored data is read in full, and every file of the files
-snapshot is read back and compared by its hash. A run that finds nothing changed since
+once a week a part of the stored data is read in full - each week the next, so all of it
+in turn: 10 % a week unless set otherwise in *Backups* - and every file of the files
+snapshot is read back and compared by its hash. The decrypted copy is compared with each
+file's hash while it is written, and once a week a part of it is read again from the disk;
+what is damaged or gone is written anew at once (1.1.3). The *Checks* card in *Backups*
+shows when each of these last ran and what came of it, and a notice says when one failed.
+Every run is also a line or a few in `logs/vault-<vault id>.log` in the data folder,
+each with its level (`INFO`, `WARN`, `ERROR`): `grep ERROR /data/logs/*.log`. A run that finds nothing changed since
 the last one - every note and file, and the retention, as they were - starts no restic
 at all and says so: the last snapshot holds the vault as it is (0.8.15). The log names
 how long each step of a run took, for a run that seems slow.

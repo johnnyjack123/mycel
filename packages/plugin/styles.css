@@ -1911,6 +1911,33 @@ button.mycel-merge-grip:hover {
   color: var(--text-muted);
 }
 
+/* What the backups and their checks are at (1.1.3): one card under the repository and the copy, red-edged when a
+   check failed. */
+.mycel-checks-card {
+  margin: 0.5em 0 1em;
+  padding: 0.4em 0.9em 0.1em;
+  border-left: 3px solid var(--interactive-accent);
+  background-color: var(--background-secondary);
+  border-radius: 4px;
+}
+
+.mycel-checks-card.is-failed {
+  border-left-color: var(--text-error);
+}
+
+.mycel-checks-title {
+  font-weight: var(--font-semibold);
+  margin-top: 0.25em;
+}
+
+.mycel-checks-card .setting-item {
+  border-top: 0;
+}
+
+.mycel-check-failed .setting-item-description {
+  color: var(--text-error);
+}
+
 /* A vault deleted on the server, offered back at the top of the Account tab until its data is gone. */
 .mycel-deleted-card {
   margin: 0 0 1.25em;

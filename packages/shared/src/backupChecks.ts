@@ -56,18 +56,40 @@ export interface RepositoryChecks {
 
 /** The decrypted copy's checks: as it was written, and read again later from the disk. */
 export interface CopyChecks {
-  /** The last time it was brought level, and how many files went in - each checked against its hash while written. */
-  written?: { at: number; files: number }
-  /** A part of the copy read again from the disk and compared with the hash each file was written with. */
+  /**
+   * The last time it was to be brought level: how many files it holds, and how many were written then - each
+   * compared, as it was written, with the hash the vault's index names for it (a note: the hash of its text).
+   */
+  written?: CheckOutcome & { files: number; wrote: number }
+  /** When it was last level with the vault. */
+  levelAt?: number
+  /**
+   * A part of the copy read again from the disk and compared with the hash each file was written with. Every file
+   * found damaged or missing was written anew at once; `ok` says whether there were any.
+   */
   read?: PartCheckOutcome & { files: number; damaged: number; missing: number }
 }
 
-/** What a vault's backups and checks are at, for the devices: the newest run carries it. */
+/** One repository of a vault: when it last took a backup, and its checks. */
+export interface RepositoryStatus extends RepositoryChecks {
+  id: string
+  /** The last run after which it held the vault as it was: a new backup, or nothing changed since the last one. */
+  upToDateAt?: number
+  /** When it last took a new backup. */
+  snapshotAt?: number
+}
+
+/** What a vault's backups and checks are at, for the devices: every run carries it. */
 export interface BackupChecksStatus {
   /** The share each weekly check reads. */
   percent: number
-  repositories: Array<RepositoryChecks & { id: string; lastBackupAt?: number }>
+  repositories: RepositoryStatus[]
   copy?: CopyChecks
+}
+
+/** Which part of `parts` a path falls into, the same at every check: the copy's files are read in turn by it. */
+export function pathPart(hash: string, parts: number): number {
+  return (Number.parseInt(hash.slice(0, 8), 16) % parts) + 1
 }
 
 /** The next part a check reads after this outcome, and the round it belongs to. */

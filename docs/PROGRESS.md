@@ -1,9 +1,9 @@
 # Progress
 
-_Last updated: 2026-12-16 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
+_Last updated: 2026-12-19 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
 1.0.0 was released on 2026-12-05, 1.0.1 for the community directory's review. 0.9 - hardening and the security audits -
 was built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found
-from now on are fixed as they come (the user). Current version: **1.1.2**; released: **1.1.1**, the
+from now on are fixed as they come (the user). Current version: **1.1.3**; released: **1.1.1**, the
 same day as 1.1.0, whose two errors in the directory's review had taken the plugin out of it. A release is made from a
 minor version alone (the user, 2026-12-06; 1.1.1 their exception): the next is 1.2.0, after its audit (`audit-11..HEAD`)
 and the directory's preview scan of its branch._
@@ -87,6 +87,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.7 | 12-08 | Moves nobody saw (`docs/MOVES.md`): a note or file moved while Mycel was not running found by name at every start, held, and asked about - kept here or at the server's place, deleted, or brought back; pairs in the joining window; both last changes shown everywhere. |
 | 1.0.8 | 12-09 | Excluded notes and files listed under This device too, folded per exclusion. |
 | 1.0.9 | 12-10 | Found by the user on an iPad (1.0.1), the cause confirmed with them: the system closed the device's databases while the joining window waited two days, and the device never joined. A lost database is noticed, the sync started anew or a window says to restart Obsidian; a choice carried on keeps its moved pairs; a failed start names its reason. |
+| 1.1.3 | 12-19 | The backups checked, asked for by the user: a part of each repository read in full every week, in turn, the share set by the user; the decrypted copy hashed while written and read again from the disk; a *Checks* card in *Backups*; a whole server's data looked at after every run, `mycel-backup server-check`; a log per vault and server on the backup server. |
 | 1.1.2 | 12-16 | The operator's backup, asked for by the user: a backup server backs up the whole sync server as it lies there, connected with an invitation as a vault is, and the whole server is restored from it (`docs/SERVERBACKUP.md`, `test:server-backup`). |
 | 1.1.1 | 12-15 | The two errors the directory's review found in 1.1.0 - a style set from code in "Compare versions", a `<link>` made on the link's page -, which the local review missed: the directory runs older, stricter rules, and the local review runs them too now. Released as an exception, the directory's preview scan clean. |
 | 1.1.0 | 12-15 | The second release, asked for by the user: the links of 1.1 and every patch since 1.0.1. The installers are fetched from the release's tag (the user's choice), a release carries the three plugin files alone, attested. |
@@ -199,6 +200,10 @@ What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newes
 The user tries 1.0.6 to 1.0.8 on a temporary server of the newest image (`edge`) first, never their productive one
 (2026-12-09). Their productive devices run only the release from the community directory (2026-12-10): 1.0.9 and the
 stages of 1.1 are tried together, before the audit before 1.1.0, so 1.1.0 brings the fixes out soon.
+- **1.1.3:** Settings → Mycel → *Backups*: the *Checks* card under the repository - when it held the vault, was checked
+  and read in part, when the decrypted copy was written and read again -, red-edged once a check failed; the share in its
+  dropdown, and the backup server going by it from its next run. On the backup server: `grep ERROR /data/logs/*.log`.
+  For a whole server: `mycel backup status` with its checks, and `mycel-backup server-check` once.
 - **1.0.21:** a link made now opens and edits as before (*Share…* → "Anyone with the link"), on the edge server. What
   changed - links after *Replace all keys*, a link past its end (seven days at the shortest) - the suites cover.
 - **1.0.20:** the buttons that delete or overwrite - *Sign out*, *Remove*, *Delete on the server…* - still look so (red),
@@ -384,6 +389,7 @@ Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
   1.1.0 on 2026-12-15; its "Later" notes taking links into an account (optional) and one's own vault in a browser (probably never).
 - **1.2** (the user, 2026-12-16, in this order):
   - ~~the operator's backup of the whole server~~ - built as 1.1.2 (`docs/SERVERBACKUP.md`);
+  - ~~the checks of every backup, and a card that shows them~~ - built as 1.1.3 (the user, 2026-12-19);
   - **merging a canvas three ways** (below), next.
   Then: the user tries both on the edge server, the audit (`audit-11..HEAD`), the directory's preview scan of the
   release branch, the release. The README says nothing of the server's backup yet: it describes what is released.
@@ -394,18 +400,19 @@ Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
     by itself - each is chosen, this device's version or the server's. Close to the joining window, but for a device that
     syncs already, per note or file, and without merging.
 
-**The canvas merge.** Today a canvas changed on two devices at once is kept twice
-(`name (conflict date time).canvas`). Instead:
-- It is merged per node and per edge, by their `id`, against the version both devices last
+**The canvas merge** (rules decided by the user, 2026-12-19; no CRDT). Today a canvas changed on two devices at
+once is kept twice (`name (conflict date time).canvas`). Instead:
+- It is merged per card and per edge, by their `id`, against the version both devices last
   agreed on; the version history holds it.
 - What one side added is taken.
-- What one side deleted and the other left untouched is dropped.
-- What both sides changed is merged field by field: position from one, text from the other; a
-  text node's text goes through the notes' merge.
+- What one side deleted and the other left untouched is dropped; edited on one side and deleted
+  on the other, it stays.
+- Text changed on both sides goes through the notes' merge; only the same line changed two ways
+  keeps both lines, inside the card (invariant 4).
+- Position, size or colour changed on both sides - the same card moved on two devices offline -:
+  the later change wins. Text on one side and position on the other: both are taken.
 - Fields of other plugins are kept, and the result is always valid JSON.
-- Only the same field changed two ways is a real conflict. Both are kept, as a second node beside
-  it (invariant 4), and chosen in "Compare versions" - the canvas there too, in the git-like
-  window notes have since 0.9.23.
+- No base, or a side that is not valid JSON: two files, as today.
 
 ## In flight / half-finished
 

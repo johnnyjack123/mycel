@@ -1132,5 +1132,74 @@ check(
   proto.then = chained
 }
 
+// The checks card in the Backups tab (1.1.3): what the backup server's last runs found, in words, and the share.
+{
+  const { checksCard } = await import('../src/backup/ChecksCard.js')
+  const at = (day: number): number => Date.UTC(2026, 11, day, 3, 0)
+  const said = (ms: number): string => `day ${new Date(ms).getUTCDate()}`
+  const task = { server: 'r', where: 'local' as const, password: 'p', everyHours: 24, decrypted: true, createdAt: 0, checkPercent: 25 }
+  const draw = (checks: Parameters<typeof checksCard>[1]): { card: HTMLElement; rows: Map<string, string>; set: number[] } => {
+    const host = document.createElement('div')
+    const set: number[] = []
+    checksCard(host, checks, task, said, (percent) => set.push(percent))
+    const card = host.querySelector<HTMLElement>('.mycel-checks-card') as HTMLElement
+    const rows = new Map(Array.from(card.querySelectorAll<HTMLElement>('.setting-item')).map((row) => [row.dataset.name ?? '', row.dataset.desc ?? '']))
+    return { card, rows, set }
+  }
+  const good = draw({
+    percent: 25,
+    repositories: [
+      {
+        id: 'local',
+        upToDateAt: at(19),
+        snapshotAt: at(17),
+        structure: { at: at(19), ok: true },
+        data: { at: at(15), ok: true, part: 4, parts: 4, roundFrom: at(1), lastRound: { from: at(1), to: at(15) } }
+      }
+    ],
+    copy: {
+      written: { at: at(19), ok: true, files: 120, wrote: 3 },
+      levelAt: at(19),
+      read: { at: at(15), ok: true, part: 2, parts: 4, roundFrom: at(8), files: 30, damaged: 0, missing: 0 }
+    }
+  })
+  check(
+    good.rows.get('Backed up') === 'The repository holds the vault as it was day 19 - nothing changed since its newest backup, day 17.' &&
+      good.rows.get('Repository checked')?.startsWith('day 19: no error.') === true &&
+      good.rows.get('Repository read in full')?.startsWith('Part 4 of 4, day 15: no error. All of it was read from day 1 to day 15.') === true,
+    'the checks card says when the repository held the vault, was checked, and was read in full, all of it from when to when',
+    Array.from(good.rows)
+  )
+  check(
+    good.rows.get('Decrypted copy') === 'Level with the vault since day 19: 120 files. 3 written then, each compared with the hash the vault names for it while written.' &&
+      good.rows.get('Decrypted copy read again')?.startsWith('Part 2 of 4, day 15: no error. 1 of 4 parts read so far') === false &&
+      good.rows.get('Decrypted copy read again')?.includes('30 file(s) read from the disk and compared with the hash each was written with') === true &&
+      !good.card.classList.contains('is-failed'),
+    'and when the decrypted copy was written and read again from the disk',
+    Array.from(good.rows)
+  )
+  const select = good.card.querySelector<HTMLSelectElement>('select') as HTMLSelectElement
+  check(select.value === '25' && good.rows.get('Read in full each week') === 'All of it in turn, every 4 weeks: each week the next part, what came in since included.', 'with the share each check reads, as the task says')
+  select.value = '50'
+  // jsdom takes only its own window's events.
+  select.dispatchEvent(new (select.ownerDocument.defaultView as unknown as typeof globalThis).Event('change'))
+  check(good.set.join() === '50', 'and a share picked there is saved', good.set)
+  const bad = draw({
+    percent: 25,
+    repositories: [{ id: 'local', structure: { at: at(19), ok: false, error: 'repository contains errors' }, data: { at: at(19), ok: false, error: 'repository contains errors', part: 3, parts: 4, roundFrom: at(5) } }],
+    copy: { read: { at: at(19), ok: false, error: '2 file(s) were damaged or gone on the disk, and were written anew', part: 1, parts: 4, roundFrom: at(19), files: 30, damaged: 1, missing: 1 } }
+  })
+  check(
+    bad.card.classList.contains('is-failed') &&
+      bad.rows.get('Repository read in full')?.startsWith('Part 3 of 4, day 19: FAILED - repository contains errors. 2 of 4 parts read so far') === true &&
+      bad.rows.get('Decrypted copy read again')?.includes("1 damaged and 1 gone, written anew from the backup - the backup server's disk may be failing") === true &&
+      bad.card.querySelectorAll('.mycel-check-failed').length === 3,
+    'a failed check is marked in the card, and says what failed',
+    Array.from(bad.rows)
+  )
+  const none = draw(undefined)
+  check(none.rows.size === 1 && /older than 1\.1\.3 reports none/.test(none.card.textContent ?? ''), 'a backup server that reports no checks yet is said so, the share still offered')
+}
+
 console.log(failures.length === 0 ? '\nALL PASS' : `\n${failures.length} FAILED: ${failures.join(', ')}`)
 process.exit(failures.length === 0 ? 0 : 1)

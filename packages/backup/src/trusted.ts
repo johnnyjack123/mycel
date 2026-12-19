@@ -1,7 +1,9 @@
-import { createWriteStream } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { createReadStream, createWriteStream } from 'node:fs'
 import { mkdir, readFile, readdir, rename, rmdir, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { finished } from 'node:stream/promises'
+import { pathPart } from '@mycel/shared'
 import type { Cache } from './cache.js'
 import { chunksOf, hashOf } from './content.js'
 import type { VaultKeys } from './keys.js'
@@ -38,6 +40,27 @@ export interface TrustedResult {
   written: number
   deleted: number
   kept: number
+  /** Files the copy holds once level. */
+  files: number
+  /** Read again from the disk and compared with their hash, for the check (`verify`). */
+  checked: number
+  /** Found other than written - by their size every run, by their content in the part checked - and written anew. */
+  damaged: number
+  /** Gone from the disk although written there, and written anew. */
+  missing: number
+}
+
+/** Which part of the copy to read again from the disk this time, every file of it by its content. */
+export interface CopyVerify {
+  part: number
+  parts: number
+}
+
+/** SHA-256 of a file on the disk, hex, read in pieces. */
+async function hashOnDisk(path: string): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer)
+  return hash.digest('hex')
 }
 
 export class TrustedRefused extends Error {}
@@ -112,7 +135,8 @@ export async function alignTrusted(
   backedUp: readonly OutFile[],
   incomplete: ReadonlySet<string>,
   cache: Cache,
-  keys: VaultKeys
+  keys: VaultKeys,
+  verify?: CopyVerify
 ): Promise<TrustedResult> {
   const files = backedUp.map((file) => ({ ...file, path: copyPath(file.path, vault) }))
   const keep = new Set(Array.from(incomplete, (path) => copyPath(path, vault)))
@@ -127,7 +151,7 @@ export async function alignTrusted(
   }
   const known = { ...(manifest?.files ?? {}) }
   const next: Manifest = { vaultId, files: {} }
-  const result: TrustedResult = { written: 0, deleted: 0, kept: 0 }
+  const result: TrustedResult = { written: 0, deleted: 0, kept: 0, files: 0, checked: 0, damaged: 0, missing: 0 }
   const save = async (manifest: Manifest): Promise<void> => {
     await writeFile(join(folder, `${MANIFEST}.tmp`), JSON.stringify(manifest))
     await rename(join(folder, `${MANIFEST}.tmp`), join(folder, MANIFEST))
@@ -161,21 +185,38 @@ export async function alignTrusted(
       continue
     }
     const hash = hashOf(file)
-    if (was && was.hash === hash && (await sizeOnDisk(target)) === was.size) {
-      next.files[file.path] = was
-      continue
+    if (was && was.hash === hash) {
+      const size = await sizeOnDisk(target)
+      if (size === null) result.missing += 1
+      else if (size !== was.size) result.damaged += 1
+      else if (verify && pathPart(createHash('sha256').update(file.path).digest('hex'), verify.parts) === verify.part) {
+        result.checked += 1
+        if ((await hashOnDisk(target)) === was.hash) {
+          next.files[file.path] = was
+          continue
+        }
+        result.damaged += 1
+      } else {
+        next.files[file.path] = was
+        continue
+      }
     }
     await mkdir(dirname(target), { recursive: true })
     const temp = `${target}.mycel.tmp`
     const out = createWriteStream(temp)
+    const written = createHash('sha256')
     let size = 0
     try {
       for await (const chunk of chunksOf(file, cache, keys)) {
         size += chunk.length
+        written.update(chunk)
         if (!out.write(chunk)) await new Promise<void>((resolve) => out.once('drain', () => resolve()))
       }
       out.end()
       await finished(out)
+      // What the vault's index names for it, or the hash of the note's text: decrypted from the cache, a damaged
+      // piece no check of the cache caught would otherwise stand in the copy as the file.
+      if (written.digest('hex') !== hash) throw new Error(`${file.path} decrypted to other content than the vault names for it`)
     } catch (error) {
       out.destroy()
       await unlink(temp).catch(() => undefined)
@@ -191,5 +232,6 @@ export async function alignTrusted(
     if (result.written % 200 === 0) await save({ vaultId, files: { ...known, ...next.files } })
   }
   await save(next)
+  result.files = Object.keys(next.files).length
   return result
 }

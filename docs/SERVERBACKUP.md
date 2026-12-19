@@ -62,7 +62,18 @@ and is tried again an hour later.
 fetched; what is gone removed. All of it into a **copy on the backup server** (`servers/<server id>/state`), which
 restic then backs up: without the copy every file would travel every time. It costs the server's size once more on that
 disk. The copy is compared by its sizes before every run, and what is not in the list goes: damaged or left over, it is
-put right from the server. Nothing changed: restic is not started. restic's own check runs daily, a deep one weekly.
+put right from the server. Nothing changed: restic is not started.
+
+**The checks** (1.1.3, the user): what is in the copy is looked at after every run without a key - every room's log whole
+frames without a gap (a frame torn at its end is only a warning: the server cuts it off at its start), its metadata naming
+only snapshots that are there, every file as long as its record says, every other JSON file readable -, what came in
+anew every run and all of it once a week. A damaged file is backed up as it is, named, and holds the retention until
+`mycel-backup server-confirm`. restic's own check of the repository runs daily, and once a week one part of its data is
+read in full, decrypted and compared with the hash each piece was stored under - each week the next part, so all of it in
+turn (10 % unless `mycel backup set check <percent>` says otherwise; a part that failed is read again until it passes).
+`mycel-backup server-check` reads the whole repository and restores the newest backup beside it, looked at the same way.
+Every run and check is a line in `logs/server-<server id>.log` with its level (`INFO`, `WARN`, `ERROR`), and
+`mycel backup status` on the sync server shows how each went.
 
 **How it went is told to the sync server**, for `mycel backup status`. Away just then, it is told later, with how long
 ago the run ended (`untold`, 1.1.2).

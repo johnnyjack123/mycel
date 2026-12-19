@@ -122,8 +122,15 @@ docker compose exec mycel mycel backup now
 docker compose exec mycel mycel backup set every 12       # hours; 24 unless set
 docker compose exec mycel mycel backup set at 03:30 Europe/Berlin
 docker compose exec mycel mycel backup set keep 3 7 5 12 3   # last, daily, weekly, monthly, yearly; these unless set
+docker compose exec mycel mycel backup set check 10       # percent of the repository read in full each week, in turn
 docker compose exec mycel mycel backup off                # end it; the backups stay where they are
 ```
+
+**What is checked** (1.1.3): after every backup the backup server looks at what it fetched - every room whole, every
+file as long as its record says - and once a week at all of it; restic checks the repository every day and reads a part
+of it in full every week, the next part each time. `backup status` shows how each went, and the backup server writes
+every run into `logs/server-<id>.log` (`grep ERROR`). `mycel-backup server-check` on the backup server reads all of
+it at once and restores the newest backup to look at it - run it now and then, it takes a while.
 
 **Look at `backup status` now and then**: nothing else says that backups stopped. It warns when none went well for twice
 the time between two. `NO EARLIER BACKUP IS LET GO OF` means more than half of the notes or files went within a week:

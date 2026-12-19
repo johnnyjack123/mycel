@@ -345,7 +345,7 @@ export class Backups {
    * server first when the credentials change or the copy is turned on. A key
    * given as undefined is cleared.
    */
-  async updateTask(routeId: string, patch: Partial<Pick<BackupTaskSetting, 'keep' | 'env' | 'decrypted' | 'guard' | 'everyHours' | 'at'>>): Promise<void> {
+  async updateTask(routeId: string, patch: Partial<Pick<BackupTaskSetting, 'keep' | 'env' | 'decrypted' | 'guard' | 'everyHours' | 'at' | 'checkPercent'>>): Promise<void> {
     const current = this.settings.backupTask(routeId)
     if (!current) throw new Error('This vault has no backup task any more.')
     const next: BackupTaskSetting = { ...current }
@@ -579,6 +579,9 @@ export class Backups {
         found.push(`${server.label} backs up nothing: set up the backup in the settings`)
       } else if (view.status && last && !last.ok) {
         found.push(`${server.label}: the last backup failed - ${last.error ?? last.destinations.find((d) => !d.ok)?.error ?? 'see the settings'}`)
+      } else if (last?.trusted?.damaged || last?.trusted?.missing) {
+        const wrong = (last.trusted.damaged ?? 0) + (last.trusted.missing ?? 0)
+        found.push(`${server.label}: ${wrong} file(s) of the decrypted copy were damaged or gone on the backup server's disk, and were written anew from the backup - its disk may be failing`)
       } else if (last?.trusted?.held) {
         found.push(`${server.label}: the decrypted copy waits - ${last.trusted.held}`)
       } else if (last?.retention?.held) {

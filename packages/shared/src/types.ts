@@ -1,3 +1,4 @@
+import type { BackupChecksStatus } from './backupChecks.js'
 import type { ShareRole } from './protocol.js'
 
 // Everything below that is named `…Key`, `wrapped…`, `sealed…`, `data` or
@@ -590,6 +591,11 @@ export interface BackupTaskSetting {
    * a confirmation. 10 to 90; absent: `BACKUP_GUARD_DEFAULT`; 0: it never waits.
    */
   guard?: number
+  /**
+   * The share of the repository - and of the decrypted copy - each weekly check reads in full, in percent: one of
+   * `CHECK_PERCENTS`; absent: `CHECK_PERCENT_DEFAULT` (1.1.3).
+   */
+  checkPercent?: number
   createdAt: number
 }
 
@@ -738,6 +744,9 @@ export interface BackupRunStatus {
     written?: number
     deleted?: number
     kept?: number
+    /** Files of the copy found damaged, or gone, on the backup server's disk, and written anew (1.1.3). */
+    damaged?: number
+    missing?: number
     error?: string
   }
   /**
@@ -771,6 +780,8 @@ export interface BackupVaultStatus {
   problems: string[]
   /** Newest first. */
   runs: BackupRunStatus[]
+  /** What its backups and checks are at; absent from a backup server before 1.1.3, or before its first run. */
+  checks?: BackupChecksStatus
 }
 
 /** One backup of a vault a backup server can read a rollback's content from: a notes snapshot and the files snapshot of then. */
