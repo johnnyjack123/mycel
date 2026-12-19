@@ -6,7 +6,7 @@
 //   npm run test:backup            (restic on the PATH, or MYCEL_RESTIC naming it)
 import { execFile, spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -603,6 +603,8 @@ try {
     const pack = packs.sort((a, b) => readFileSync(b).length - readFileSync(a).length)[0] as string
     const packBytes = readFileSync(pack)
     packBytes[Math.floor(packBytes.length / 2)] ^= 0xff
+    // restic writes its packs read-only, on Linux.
+    chmodSync(pack, 0o644)
     writeFileSync(pack, packBytes)
     checkClock += 7 * DAY + 60_000
     const broken = await runBackup(checksJob(100), checksOptions)

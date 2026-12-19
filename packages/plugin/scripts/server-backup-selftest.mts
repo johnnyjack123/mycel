@@ -3,7 +3,7 @@
 //
 //   npm run test:server-backup            (restic on the PATH, or MYCEL_RESTIC naming it)
 import { execFile, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -652,6 +652,8 @@ try {
   const pack = packs.sort((a, b) => statSync(b).size - statSync(a).size)[0]
   const packBytes = readFileSync(pack)
   packBytes[Math.floor(packBytes.length / 2)] ^= 0xff
+  // restic writes its packs read-only, on Linux.
+  chmodSync(pack, 0o644)
   writeFileSync(pack, packBytes)
   const broken = await mycelBackup('server-check')
   check(broken.code === 1 && /FAILED/.test(broken.out) && logLines().some((line) => / ERROR full check failed/.test(line)), 'a repository with a byte turned fails the full check, and the log says what restic found', [broken.out, logLines().filter((line) => line.includes('ERROR')).slice(-4)])
