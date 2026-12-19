@@ -66,7 +66,9 @@ someone's notes. Treat them as rules, not preferences.
    indistinguishable without the last agreed text. `Reconciler` falls back to an
    additive union, which can duplicate but cannot destroy.
 4. **Conflicts keep both sides.** Duplication is recoverable, deletion often is
-   not. `threeWayMerge` never picks a winner.
+   not. `threeWayMerge` never picks a winner - nor an order: lines both sides added at
+   the same place are a conflict too, kept one under the other (1.1.5; taken as two
+   changes, a last line without its break ran into the other side's, `X` and `Y` as `XY`).
 5. **Document ids are derived, never random — and never reused.** An HMAC of
    `path` and `generation` under the vault key (`deriveDocId`): the same on every
    device of the account, unguessable for anyone else. Random ids let two devices

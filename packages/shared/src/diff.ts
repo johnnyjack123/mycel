@@ -296,7 +296,8 @@ function withNewline(text: string): string {
  * ambiguous - either the other side added it or this side deleted it - and
  * guessing wrong deletes someone's work. The base resolves the ambiguity.
  * Regions both sides changed incompatibly keep both versions rather than
- * picking a winner.
+ * picking a winner - and so do lines both added at the same place, whose
+ * order nobody decided (1.1.5).
  */
 export function threeWayMerge(
   base: string,
@@ -308,6 +309,30 @@ export function threeWayMerge(
   if (base === local) return { text: remote, conflicts: 0 }
   if (base === remote) return { text: local, conflicts: 0 }
 
+  // To a merge by lines, a last line without its break is another line than the same line with one: a line
+  // added after it on both sides changed it on both, and it stood in the result twice. Merged with a break
+  // each, the break the text ends in is decided apart, as a change of its own.
+  const merged = mergeLines(withNewline(base), withNewline(local), withNewline(remote), options)
+  const text = endsInBreak(base, local, remote) || !merged.text.endsWith('\n') ? merged.text : merged.text.slice(0, -1)
+  return { text, conflicts: merged.conflicts }
+}
+
+/**
+ * Whether a merge ends in a line break: as both sides say, or as the side that
+ * changed it says; with a break where both changed it. An empty text says nothing.
+ */
+function endsInBreak(base: string, local: string, remote: string): boolean {
+  const says = (text: string): boolean | null => (text.length === 0 ? null : text.endsWith('\n'))
+  const [was, here, there] = [says(base), says(local), says(remote)]
+  if (here === null) return there ?? true
+  if (there === null || here === there) return here
+  if (was === here) return there
+  if (was === there) return here
+  return true
+}
+
+/** The merge of three texts whose every line ends in its break. */
+function mergeLines(base: string, local: string, remote: string, options: MergeOptions): MergeResult {
   const baseLines = splitLines(base)
   const localChanges = changesAgainstBase(baseLines, splitLines(local))
   const remoteChanges = changesAgainstBase(baseLines, splitLines(remote))
@@ -322,13 +347,17 @@ export function threeWayMerge(
     const l = localChanges[li]
     const r = remoteChanges[ri]
 
-    if (l && (!r || l.end <= r.start)) {
+    // Lines both sides added at the same place are one region: taken as two changes one after the other, the
+    // same lines added on both stood there twice, and two different ones were merged with no conflict counted,
+    // their order a guess - and a last line without its break ran into the other side's (`X`, `Y` gave `XY`).
+    const samePlace = l !== undefined && r !== undefined && l.start === l.end && r.start === r.end && l.start === r.start
+    if (l && !samePlace && (!r || l.end <= r.start)) {
       out.push(...baseLines.slice(position, l.start), ...l.lines)
       position = l.end
       li += 1
       continue
     }
-    if (r && (!l || r.end <= l.start)) {
+    if (r && !samePlace && (!l || r.end <= l.start)) {
       out.push(...baseLines.slice(position, r.start), ...r.lines)
       position = r.end
       ri += 1

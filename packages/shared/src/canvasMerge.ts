@@ -97,25 +97,15 @@ function mergeFields(base: Item | undefined, mine: Item, theirs: Item, later: 'm
     else if (same(here, was)) value = there
     else if (same(there, was)) value = here
     else if (textKeys.has(key) && typeof here === 'string' && typeof there === 'string') {
-      const result = mergeText(typeof was === 'string' ? was : '', here, there)
+      // As a note's text, both lines one after the other where the same line changed two ways - never in markers,
+      // which a canvas would show as the card's text.
+      const result = threeWayMerge(typeof was === 'string' ? was : '', here, there, { markers: false })
       counted.conflicts += result.conflicts
       value = result.text
     } else value = later === 'mine' ? here : there
     if (value !== undefined) merged[key] = value
   }
   return merged
-}
-
-/**
- * A card's text as a note's is merged, both lines one after the other where the same line changed two ways - never in
- * markers, which a canvas would show as the card's text. A card's text rarely ends in a line break, and the notes' merge
- * joins two lines added at the same place without one into a single line: each side gets one for the merge.
- */
-function mergeText(base: string, mine: string, theirs: string): { text: string; conflicts: number } {
-  const ended = mine.endsWith('\n') && theirs.endsWith('\n')
-  const close = (text: string): string => (ended || text === '' || text.endsWith('\n') ? text : `${text}\n`)
-  const result = threeWayMerge(close(base), close(mine), close(theirs), { markers: false })
-  return { text: ended || !result.text.endsWith('\n') ? result.text : result.text.slice(0, -1), conflicts: result.conflicts }
 }
 
 /** The ids of the nodes an edge joins. */
