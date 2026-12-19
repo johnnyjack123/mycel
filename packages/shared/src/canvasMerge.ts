@@ -213,7 +213,7 @@ export function mergeCanvas(baseText: string | null, mineText: string, theirsTex
   for (const key of keysOf(mine, theirs, base)) {
     if (key === 'nodes') merged.nodes = nodes
     else if (key === 'edges') merged.edges = edges
-    else if (key in rest) merged[key] = rest[key] as Json
+    else if (key in rest) merged[key] = rest[key]
   }
   return { text: JSON.stringify(merged, null, indentOf(mineText)), conflicts: counted.conflicts }
 }
