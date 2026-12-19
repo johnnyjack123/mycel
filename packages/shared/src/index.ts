@@ -1,6 +1,7 @@
 export * from './protocol.js'
 export * from './types.js'
 export * from './diff.js'
+export * from './canvasMerge.js'
 export * from './colors.js'
 export * from './paths.js'
 export * from './serverBackup.js'

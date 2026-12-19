@@ -9,6 +9,7 @@ import {
   CONTENT_FIELD,
   PROTOCOL_VERSION,
   applyTextEdits,
+  mergeCanvas,
   splitLines,
   textEdits,
   threeWayMerge
@@ -1645,6 +1646,80 @@ async function rejects(task: () => Promise<unknown>): Promise<boolean> {
   check(entries[2]?.endsWith('at c (d.js:2)') === true && entries[2]?.split('\n').length === 3, "a stack stays with the line that wrote it", entries[2])
   check(entries[0] === 'cut off end of a line' && entries[3] === '2026-12-01T10:00:02.000Z WARN  odd', 'a line cut off at the start is an entry of its own, and the last one ends without a trailing line')
   check(logEntries('').length === 0 && logEntries('\n\n').length === 0, 'an empty log has no entries')
+}
+
+// --- a canvas merged three ways (1.1.4, the user's rules of 2026-12-19) ---------------------------------
+{
+  type Node = { id: string; type: string; x: number; y: number; width: number; height: number; text?: string; color?: string; [key: string]: unknown }
+  type Edge = { id: string; fromNode: string; toNode: string; [key: string]: unknown }
+  const card = (id: string, text: string, x = 0, y = 0, extra: Record<string, unknown> = {}): Node => ({ id, type: 'text', text, x, y, width: 250, height: 60, ...extra })
+  const canvas = (nodes: Node[], edges: Edge[] = [], extra: Record<string, unknown> = {}): string => JSON.stringify({ nodes, edges, ...extra }, null, '\t')
+  const later = { mineAt: 2_000, theirsAt: 1_000 }
+  const earlier = { mineAt: 1_000, theirsAt: 2_000 }
+  const merged = (base: string | null, mine: string, theirs: string, sides = later): { nodes: Node[]; edges: Edge[]; [key: string]: unknown } | null => {
+    const result = mergeCanvas(base, mine, theirs, sides)
+    return result ? (JSON.parse(result.text) as { nodes: Node[]; edges: Edge[] }) : null
+  }
+  const ids = (nodes: Array<{ id: string }> | undefined): string => (nodes ?? []).map((node) => node.id).join(',')
+  const base = canvas([card('a', 'alpha'), card('b', 'beta', 300)], [{ id: 'e1', fromNode: 'a', toNode: 'b' }])
+
+  const added = merged(base, canvas([card('a', 'alpha'), card('b', 'beta', 300), card('m', 'mine')], [{ id: 'e1', fromNode: 'a', toNode: 'b' }]), canvas([card('a', 'alpha'), card('b', 'beta', 300), card('t', 'theirs')], [{ id: 'e1', fromNode: 'a', toNode: 'b' }]))
+  check(ids(added?.nodes) === 'a,b,m,t', 'a card added on each side: both are in the canvas', added?.nodes)
+
+  const dropped = merged(base, canvas([card('a', 'alpha')], []), canvas([card('a', 'alpha'), card('b', 'beta', 300), card('t', 'new')], [{ id: 'e1', fromNode: 'a', toNode: 'b' }]))
+  check(ids(dropped?.nodes) === 'a,t' && dropped?.edges.length === 0, 'a card deleted here and left as it was there goes, and its edge with it', dropped)
+
+  const stays = merged(base, canvas([card('a', 'alpha')], []), canvas([card('a', 'alpha'), card('b', 'beta, edited', 300)], [{ id: 'e1', fromNode: 'a', toNode: 'b' }]))
+  check(ids(stays?.nodes) === 'a,b' && stays?.nodes[1]?.text === 'beta, edited' && stays.edges.length === 0, 'a card deleted here but edited there stays, with the edit; the edge deleted here and untouched there goes', stays)
+
+  const linked = merged(base, canvas([card('a', 'alpha'), card('b', 'beta', 300)], [{ id: 'e1', fromNode: 'a', toNode: 'b' }]), canvas([card('a', 'alpha')], [{ id: 'e2', fromNode: 'a', toNode: 'a' }]))
+  check(ids(linked?.nodes) === 'a' && ids(linked?.edges) === 'e2', 'deleted there and untouched here: the card and its edge go, the edge drawn there stays', linked)
+  const drawnTo = merged(base, canvas([card('a', 'alpha'), card('b', 'beta', 300)], [{ id: 'e1', fromNode: 'a', toNode: 'b' }, { id: 'e3', fromNode: 'b', toNode: 'a' }]), canvas([card('a', 'alpha')], []))
+  check(ids(drawnTo?.nodes) === 'a,b' && ids(drawnTo?.edges) === 'e3', 'a card deleted there to which an edge was drawn here stays, and the new edge with it', drawnTo)
+
+  const texts = merged(base, canvas([card('a', 'alpha\nsecond line\nthird'), card('b', 'beta', 300)]), canvas([card('a', 'alpha\nsecond line\nthird, theirs'), card('b', 'beta', 300)]))
+  const textBase = canvas([card('a', 'alpha\nsecond line\nthird'), card('b', 'beta', 300)])
+  const both = merged(textBase, canvas([card('a', 'alpha, mine\nsecond line\nthird'), card('b', 'beta', 300)]), canvas([card('a', 'alpha\nsecond line\nthird, theirs'), card('b', 'beta', 300)]))
+  check(both?.nodes[0]?.text === 'alpha, mine\nsecond line\nthird, theirs', "a card's text changed in two lines, one each side: both changes, as a note merges", both?.nodes[0])
+  void texts
+  const sameLine = mergeCanvas(textBase, canvas([card('a', 'alpha, mine\nsecond line\nthird'), card('b', 'beta', 300)]), canvas([card('a', 'alpha, theirs\nsecond line\nthird'), card('b', 'beta', 300)]), later)
+  const sameLineCard = sameLine ? (JSON.parse(sameLine.text) as { nodes: Node[] }).nodes[0] : undefined
+  check(
+    sameLine?.conflicts === 1 && sameLineCard?.text === 'alpha, mine\nalpha, theirs\nsecond line\nthird' && !sameLine.text.includes('<<<<<<<'),
+    'the same line changed two ways: both lines kept inside the card, no markers',
+    sameLineCard
+  )
+
+  const moved = merged(base, canvas([card('a', 'alpha', 10, 20), card('b', 'beta', 300)]), canvas([card('a', 'alpha', 500, 600), card('b', 'beta', 300)]), later)
+  const movedEarlier = merged(base, canvas([card('a', 'alpha', 10, 20), card('b', 'beta', 300)]), canvas([card('a', 'alpha', 500, 600), card('b', 'beta', 300)]), earlier)
+  check(moved?.nodes[0]?.x === 10 && moved.nodes[0].y === 20 && movedEarlier?.nodes[0]?.x === 500 && movedEarlier.nodes[0].y === 600, 'the same card moved on both devices: the later move wins', { moved: moved?.nodes[0], movedEarlier: movedEarlier?.nodes[0] })
+  const coloured = merged(base, canvas([card('a', 'alpha', 0, 0, { color: '1' }), card('b', 'beta', 300)]), canvas([card('a', 'alpha', 0, 0, { color: '4' }), card('b', 'beta', 300)]), earlier)
+  check(coloured?.nodes[0]?.color === '4', 'coloured two ways: the later colour', coloured?.nodes[0])
+  const apart = merged(base, canvas([card('a', 'alpha, edited'), card('b', 'beta', 300)]), canvas([card('a', 'alpha', 700, 80), card('b', 'beta', 300)]), later)
+  check(apart?.nodes[0]?.text === 'alpha, edited' && apart.nodes[0].x === 700 && apart.nodes[0].y === 80, 'text changed here and the card moved there: both are taken', apart?.nodes[0])
+
+  const plugin = merged(
+    canvas([card('a', 'alpha', 0, 0, { styleAttributes: {} })], [], { metadata: { version: '1.0' } }),
+    canvas([card('a', 'alpha', 0, 0, { styleAttributes: { border: 'dashed' } })], [], { metadata: { version: '1.0' } }),
+    canvas([card('a', 'alpha, theirs', 0, 0, { styleAttributes: {} })], [], { metadata: { version: '1.0' }, frontmatter: { tags: ['x'] } })
+  )
+  check(
+    JSON.stringify(plugin?.nodes[0]?.styleAttributes) === '{"border":"dashed"}' && plugin?.nodes[0]?.text === 'alpha, theirs' && JSON.stringify(plugin?.frontmatter) === '{"tags":["x"]}',
+    "another plugin's fields are kept and merged like the rest, on a card and on the canvas",
+    plugin
+  )
+  const orderMine = canvas([card('b', 'beta', 300), card('a', 'alpha')], [{ id: 'e1', fromNode: 'a', toNode: 'b' }])
+  const ordered = mergeCanvas(base, orderMine, canvas([card('a', 'alpha'), card('b', 'beta', 300), card('t', 'theirs')], [{ id: 'e1', fromNode: 'a', toNode: 'b' }]), later)
+  check(ordered !== null && ids((JSON.parse(ordered.text) as { nodes: Node[] }).nodes) === 'b,a,t' && ordered.text.includes('\n\t"nodes"'), "this device's order of the cards - which lies on top -, theirs after it, written with tabs as Obsidian does", ordered?.text.slice(0, 80))
+
+  check(mergeCanvas(null, canvas([card('a', 'x')]), canvas([card('a', 'y')]), later) === null, 'no base: nothing to merge by, both files are kept')
+  check(mergeCanvas(base, '{ not json', canvas([card('a', 'y')]), later) === null && mergeCanvas(base, canvas([card('a', 'x')]), '[1, 2]', later) === null, 'a side that is not a canvas: both files are kept')
+  check(mergeCanvas(base, JSON.stringify({ nodes: [{ id: 'a' }, { id: 'a' }] }), canvas([card('a', 'y')]), later) === null && mergeCanvas(base, JSON.stringify({ nodes: [{ x: 1 }] }), canvas([]), later) === null, 'cards without an id of their own: both files are kept')
+  const empty = merged('', canvas([card('m', 'mine')]), canvas([card('t', 'theirs')]))
+  check(ids(empty?.nodes) === 'm,t', 'an empty file as the base is an empty canvas', empty)
+  check(mergeCanvas(base, base, base, later)?.text === base, 'equal sides merge to this text unchanged')
+  const both2 = merged(base, canvas([card('a', 'alpha'), card('b', 'beta', 300), card('n', 'same new')]), canvas([card('a', 'alpha'), card('b', 'beta', 300), card('n', 'same new, other')]))
+  check(both2?.nodes[2]?.text === 'same new\nsame new, other', 'the same id added on both sides: merged without a base, both texts kept', both2?.nodes[2])
 }
 
 console.log(failures.length === 0 ? '\nALL PASS' : `\n${failures.length} FAILED: ${failures.join(', ')}`)

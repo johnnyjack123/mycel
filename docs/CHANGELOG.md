@@ -8,6 +8,19 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.4** (2026-12-19, branch `feat/canvas-merge`) - **A canvas changed on two devices is merged**, no longer kept
+  twice; the rules are the user's (`docs/PHASE4.md`, "A canvas merged"). Card by card and edge by edge, by their ids,
+  against the version both devices last agreed on: what one side added is taken, what one side deleted goes unless the
+  other changed it, a card's text is merged as a note's - the same line changed twice keeps both lines in the card, with
+  a notice -, a card moved, resized or coloured on both the later change. No agreed version, or a side that is no
+  canvas: two files, as before; also for a canvas of a shared note or folder. Both versions stay in the version history.
+  - Found on the way, not changed: the notes' merge (`threeWayMerge`) joins two lines added at the same place without
+    a line break after them into one line (`X` and `Y` become `XY`), and counts no conflict. Every character stays; a
+    card's text is given a line break for its merge.
+  - **Checked by** `test:merge` (each rule, 18 checks) and `test:vault`: the canvas B and A both added a card to while
+    B was away - B's saved again while A's version came - is merged on both devices, with no second file, both versions
+    in its history (the test made two files before).
+
 - **1.1.3** (2026-12-19, branch `feat/backup-checks`) - **The backups checked, and what came of it shown**, asked for by
   the user (`docs/PHASE6.md`, "Checks").
   - **A part of each repository read in full every week, in turn**: `--read-data-subset=<n>/<t>` instead of a random

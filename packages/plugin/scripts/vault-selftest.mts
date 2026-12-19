@@ -283,14 +283,19 @@ try {
         "a file whose mtime moved but not its content still takes another device's version"
       )
 
-      // B adds a card while away, A changes the canvas meanwhile. While B
-      // fetches A's version to keep both, B's canvas saves the card's name.
+      // B adds a card while away, A adds another meanwhile - cards with ids of their own, as Obsidian makes them. While
+      // B fetches A's version, B's canvas saves the card's name. The two are merged card by card (1.1.4).
+      const board = (...cards: Array<{ id: string; text: string; x: number }>): Uint8Array =>
+        new TextEncoder().encode(JSON.stringify({ nodes: cards.map((card) => ({ id: card.id, type: 'text', text: card.text, x: card.x, y: 0, width: 250, height: 60 })), edges: [] }, null, '\t'))
+      const ideas = { id: 'n0', text: 'Ideas', x: 0 }
+      const plans = { id: 'n1', text: 'Plans', x: 300 }
       await B.shutdown()
-      B.vault.offlineWriteBinary(BOARD, canvas('Ideas', 'Plans', ''))
-      const fromA = canvas('Ideas', 'Plans', 'From A')
+      B.vault.offlineWriteBinary(BOARD, board(ideas, plans, { id: 'b-card', text: '', x: 600 }))
+      const fromA = board(ideas, plans, { id: 'a-card', text: 'From A', x: 900 })
       await A.vault.userWriteBinary(BOARD, fromA)
       await delay(600)
-      const named = canvas('Ideas', 'Plans', 'Named while away')
+      const named = board(ideas, plans, { id: 'b-card', text: 'Named while away', x: 600 })
+      const merged = board(ideas, plans, { id: 'b-card', text: 'Named while away', x: 600 }, { id: 'a-card', text: 'From A', x: 900 })
       const chunk = B.api.blobChunk.bind(B.api)
       let saving = true
       B.api.blobChunk = async (...args: Parameters<typeof chunk>) => {
@@ -302,12 +307,15 @@ try {
       }
       check(await B.boot(), 'B comes back after both changed the canvas')
       check(
-        await eventually(() =>
-          [A, B].every((device) => same(device.vault.bytes(BOARD), fromA) && copies(device).some((path) => same(device.vault.bytes(path), named)))
-        ),
-        'what B saved while fetching the other version is in the conflict copy, not lost',
-        { a: copies(A).map((path) => new TextDecoder().decode(A.vault.bytes(path))), b: copies(B).map((path) => new TextDecoder().decode(B.vault.bytes(path))) }
+        await eventually(() => [A, B].every((device) => same(device.vault.bytes(BOARD), merged) && copies(device).length === 0)),
+        "both cards are in the canvas on both devices, B's with the name it was saved with while A's version came - merged, no second file",
+        { a: new TextDecoder().decode(A.vault.bytes(BOARD)), b: new TextDecoder().decode(B.vault.bytes(BOARD)), copies: copies(B) }
       )
+      {
+        const id = B.attachmentIndex?.idForPath(BOARD) ?? ''
+        const kept = new Set((B.attachmentIndex?.versions(id) ?? []).map((version) => version.hash))
+        check(kept.has(await contentHash(named)) && kept.has(await contentHash(fromA)), "and both versions it was merged from stay in the canvas's version history", Array.from(kept))
+      }
       B.api.blobChunk = chunk
       await delay(800)
 

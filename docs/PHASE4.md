@@ -18,8 +18,9 @@ belong to which shared note. It sees no names, paths or content.
 
 - Every file in the vault that is not Markdown: images, PDFs, audio, video, `.canvas`,
   anything else. Markdown stays on the CRDT. Everything else is an immutable,
-  encrypted **blob**. `.canvas` is JSON, and two edits of it cannot be merged
-  safely, so it is a blob like the rest.
+  encrypted **blob**. `.canvas` is JSON and a blob like the rest; since 1.1.4 two of its
+  versions changed on two devices are merged card by card against the one both agreed on
+  ("A canvas merged", below), never through a CRDT.
 - Not synced: what the exclude globs match (the same list as for notes), Obsidian's
   config folder and everything else Obsidian hides (dot folders; plugins and their
   settings are a milestone of their own, after 1.0.0), and files over the server's limit.
@@ -479,6 +480,27 @@ same; the copy goes to the store, not to the disk.
   - for step 3: publishing, delivering, declining, read access, and the fork copy;
     the linked notes a share dialog lists, and where they land.
 - `test:recovery`: a server that lost its blobs gets them back.
+
+## A canvas merged (1.1.4)
+
+The user's rules (2026-12-19; `mergeCanvas` in `shared/canvasMerge.ts`). Where every other file is kept twice -
+changed here and on another device since both last agreed (`AttachmentStore.conflict`) -, a canvas is merged by the
+`id` of each card and edge against that agreed version, whose blob is fetched again by its hash:
+- added on one side: taken;
+- deleted on one side and as it was on the other: gone; changed on the other - its text, its place, an edge drawn to it -:
+  it stays;
+- a card's text changed on both sides: the notes' merge (`threeWayMerge`, no markers); only the same line changed two
+  ways keeps both lines, one under the other, inside the card, with a notice;
+- any other field changed two ways - a card moved, resized or coloured on both devices -: the later change, by the
+  file's time here and the index's time of the other version;
+- fields of other plugins kept as they are, this device's order of the cards (which lies on top), tabs as Obsidian
+  writes them.
+The merge is uploaded, written into the file and named in the index with the other device's version as what it
+replaced (`AttachmentIndex.setMerged`): that device takes it as news (invariant 24). Both versions it was made from
+stay in the file's version history. No agreed version, one that cannot be had, or a side that is no canvas this can
+read (not JSON, a card without an id of its own): two files, as before. So, still, a view saving what it held over
+another device's version (`keepTheirsAside`), and a canvas of a shared note or a shared folder: there the other
+version comes through the note's or folder's list (`versionStep`), and is kept beside it.
 
 ## To verify on a device
 
