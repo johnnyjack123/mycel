@@ -18,7 +18,7 @@
  *   knew neither this vault's version nor the one it agreed on (1.1.6).
  * - `keep-both`: both changed, or the list moved past this version without
  *   knowing it: this vault's is kept aside, the list's taken - a canvas is
- *   merged instead, where `mergeBase` knows what both were made from.
+ *   merged instead, where `mergeBases` knows what both were made from.
  * - `unrelated`: no base, and the list's version replaced something else -
  *   a file of this vault's own that only shares the name, or one whose base
  *   was lost. A shared note's file then comes in next to it; elsewhere it is
@@ -60,20 +60,29 @@ export function versionStep(here: string, base: { hash: string; prev?: string } 
  * agreed on; the version this vault's replaced in the list, when someone put theirs in at the same moment and theirs
  * stayed; or the one the list's version this vault took had replaced, when someone else's set at the same moment comes
  * in after it - or any version this vault's is known to hold (`holds`): two devices that merged the same two versions,
- * each as its own and the other's, made two files alike but for the order of their cards. Failing that, what this vault
- * agreed on when the list's version holds it: a merge of it and someone else's (1.1.7) - a reader, who never puts a version
- * in, met two writers' merges one after the other, the second made from the first's other side, and kept two files. Null
- * when nobody knows - no base, or the list's version came from elsewhere -, and both are kept as two files.
+ * each as its own and the other's, made two files alike but for the order of their cards. Or what this vault agreed on
+ * when the list's version holds it: a merge of it and someone else's (1.1.7) - a reader, who never puts a version in,
+ * met two writers' merges one after the other, the second made from the first one's other side, and kept two files.
+ *
+ * Every one of them that fits, the one this vault agreed on first - the newest both were made from, and the one it surely
+ * has: a version only named, as replaced or held, may never have reached this vault's store, and a reader kept two files
+ * when the base it took could not be had (1.1.7). Empty when nobody knows - no base, or the list's version came from
+ * elsewhere -, and both are kept as two files.
  */
-export function mergeBase(
+export function mergeBases(
   base: { hash: string; prev?: string; parent?: string; holds?: string[] } | undefined,
   listed: { hash: string; prev?: string; holds?: string[] }
-): string | null {
-  if (!base) return null
+): string[] {
+  if (!base) return []
   const { prev } = listed
-  if (prev !== undefined && (prev === base.hash || prev === base.prev || prev === base.parent || (base.holds ?? []).includes(prev))) return prev
-  if ((listed.holds ?? []).includes(base.hash)) return base.hash
-  return null
+  const found: string[] = []
+  const add = (hash: string | undefined): void => {
+    if (hash !== undefined && hash !== listed.hash && !found.includes(hash)) found.push(hash)
+  }
+  if (prev !== undefined && prev === base.hash) add(prev)
+  if ((listed.holds ?? []).includes(base.hash)) add(base.hash)
+  if (prev !== undefined && (prev === base.prev || prev === base.parent || (base.holds ?? []).includes(prev))) add(prev)
+  return found
 }
 
 /** How many earlier versions a list's entry, or a base, names as held in its version. */

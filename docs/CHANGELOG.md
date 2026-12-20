@@ -28,9 +28,12 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
     `docs/PROGRESS.md`.
   - **Found by CI on this branch, 1.1.6's**: with every device running, a reader met the two writers' merges one after
     the other - the second made from the first one's other side - and kept their own canvas as a second file, their
-    card in it. Merged against the version both were made from (`mergeBase`) had found none: the list's version named
+    card in it. Merged against the version both were made from (`mergeBases`) had found none: the list's version named
     neither what the reader agreed on nor anything it held as the one it replaced. It names what it holds, though, and
-    what the reader agreed on is among them - the reader's version is merged against that now (`docs/PHASE4.md`).
+    what the reader agreed on is among them - the reader's version is merged against that now (`docs/PHASE4.md`). Then
+    CI on `main` found the same round fail another way: the version the reader took for the one both were made from was
+    one it knew only by name, as held, never in its own store - "the server has no blob". Every version that fits is
+    named now, the one this vault agreed on first, and the merge takes the first its store has.
   - **Checked by** `test:join` (a copy reported empty right after it was made is written again and the copy of the vault
     goes on; one that never holds all of it stops it after three tries, naming both sizes, and is cleared away) and
     `test:sync` (the joining window: every pair two before anything is said, one said the same that differs counted as

@@ -19,7 +19,7 @@ import { hashWasmArgon2id } from '../src/account/argon2.js'
 import { Replay } from '../src/history/RoomHistory.js'
 import { additiveEdits, baselessMerge, reconcile } from '../src/sync/Reconciler.js'
 import { idsAt, linksIn, linksNear, touchedBy, touches } from '../src/share/links.js'
-import { HELD, mergeBase, versionStep, versionsHeld } from '../src/share/sharedVersion.js'
+import { HELD, mergeBases, versionStep, versionsHeld } from '../src/share/sharedVersion.js'
 import { besides, numbered, renameInRounds } from '../src/sync/renames.js'
 import { deletedVaultVerdict, parseDeletedVault } from '../src/account/deletedVault.js'
 import { logEntries } from '../src/log.js'
@@ -1515,6 +1515,7 @@ async function rejects(task: () => Promise<unknown>): Promise<boolean> {
   // What a canvas both changed is merged against: the version both were made from, or none (1.1.6).
   const bases: Array<[string, { hash: string; prev?: string; parent?: string; holds?: string[] } | undefined, { hash: string; prev?: string; holds?: string[] }, string | null]> = [
     ["the list's version is a merge that holds what this vault agreed on, made from another side", { hash: 'm', parent: 'p', holds: ['p', 'o'] }, { hash: 'f', prev: 'n', holds: ['n', 'm', 'o'] }, 'm'],
+    ["what this vault agreed on, held by the list's version, before a version both hold that this vault may never have had", { hash: 'm', parent: 'p', holds: ['p', 'o'] }, { hash: 'f', prev: 'o', holds: ['o', 'm'] }, 'm'],
     ["the list's version holds versions, none this vault agreed on", { hash: 'b', prev: 'a' }, { hash: 'd', prev: 'c', holds: ['c', 'x'] }, null],
     ['two merged the same two versions, each from its own side', { hash: 'm', prev: 'p', holds: ['p', 'o', 'a'] }, { hash: 'n', prev: 'o' }, 'o'],
     ["the list's version replaced what this vault agreed on", { hash: 'a' }, { hash: 'c', prev: 'a' }, 'a'],
@@ -1524,12 +1525,15 @@ async function rejects(task: () => Promise<unknown>): Promise<boolean> {
     ['no base', undefined, { hash: 'c', prev: 'a' }, null],
     ['the list names no version it replaced', { hash: 'a' }, { hash: 'c' }, null]
   ]
+  const mergeBase = (base: Parameters<typeof mergeBases>[0], listed: Parameters<typeof mergeBases>[1]): string | null => mergeBases(base, listed)[0] ?? null
   const misplaced = bases.filter(([, base, listed, expected]) => mergeBase(base, listed) !== expected)
   check(
     misplaced.length === 0,
     'a canvas changed here and in a share is merged only against a version both were made from',
     misplaced.map(([label, base, listed]) => `${label}: ${String(mergeBase(base, listed))}`)
   )
+  const tried = mergeBases({ hash: 'm', parent: 'p', holds: ['p', 'o'] }, { hash: 'f', prev: 'o', holds: ['o', 'm'] })
+  check(tried.join() === 'm,o', 'and every other version both were made from after it, to try when the first cannot be had', tried)
 }
 
 // --- renames from other devices, in rounds (invariant 27) ------------------------------------

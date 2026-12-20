@@ -10,7 +10,7 @@ import type { DocStore } from '../sync/DocStore.js'
 import { docHolds, writeOf } from '../sync/FolderIndex.js'
 import { numbered } from '../sync/renames.js'
 import { vaultHolds } from '../sync/vaultPaths.js'
-import { mergeBase, mergedCards, versionStep, versionsHeld } from './sharedVersion.js'
+import { mergeBases, mergedCards, versionStep, versionsHeld } from './sharedVersion.js'
 import { log } from '../log.js'
 
 // The files a shared note embeds or links travel with it, both ways. The
@@ -374,8 +374,8 @@ export class SharedFiles {
    * its place. A reader's merge stays here, as a reader's change does. False when both are to be kept as two files.
    */
   private async merge(note: Note, ref: string, local: { fileId: string; entry: AttachmentEntry }, listed: SharedAttachment, base: SharedBase | undefined): Promise<boolean> {
-    const from = mergeBase(base, listed)
-    if (from === null || !isCanvasPath(local.entry.path)) return false
+    const from = mergeBases(base, listed)
+    if (from.length === 0 || !isCanvasPath(local.entry.path)) return false
     const merged = await this.attachments.mergeShared(local.fileId, listed, note.room, from)
     if (merged.kind === 'cannot') return false
     if (merged.kind === 'moved') return true

@@ -506,7 +506,8 @@ another device's version (`keepTheirsAside`).
 
 A canvas of a shared note or a shared folder that this vault and the note's or folder's list both changed
 (`versionStep` says `keep-both`) is merged by the same rules (`AttachmentStore.mergeShared`), against the version both
-were made from (`mergeBase` in `share/sharedVersion.ts`):
+were made from (`mergeBases` in `share/sharedVersion.ts`), the first of them this vault's store has - one only named,
+as replaced or held, may never have come here (1.1.7):
 - the one this vault last agreed on, when the list's version replaced exactly that - changed here and there;
 - the one this vault's version replaced in the list, when someone put theirs in at the same moment and theirs stayed;
 - the one the list's version this vault took had replaced (`SharedBase.parent`), when another version put in at the
@@ -514,9 +515,9 @@ were made from (`mergeBase` in `share/sharedVersion.ts`):
 - any version this vault's is known to hold (`SharedBase.holds`, below), when the list's was made from it: two devices
   that merged the same two versions, each as its own and the other's, made two files alike but for the order of their
   cards and which side's line of a card both changed comes first;
-- failing these, the one this vault agreed on, when the list's version names it among those it holds (1.1.7): a merge
-  of it and someone else's. A reader, who never puts a version in, met two writers' merges one after the other, the
-  second made from the first one's other side, and kept two files - once in CI, not in five runs here.
+- the one this vault agreed on, when the list's version names it among those it holds (1.1.7), tried right after the
+  first case: a merge of it and someone else's. A reader, who never puts a version in, met two writers' merges one
+  after the other, the second made from the first one's other side, and kept two files - in CI, not in runs here.
 Otherwise nobody knows, and so when the list names a version this file had before - merged against an older one, what
 both have would come twice -, both files are kept, as before. The list's version is copied into this vault's store
 first. The merge takes the file on every device of the account, both versions it came from in its history

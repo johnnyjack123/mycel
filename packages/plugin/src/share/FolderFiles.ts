@@ -6,7 +6,7 @@ import type { SharedBase } from '../sync/AttachmentIndex.js'
 import type { AttachmentStore } from '../sync/AttachmentStore.js'
 import type { FolderIndex } from '../sync/FolderIndex.js'
 import { numbered } from '../sync/renames.js'
-import { mergeBase, mergedCards, versionStep, versionsHeld } from './sharedVersion.js'
+import { mergeBases, mergedCards, versionStep, versionsHeld } from './sharedVersion.js'
 import { log } from '../log.js'
 
 // The files of a shared folder (docs/PHASE7.md, E8): every file inside it
@@ -302,8 +302,9 @@ export class FolderFiles {
         // A canvas is merged where it is known what both were made from (1.1.6): this vault then agrees on the
         // folder's version, which the merge knew, and someone who may write puts the merge into the folder in its
         // place. A reader's merge stays here, as a reader's change does.
-        const from = mergeBase(base, listed)
-        const merged = from !== null && isCanvasPath(now.path) ? await this.attachments.mergeShared(local.fileId, listed, room, from) : null
+        const from = mergeBases(base, listed)
+        if (from.length === 0 && isCanvasPath(now.path)) log.info(`${now.path}: changed here and in its folder, and no version both were made from is known`)
+        const merged = from.length > 0 && isCanvasPath(now.path) ? await this.attachments.mergeShared(local.fileId, listed, room, from) : null
         if (merged?.kind === 'moved') return
         if (merged?.kind === 'merged') {
           agree()
