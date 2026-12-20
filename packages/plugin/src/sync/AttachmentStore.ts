@@ -1499,17 +1499,20 @@ export class AttachmentStore {
 
   /**
    * A canvas this vault and a shared note or folder both changed, merged card by card against `base`, the version
-   * both were made from (`mergeCanvas`, `mergeBase`; 1.1.6) - instead of `keepAsideAndAdopt`. The merge takes the
+   * both were made from (`mergeCanvas`, `mergeBases`; 1.1.6) - instead of `keepAsideAndAdopt`. The merge takes the
    * file on every device of the account, and both versions it came from stay in its version history; whoever writes
    * then puts it into the list. Of two devices of the account merging at once, both make the same file: the same
    * three versions and times give the same merge.
    */
-  async mergeShared(fileId: string, source: SharedAttachment, room: string, base: string): Promise<SharedMerge> {
+  async mergeShared(fileId: string, source: SharedAttachment, room: string, bases: string[]): Promise<SharedMerge> {
     const entry = this.index.entry(fileId)
     if (!entry || entry.deletedAt || !isCanvasPath(entry.path)) return { kind: 'cannot' }
-    // The list names a version this file had before: merged against an older one, what both have would come twice
-    // (the lines of a card both changed, kept one under the other).
-    if (this.index.replaced(fileId, source.hash)) return { kind: 'cannot' }
+    // The list names a version this file had before: merged against anything but the one it was made from, what both
+    // have would come twice (the lines of a card both changed, kept one under the other; `mergeBases`).
+    if (this.index.replaced(fileId, source.hash) && (bases.length === 0 || bases.some((base) => base !== source.prev))) {
+      log.info(`${entry.path}: changed here and in a share, whose version this file had before - not merged`)
+      return { kind: 'cannot' }
+    }
     const mine = entry.hash
     const holds = (): boolean => {
       const now = this.index.entry(fileId)
@@ -1520,11 +1523,18 @@ export class AttachmentStore {
       // Theirs into this vault's store first: the version history names it (invariant 23).
       await this.copyIn(source, room)
       const [mineData, theirsData] = [await this.download(mine), await this.download(source.hash)]
-      let baseData: Bytes
-      try {
-        baseData = await this.download(base)
-      } catch (error) {
-        log.warn(`${entry.path}: changed here and in a share, and the version both were made from cannot be had - both are kept`, error)
+      // The first version both were made from that this vault's store has: one only named may never have come here.
+      let baseData: Bytes | null = null
+      for (const base of bases) {
+        try {
+          baseData = await this.download(base)
+          break
+        } catch (error) {
+          log.info(`${entry.path}: a version both were made from is not in this vault's store (${error instanceof Error ? error.message : String(error)})`)
+        }
+      }
+      if (baseData === null) {
+        log.warn(`${entry.path}: changed here and in a share, and no version both were made from can be had - both are kept`)
         return { kind: 'cannot' }
       }
       const [was, here, there] = [utf8(baseData), utf8(mineData), utf8(theirsData)]

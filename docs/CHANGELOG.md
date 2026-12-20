@@ -28,9 +28,19 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
     `docs/PROGRESS.md`.
   - **Found by CI on this branch, 1.1.6's**: with every device running, a reader met the two writers' merges one after
     the other - the second made from the first one's other side - and kept their own canvas as a second file, their
-    card in it. Merged against the version both were made from (`mergeBase`) had found none: the list's version named
+    card in it. Merged against the version both were made from (`mergeBases`) had found none: the list's version named
     neither what the reader agreed on nor anything it held as the one it replaced. It names what it holds, though, and
-    what the reader agreed on is among them - the reader's version is merged against that now (`docs/PHASE4.md`).
+    what the reader agreed on is among them - the reader's version is merged against that now (`docs/PHASE4.md`). Then
+    CI on `main` found the same round fail another way: the version the reader took for the one both were made from was
+    one it knew only by name, as held, never in its own store - "the server has no blob". Every version that fits is
+    named now, the one this vault agreed on first, and the merge takes the first its store has. And once more, a third
+    way, seen with the versions each decision weighed now in the log: the two writers' merges of the same two versions
+    went back and forth until one writer got its own back and put it in made from the other's, which the reader had taken
+    in before - a version it had, so not merged at all. Such a version is merged now against the one its writer made it
+    from, and only that one.
+  - **A test made certain**: `test:vault`'s picture two people change at once held the pushes of both, but not those of
+    the other device of the first, which put the same version into the note from the vault index - it reached the second
+    person first, now and then, and they saw it before putting theirs in. Its pushes are held too.
   - **Checked by** `test:join` (a copy reported empty right after it was made is written again and the copy of the vault
     goes on; one that never holds all of it stops it after three tries, naming both sizes, and is cleared away) and
     `test:sync` (the joining window: every pair two before anything is said, one said the same that differs counted as

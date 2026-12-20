@@ -570,6 +570,13 @@ None (2026-12-06).
 - **Two notes created under one path in a folder at once**, on devices that knew different folder
   epochs, get two ids and stay as `X.md` and `X 2.md`. Nothing is lost. PHASE7 planned a merge of
   such duplicates; it is not built.
+- **Seen once in CI, at 1.1.7 (2026-12-20): `test:folders` "both moved in at once: the owner has one of them under
+  another name"** (1 of 2 runs of the suites on one commit). The owner and a writer each moved a note `Clash.md` into
+  the folder at once; instead of the writer's landing as `Projects/Y/Clash 2.md`, the owner's device found two notes of
+  different people at one path and moved one aside, out of the folder (`DocStore.moveAside`: "two notes of different
+  people lay here; … moved to Projects/Clash (own copy).md"). Both notes kept, nothing lost; the test looked for both
+  inside the folder. Not chased yet: which order of the index's entries lets the duplicate pass see the two at one path
+  before the rename to `Clash 2.md` lands.
 - **Under another device's lock, what is written anywhere in the vault waits**, not only in what
   the lock covers: the server knows rooms, not paths. Letting the rest through would need the
   lock to name its rooms - a note's own, a folder's notes and the index. Not asked for.

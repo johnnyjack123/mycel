@@ -10,7 +10,7 @@ import type { DocStore } from '../sync/DocStore.js'
 import { docHolds, writeOf } from '../sync/FolderIndex.js'
 import { numbered } from '../sync/renames.js'
 import { vaultHolds } from '../sync/vaultPaths.js'
-import { mergeBase, mergedCards, versionStep, versionsHeld } from './sharedVersion.js'
+import { mergeBases, mergedCards, versionStep, versionsHeld } from './sharedVersion.js'
 import { log } from '../log.js'
 
 // The files a shared note embeds or links travel with it, both ways. The
@@ -361,7 +361,7 @@ export class SharedFiles {
         if (note.canWrite) await this.publish(note, ref, local, next.prev)
         return
       case 'keep-both':
-        if (await this.merge(note, ref, local, listed, base)) return
+        if (await this.merge(note, ref, local, listed, base, had)) return
         break
     }
     await this.keepAside(note, ref, local.fileId, listed)
@@ -373,9 +373,16 @@ export class SharedFiles {
    * then agrees on the list's version, which the merge knew, and someone who may write puts the merge into the list in
    * its place. A reader's merge stays here, as a reader's change does. False when both are to be kept as two files.
    */
-  private async merge(note: Note, ref: string, local: { fileId: string; entry: AttachmentEntry }, listed: SharedAttachment, base: SharedBase | undefined): Promise<boolean> {
-    const from = mergeBase(base, listed)
-    if (from === null || !isCanvasPath(local.entry.path)) return false
+  private async merge(
+    note: Note,
+    ref: string,
+    local: { fileId: string; entry: AttachmentEntry },
+    listed: SharedAttachment,
+    base: SharedBase | undefined,
+    had: boolean
+  ): Promise<boolean> {
+    const from = mergeBases(base, listed, had)
+    if (from.length === 0 || !isCanvasPath(local.entry.path)) return false
     const merged = await this.attachments.mergeShared(local.fileId, listed, note.room, from)
     if (merged.kind === 'cannot') return false
     if (merged.kind === 'moved') return true

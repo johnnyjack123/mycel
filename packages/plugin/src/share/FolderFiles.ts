@@ -6,7 +6,7 @@ import type { SharedBase } from '../sync/AttachmentIndex.js'
 import type { AttachmentStore } from '../sync/AttachmentStore.js'
 import type { FolderIndex } from '../sync/FolderIndex.js'
 import { numbered } from '../sync/renames.js'
-import { mergeBase, mergedCards, versionStep, versionsHeld } from './sharedVersion.js'
+import { mergeBases, mergedCards, versionStep, versionsHeld } from './sharedVersion.js'
 import { log } from '../log.js'
 
 // The files of a shared folder (docs/PHASE7.md, E8): every file inside it
@@ -44,6 +44,15 @@ function inside(path: string, mount: string): boolean {
 
 function baseName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1)
+}
+
+/** The versions a decision about a canvas weighed, by the first letters of their hashes: no text, and it tells the race. */
+function versionsText(here: string, base: SharedBase | undefined, listed: FolderFile, had: boolean): string {
+  const short = (hash: string | undefined): string => (hash === undefined ? '-' : hash.slice(0, 8))
+  const list = (hashes: string[] | undefined): string => (hashes ?? []).map(short).join(',')
+  const agreed = base ? `${short(base.hash)} (prev ${short(base.prev)}, parent ${short(base.parent)}, holds ${list(base.holds)})` : 'none'
+  const holds = Array.isArray(listed.holds) ? list(listed.holds.filter((held): held is string => typeof held === 'string')) : ''
+  return `here ${short(here)}, agreed ${agreed}, the folder's ${short(listed.hash)} (prev ${short(typeof listed.prev === 'string' ? listed.prev : undefined)}, holds ${holds}), had before: ${had ? 'yes' : 'no'}`
 }
 
 /** A base with the write to the folder's document it agrees with, where the document names one. */
@@ -279,6 +288,9 @@ export class FolderFiles {
     const agree = (): void => this.attachments.setFolderBase(folderId, file, agreed())
     const had = this.attachments.hadBefore(local.fileId, listed.hash) || (base?.holds ?? []).includes(listed.hash)
     const next = versionStep(now.hash, base, listed, had)
+    if (isCanvasPath(now.path) && base?.hash !== listed.hash && (next.step === 'agree' || next.step === 'adopt' || next.step === 'wait')) {
+      log.info(`${now.path}: ${next.step} ${write ? 'by a writer' : 'by a reader'} - ${versionsText(now.hash, base, listed, had)}`)
+    }
     switch (next.step) {
       case 'agree':
         agree()
@@ -302,10 +314,12 @@ export class FolderFiles {
         // A canvas is merged where it is known what both were made from (1.1.6): this vault then agrees on the
         // folder's version, which the merge knew, and someone who may write puts the merge into the folder in its
         // place. A reader's merge stays here, as a reader's change does.
-        const from = mergeBase(base, listed)
-        const merged = from !== null && isCanvasPath(now.path) ? await this.attachments.mergeShared(local.fileId, listed, room, from) : null
+        const from = mergeBases(base, listed, had)
+        if (from.length === 0 && isCanvasPath(now.path)) log.info(`${now.path}: changed here and in its folder, and no version both were made from is known`)
+        const merged = from.length > 0 && isCanvasPath(now.path) ? await this.attachments.mergeShared(local.fileId, listed, room, from) : null
         if (merged?.kind === 'moved') return
         if (merged?.kind === 'merged') {
+          log.info(`${now.path}: merged ${write ? 'by a writer' : 'by a reader'} - ${versionsText(now.hash, base, listed, had)}`)
           agree()
           if (write && merged.hash !== listed.hash) await this.publish(folderId, fi, local.fileId, listed.path, listed.hash, now.hash)
           if (merged.conflicts > 0) {
@@ -313,6 +327,7 @@ export class FolderFiles {
           }
           return
         }
+        if (isCanvasPath(now.path)) log.info(`${now.path}: kept twice ${write ? 'by a writer' : 'by a reader'} - ${versionsText(now.hash, base, listed, had)}`)
         await this.keepAside(local.fileId, listed, room, mount)
         agree()
       }
