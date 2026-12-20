@@ -1,14 +1,16 @@
 import { TFile, getLinkpath, type App } from 'obsidian'
 import { Notice } from '../notices.js'
 import * as Y from 'yjs'
-import { NOTE_ATTACHMENTS_FIELD, NOTE_SHARE_FIELD, docRoom, isFilePath, vaultPathProblem, type AttachmentEntry, type SharedAttachment } from '@mycel/shared'
+import { NOTE_ATTACHMENTS_FIELD, NOTE_SHARE_FIELD, docRoom, isCanvasPath, isFilePath, vaultPathProblem, type AttachmentEntry, type SharedAttachment } from '@mycel/shared'
 import type { ConnectApi } from '../account/api.js'
+import type { SharedBase } from '../sync/AttachmentIndex.js'
 import type { AttachmentStore } from '../sync/AttachmentStore.js'
 import type { DocHandle } from '../sync/DocHandle.js'
 import type { DocStore } from '../sync/DocStore.js'
+import { docHolds, writeOf } from '../sync/FolderIndex.js'
 import { numbered } from '../sync/renames.js'
 import { vaultHolds } from '../sync/vaultPaths.js'
-import { versionStep } from './sharedVersion.js'
+import { mergeBase, mergedCards, versionStep, versionsHeld } from './sharedVersion.js'
 import { log } from '../log.js'
 
 // The files a shared note embeds or links travel with it, both ways. The
@@ -291,6 +293,9 @@ export class SharedFiles {
       this.attachments.setSharedBase(docId, ref, null)
       return
     }
+    // The base comes with the vault index, apart from the note: another device of this account put in a version, and
+    // its frame for the note is still on its way here. Decided against the older list, it put that version in twice.
+    if (base?.write && !docHolds(note.handle.doc, base.write)) return
 
     if (!listed) {
       if (!local || !note.canWrite) return
@@ -327,12 +332,16 @@ export class SharedFiles {
       await this.deliver(note, ref, listed)
       return
     }
-    const next = versionStep(local.entry.hash, base, listed)
+    const had = this.attachments.hadBefore(local.fileId, listed.hash) || (base?.holds ?? []).includes(listed.hash)
+    const next = versionStep(local.entry.hash, base, listed, had)
     switch (next.step) {
       case 'agree':
-        this.agree(note, ref, listed.hash, local.entry.path)
+        this.agree(note, ref, listed, local.entry.path)
         return
       case 'wait':
+        // The list holds this vault's write and names the version it replaced all the same: lost to a set made at the
+        // same moment, and put in again.
+        if (base?.write && note.canWrite) await this.publish(note, ref, local, listed.hash)
         return
       case 'unrelated':
         // Only a file of this vault's own that happens to share the name: the note's file comes in next to it.
@@ -345,17 +354,41 @@ export class SharedFiles {
         // Changed here after all, while this waited for the file: the next pass weighs that.
         if (!(await this.attachments.adopt(local.fileId, listed, note.room))) return
         log.info(`${note.file.path}: ${ref} changed in the shared note`)
-        this.agree(note, ref, listed.hash, local.entry.path)
+        this.agree(note, ref, listed, local.entry.path)
         return
       case 'publish':
         // A reader's change stays here; the next version from the list meets it as a conflict.
         if (note.canWrite) await this.publish(note, ref, local, next.prev)
         return
       case 'keep-both':
+        if (await this.merge(note, ref, local, listed, base)) return
         break
     }
     await this.keepAside(note, ref, local.fileId, listed)
-    this.agree(note, ref, listed.hash, local.entry.path)
+    this.agree(note, ref, listed, local.entry.path)
+  }
+
+  /**
+   * A canvas changed here and in the note, merged where it is known what both were made from (1.1.6): this vault
+   * then agrees on the list's version, which the merge knew, and someone who may write puts the merge into the list in
+   * its place. A reader's merge stays here, as a reader's change does. False when both are to be kept as two files.
+   */
+  private async merge(note: Note, ref: string, local: { fileId: string; entry: AttachmentEntry }, listed: SharedAttachment, base: SharedBase | undefined): Promise<boolean> {
+    const from = mergeBase(base, listed)
+    if (from === null || !isCanvasPath(local.entry.path)) return false
+    const merged = await this.attachments.mergeShared(local.fileId, listed, note.room, from)
+    if (merged.kind === 'cannot') return false
+    if (merged.kind === 'moved') return true
+    this.agree(note, ref, listed, local.entry.path)
+    const now = this.attachments.entryOf(local.fileId)
+    if (note.canWrite && now && merged.hash !== listed.hash) await this.publish(note, ref, { fileId: local.fileId, entry: now }, listed.hash, local.entry.hash)
+    if (merged.conflicts > 0) {
+      new Notice(
+        `${ref} was changed here and in the shared note "${note.file.basename}", and the changes are merged. ${mergedCards(merged.conflicts)}`,
+        12_000
+      )
+    }
+    return true
   }
 
   /**
@@ -375,15 +408,36 @@ export class SharedFiles {
     this.schedule(docId)
   }
 
-  private agree(note: Note, ref: string, hash: string, path: string): void {
-    const base = this.attachments.sharedBase(note.docId, ref)
-    if (base?.hash !== hash || base.path !== path) this.attachments.setSharedBase(note.docId, ref, { hash, path })
+  private agree(note: Note, ref: string, listed: SharedAttachment, path: string): void {
+    this.attachments.setSharedBase(note.docId, ref, this.agreed(note, ref, listed, path))
     this.checkResolves(note, ref, path)
   }
 
-  /** The list names this vault's file for the link; the server lets the others read it first. */
-  private async publish(note: Note, ref: string, local: { fileId: string; entry: AttachmentEntry }, prev: string | undefined): Promise<void> {
+  /**
+   * This vault agrees on the list's version: the one it replaced and the write that put it there go with the base - and
+   * when it is this vault's own, the version it replaced in turn, which a write lost later brings back (`wait`).
+   */
+  private agreed(note: Note, ref: string, listed: SharedAttachment, path: string): SharedBase {
+    const current = this.attachments.sharedBase(note.docId, ref)
+    const again = current?.hash === listed.hash
+    const base: SharedBase = again && current.prev !== undefined ? { hash: listed.hash, path, prev: current.prev } : { hash: listed.hash, path }
+    if (typeof listed.prev === 'string') base.parent = listed.prev
+    const holds = versionsHeld(listed.prev, listed.holds, again ? current.holds : undefined).filter((held) => held !== listed.hash)
+    if (holds.length > 0) base.holds = holds
+    const write = writeOf(note.list, ref)
+    if (write) base.write = write
+    return base
+  }
+
+  /**
+   * The list names this vault's file for the link; the server lets the others read it first. `merged`: the version of
+   * this vault's a merge took in besides `prev`.
+   */
+  private async publish(note: Note, ref: string, local: { fileId: string; entry: AttachmentEntry }, prev: string | undefined, merged?: string): Promise<void> {
     const { hash, size, path } = local.entry
+    // What it was made from: the version the list replaced, the one merged in, what this vault agreed on and what that held.
+    const was = this.attachments.sharedBase(note.docId, ref)
+    const holds = versionsHeld(prev, merged, was?.hash, was?.holds).filter((held) => held !== hash)
     const blob = await this.keys.blobId(hash)
     await this.api.attachBlobs(note.room, { attach: [{ account: this.keys.accountId, vault: this.keys.vaultId, blob }] })
     const listed: SharedAttachment = {
@@ -397,8 +451,13 @@ export class SharedFiles {
       by: this.keys.accountId
     }
     if (prev) listed.prev = prev
+    if (holds.length > 0) listed.holds = holds
     note.handle.doc.transact(() => note.list.set(ref, listed), ORIGIN)
-    this.attachments.setSharedBase(note.docId, ref, prev ? { hash, path, prev } : { hash, path })
+    const base: SharedBase = prev ? { hash, path, prev } : { hash, path }
+    if (holds.length > 0) base.holds = holds
+    const write = writeOf(note.list, ref)
+    if (write) base.write = write
+    this.attachments.setSharedBase(note.docId, ref, base)
     log.info(`${note.file.path}: shares ${path} as ${ref}, ${size} bytes`)
   }
 
@@ -413,14 +472,14 @@ export class SharedFiles {
       if (path === null) return
       this.attachments.reroute(moved.fileId, { docId: note.docId, ref }, path)
       this.attachments.setSharedBase(note.docId, other, null)
-      this.attachments.setSharedBase(note.docId, ref, { hash: listed.hash, path })
+      this.attachments.setSharedBase(note.docId, ref, this.agreed(note, ref, listed, path))
       log.info(`${note.file.path}: ${other} was renamed to ${ref}; the file follows`)
       return
     }
     const path = this.deliveryPath(note, ref)
     if (path === null) return
     const fileId = await this.attachments.deliver(path, listed, note.room, { docId: note.docId, ref })
-    if (fileId) this.attachments.setSharedBase(note.docId, ref, { hash: listed.hash, path })
+    if (fileId) this.attachments.setSharedBase(note.docId, ref, this.agreed(note, ref, listed, path))
   }
 
   /**

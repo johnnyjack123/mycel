@@ -21,6 +21,11 @@ export interface CanvasMergeResult {
   conflicts: number
 }
 
+/** A file the merge is for: Obsidian takes a canvas by its extension alone. */
+export function isCanvasPath(path: string): boolean {
+  return path.endsWith('.canvas')
+}
+
 /** Which side changed later: its value is taken where both changed the same field two ways. */
 export interface CanvasSides {
   /** When this device's version was saved. */

@@ -8,6 +8,37 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.6** (2026-12-19, branch `feat/shared-canvas-merge`) - **A canvas of a shared note or a shared folder is merged
+  too**, asked for by the user, someone else's time for the later of two changes to one field accepted: changed in this
+  vault and in the note's or folder's list since both agreed, it is merged by 1.1.4's rules against the version both
+  were made from (`docs/PHASE4.md`, "A shared canvas merged") instead of kept twice; whoever may write puts the merge
+  back into the list, a reader keeps theirs. A canvas in a browser through a link is put off, maybe for good (the user,
+  the same day).
+  - Found while testing it, and fixed with it, for every file of a share: two people putting in a version at the same
+    moment, each with two devices running, ended in a cascade of conflict copies. Two devices of one account both put
+    the same new version in; one of them, late, took the list back from the merge after it - a `Y.Map` keeps one of
+    two writes made at the same moment by their client, not by which knew more -, and the merging vault waited for its
+    own write for good. A base now names the write that put its version into a shared note's list, as it did in a
+    folder's; a list that holds it and names the older version lost it, and the version goes in again. A device that
+    took one person's version and then sees the other's arrive merges the two against the version both replaced
+    (`SharedBase.parent`), where it kept two files. A version put back knowingly - naming this vault's as the one it
+    replaced - is taken, where the vault waited for good. And with every device running, a version written before a
+    merge and arriving after it came back into the list: every device that had the merge from someone else took it
+    for news and kept a copy, shared into the folder in turn. A list's entry now names the versions it holds
+    (`holds`), and such a version is no news - this vault's goes back in from someone who may write. Two merges of the
+    same two versions made on both sides, alike but for their cards' order, are merged once more instead of kept twice.
+  - **Checked by** `test:merge` (which version a shared canvas is merged against, five cases; the version step's new
+    case), `test:vault` (two people change a canvas a shared note embeds at once, neither seeing the other's: one canvas
+    with both changes on all three devices, no second file, both versions in the history of the vault that merged) and
+    `test:folders` (the owner and a writer change a folder's canvas at once, each with one device running: everyone's
+    canvas has both changes, the other devices take it as they come back, nobody has a second file; the reader's own
+    card stays theirs and the owner's next version is merged into it; then the same with every device running, the
+    held writes coming in after the merge: one canvas everywhere, the reader's with their card, and nobody has a second
+    file). Before the fixes of the lists, the first race with the second devices running left conflict copies on every
+    device; before `holds`, the second did in two of three runs. `test:folders` ran five times after the last fix,
+    the canvas clean in each; once a picture brought back from the trash did not come back for everyone - a race of the
+    kind fixed in `b0cfb9b`, in code this does not touch, left for its own fix.
+
 - **1.1.5** (2026-12-19, branch `fix/same-place-insertions`) - **Lines added at the same place on both sides are a
   conflict** in the notes' merge (`threeWayMerge`), the user's wish: it took them for two changes one after the other,
   so a line added at a note's end on two devices, neither with a line break after it, became one line (`- milk` and

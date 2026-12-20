@@ -20,7 +20,8 @@ belong to which shared note. It sees no names, paths or content.
   anything else. Markdown stays on the CRDT. Everything else is an immutable,
   encrypted **blob**. `.canvas` is JSON and a blob like the rest; since 1.1.4 two of its
   versions changed on two devices are merged card by card against the one both agreed on
-  ("A canvas merged", below), never through a CRDT.
+  ("A canvas merged", below), never through a CRDT - and since 1.1.6 one this vault and a
+  shared note or folder both changed ("A shared canvas merged").
 - Not synced: what the exclude globs match (the same list as for notes), Obsidian's
   config folder and everything else Obsidian hides (dot folders; plugins and their
   settings are a milestone of their own, after 1.0.0), and files over the server's limit.
@@ -499,8 +500,48 @@ The merge is uploaded, written into the file and named in the index with the oth
 replaced (`AttachmentIndex.setMerged`): that device takes it as news (invariant 24). Both versions it was made from
 stay in the file's version history. No agreed version, one that cannot be had, or a side that is no canvas this can
 read (not JSON, a card without an id of its own): two files, as before. So, still, a view saving what it held over
-another device's version (`keepTheirsAside`), and a canvas of a shared note or a shared folder: there the other
-version comes through the note's or folder's list (`versionStep`), and is kept beside it.
+another device's version (`keepTheirsAside`).
+
+## A shared canvas merged (1.1.6)
+
+A canvas of a shared note or a shared folder that this vault and the note's or folder's list both changed
+(`versionStep` says `keep-both`) is merged by the same rules (`AttachmentStore.mergeShared`), against the version both
+were made from (`mergeBase` in `share/sharedVersion.ts`):
+- the one this vault last agreed on, when the list's version replaced exactly that - changed here and there;
+- the one this vault's version replaced in the list, when someone put theirs in at the same moment and theirs stayed;
+- the one the list's version this vault took had replaced (`SharedBase.parent`), when another version put in at the
+  same moment comes in after it - what everyone else sees while two people's versions arrive one after the other;
+- any version this vault's is known to hold (`SharedBase.holds`, below), when the list's was made from it: two devices
+  that merged the same two versions, each as its own and the other's, made two files alike but for the order of their
+  cards and which side's line of a card both changed comes first.
+Otherwise nobody knows, and so when the list names a version this file had before - merged against an older one, what
+both have would come twice -, both files are kept, as before. The list's version is copied into this vault's store
+first. The merge takes the file on every device of the account, both versions it came from in its history
+(`setMerged`), and this vault agrees on the list's version; someone who may write puts the merge into the list naming
+the list's version as the one it replaced, which the other side then takes as news (invariant 24). A reader's merge
+stays in their vault, as a reader's change does, and the next version is merged into it again. Two devices of one
+account merging at once make the same file: the same three versions and times give the same merge; merged from the two
+sides, they differ, and are merged once more as above. The later of two
+changes to one field is decided by the times the versions name - someone else's clock, which the user accepted
+(2026-12-19).
+
+What the merge needed of the lists:
+- **A base names the write that put its version into the list**, a shared note's as a folder's did (`SharedBase.write`,
+  `writeOf`, `docHolds`): a device whose note has not received that write yet decides nothing about the file.
+- **A write lost to one made at the same moment is made again.** A `Y.Map` keeps one of two concurrent sets by their
+  clients, not by which knew more, so a version a merge replaced could come back after the merge - two devices of one
+  account each put in the same new version, one of them late. `wait` meant this vault's own write was still on its
+  way; with the write held and the list still naming what it replaced, it is lost, and it goes in again. A list version
+  that names this vault's as the one it replaced is taken (`adopt`), even when it is the one this vault's replaced:
+  someone put it back knowingly.
+- **A list's entry names the versions it holds** (`holds`, a few at most: the one it replaced, for a merge the other one
+  it took in, and what its writer's base held), and a base keeps them. A version that comes back into the list by a
+  write that knew neither this vault's version nor the one it agreed on, and that this file had before or its version
+  holds, was made before a later one and came in after it: what it holds is in this vault's version already, which goes
+  back in from someone who may write (`versionStep`'s `had`, the step `publish`); a reader keeps theirs. Kept twice,
+  every device that had the merge from someone else made a copy of it - and shared it into the folder.
+- **The bases of canvases and the versions they name stay through a clean-up** (`canvasBases`): a version current for
+  minutes keeps no content otherwise, and a canvas two people draw on goes back and forth that fast.
 
 ## To verify on a device
 

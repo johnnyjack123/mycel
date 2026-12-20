@@ -7,7 +7,7 @@
 //
 //   PORT=1235 MYCEL_REGISTRATION=open MYCEL_DATA_DIR=<scratch> npm run start:server
 //   npm run test:vault -- ws://localhost:1235
-import { check, delay, Device, eventually, failures, slowed, useServer } from './harness.mjs'
+import { canvasCard, canvasCards, canvasFile, canvasSays, check, delay, Device, eventually, failures, holdPushes, slowed, useServer } from './harness.mjs'
 
 // Imported after the harness set up the DOM; CodeMirror reads it at module scope.
 const { Notice } = await import('obsidian')
@@ -32,27 +32,6 @@ console.log(`server=${serverUrl} accounts=${alice},${carol}`)
 const binary = (seed: number, length = 3_000): Uint8Array => new Uint8Array(length).map((_byte, index) => (index * seed + 11) & 255)
 const same = (a: Uint8Array | undefined, b: Uint8Array | undefined): boolean =>
   a !== undefined && b !== undefined && a.length === b.length && a.every((byte, index) => byte === b[index])
-
-/**
- * Holds back what a device pushes into rooms whose name starts with
- * `prefix`, until released - the moment two devices change something before
- * either has seen the other's change.
- */
-const PUSH = 3
-function holdPushes(device: Device, prefix: string): () => void {
-  const ws = (device.socket as unknown as { ws: { send(data: Uint8Array): void; close(): void } }).ws
-  const send = ws.send.bind(ws)
-  ws.send = (data: Uint8Array) => {
-    // [type][varString room]...: room names are short enough for a one-byte length.
-    const room = new TextDecoder().decode(data.subarray(2, 2 + (data[1] ?? 0)))
-    if (data[0] !== PUSH || !room.startsWith(prefix)) send(data)
-  }
-  return () => {
-    ws.send = send
-    // The outbox goes out again on the new connection.
-    ws.close()
-  }
-}
 
 const logo = binary(3)
 const A = new Device(alice, true, {
@@ -1430,6 +1409,52 @@ try {
           "and A's other device, which saw A's change before the note, brings in no copy of its own",
           B.vault.attachmentPaths()
         )
+      }
+
+      // Both change a canvas the note embeds at once: merged card by card, no second file (1.1.6).
+      {
+        const MAP = 'Assets/map.canvas'
+        const HERS = 'Shared/Attachments/map.canvas'
+        const listedHash = async (device: Device): Promise<string | undefined> =>
+          ((await device.store?.handle(boardId))?.doc.getMap('attachments').get('map.canvas') as { hash?: string } | undefined)?.hash
+        const copies = (device: Device): string[] => device.vault.attachmentPaths().filter((path) => /\/map \(conflict/.test(path))
+        const start = canvasFile([canvasCard('n0', 'Ideas', 0), canvasCard('n1', 'Plans', 300)])
+        await A.vault.userCreateBinary(MAP, start)
+        check(await eventually(() => Boolean(A.attachmentIndex?.idForPath(MAP))), 'A has a canvas')
+        await A.vault.userWrite('Board.md', `${A.vault.text('Board.md') ?? ''}and ![[map.canvas]]\n`)
+        check(await eventually(() => same(C.vault.bytes(HERS), start), 15_000), 'a canvas the note embeds reaches C', C.vault.attachmentPaths())
+        await delay(500)
+        const holdA = holdPushes(A, 'doc:')
+        const holdC = holdPushes(C, 'doc:')
+        const byA = canvasFile([canvasCard('n0', 'Ideas\nfrom A', 0), canvasCard('n1', 'Plans', 300), canvasCard('a1', 'A adds', 900)])
+        const byC = canvasFile([canvasCard('n0', 'Ideas', 0), canvasCard('n1', 'Plans', 600), canvasCard('c1', 'C adds', 1200)])
+        await A.vault.userWriteBinary(MAP, byA)
+        await C.vault.userWriteBinary(HERS, byC)
+        const [hashA, hashC] = [await contentHash(byA), await contentHash(byC)]
+        check(
+          await eventually(async () => (await listedHash(A)) === hashA && (await listedHash(C)) === hashC, 15_000),
+          'both put their version of the canvas into the note, unseen by the other'
+        )
+        holdA()
+        holdC()
+        const both = 'a1:A adds@900 | c1:C adds@1200 | n0:Ideas\nfrom A@0 | n1:Plans@600'
+        check(
+          await eventually(() => {
+            const merged = A.vault.bytes(MAP)
+            return canvasSays(merged) === both && same(B.vault.bytes(MAP), merged) && same(C.vault.bytes(HERS), merged)
+          }, 20_000),
+          'two people changing a canvas at once end with one canvas holding both changes, on every device',
+          { a: canvasSays(A.vault.bytes(MAP)), b: canvasSays(B.vault.bytes(MAP)), c: canvasSays(C.vault.bytes(HERS)) }
+        )
+        check([A, B, C].every((device) => copies(device).length === 0), 'and nobody gets a second file', { a: A.vault.attachmentPaths(), c: C.vault.attachmentPaths() })
+        const versions = (device: Device, path: string): Set<string> =>
+          new Set((device.attachmentIndex?.versions(device.attachmentIndex.idForPath(path) ?? '') ?? []).map((version) => version.hash))
+        check(
+          [versions(A, MAP), versions(C, HERS)].some((kept) => kept.has(hashA) && kept.has(hashC)),
+          'and the vault that merged keeps both versions in the canvas history',
+          { a: Array.from(versions(A, MAP)), c: Array.from(versions(C, HERS)) }
+        )
+        check(canvasCards(A.vault.bytes(MAP)).length === 4, 'each card once')
       }
 
       // Read only: what C changes stays with her.

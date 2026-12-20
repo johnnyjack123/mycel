@@ -157,6 +157,11 @@ export interface SharedAttachment {
   by: string
   /** The version this one replaced, as its writer knew it (invariant 24). */
   prev?: string
+  /**
+   * Earlier versions this one holds, as its writer knew them - a merge the other version it took in too -, the newest
+   * first and a few at most (1.1.6): a write of one of them that comes in late is not news.
+   */
+  holds?: string[]
 }
 
 /**

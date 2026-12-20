@@ -103,6 +103,59 @@ export function slowed(
   }
 }
 
+/** A text card of a canvas, as Obsidian writes one. */
+export interface CanvasCard {
+  id: string
+  type: string
+  text: string
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export const canvasCard = (id: string, text: string, x: number): CanvasCard => ({ id, type: 'text', text, x, y: 0, width: 250, height: 60 })
+
+/** A canvas of these cards, written as Obsidian writes one: with tabs. */
+export const canvasFile = (cards: CanvasCard[]): Uint8Array<ArrayBuffer> => new TextEncoder().encode(JSON.stringify({ nodes: cards, edges: [] }, null, '\t'))
+
+/** The cards of a canvas; none when it is no canvas. */
+export function canvasCards(data: Uint8Array | undefined): CanvasCard[] {
+  try {
+    return (JSON.parse(new TextDecoder().decode(data)) as { nodes?: CanvasCard[] }).nodes ?? []
+  } catch {
+    return []
+  }
+}
+
+/** What a canvas says, whatever the order of its cards: each as `id:text@x`, sorted. */
+export const canvasSays = (data: Uint8Array | undefined): string =>
+  canvasCards(data)
+    .map((card) => `${card.id}:${card.text}@${card.x}`)
+    .sort()
+    .join(' | ')
+
+/**
+ * Holds back what a device pushes into rooms whose name starts with
+ * `prefix`, until released - the moment two devices change something before
+ * either has seen the other's change.
+ */
+const PUSH = 3
+export function holdPushes(device: Device, prefix: string): () => void {
+  const ws = (device.socket as unknown as { ws: { send(data: Uint8Array): void; close(): void } }).ws
+  const send = ws.send.bind(ws)
+  ws.send = (data: Uint8Array) => {
+    // [type][varString room]...: room names are short enough for a one-byte length.
+    const room = new TextDecoder().decode(data.subarray(2, 2 + (data[1] ?? 0)))
+    if (data[0] !== PUSH || !room.startsWith(prefix)) send(data)
+  }
+  return () => {
+    ws.send = send
+    // The outbox goes out again on the new connection.
+    ws.close()
+  }
+}
+
 export function finish(): never {
   console.log(failures.length === 0 ? '\nALL PASS' : `\n${failures.length} FAILED: ${failures.join(', ')}`)
   process.exit(failures.length === 0 ? 0 : 1)
