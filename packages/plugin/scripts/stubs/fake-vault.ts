@@ -21,18 +21,59 @@ function parentOf(path: string): string {
   return slash < 0 ? '' : path.slice(0, slash)
 }
 
+/**
+ * Android's fault, as Obsidian's forum reports it (2025, 2026): a file just written new on a phone's shared storage now
+ * and then reads as empty - its size 0 - for minutes or hours, about one in twenty to one in a thousand, until something
+ * writes it over; moving or touching it changes nothing. `rate` is the share of new files it hits here, chosen by
+ * `seed`, the path and how often that path was made, so a run hits the same files every time.
+ */
+export interface AndroidFaults {
+  rate: number
+  seed: string
+}
+
+function faultHits(faults: AndroidFaults | null, path: string, count: number): boolean {
+  if (!faults || faults.rate <= 0) return false
+  let hash = 0x811c9dc5
+  for (const char of `${faults.seed}|${path}|${count}`) {
+    hash ^= char.codePointAt(0) ?? 0
+    hash = Math.imul(hash, 0x01000193) >>> 0
+  }
+  return hash / 0x100000000 < faults.rate
+}
+
 /** The plugin-folder side: `DataAdapter` as StateStore and BackupStore use it. */
 export class FakeAdapter {
   readonly files = new Map<string, string>()
   readonly binaries = new Map<string, Uint8Array>()
   private readonly dirs = new Set<string>()
+  /** Files written new that read as empty until written over (`AndroidFaults`). */
+  private readonly stale = new Set<string>()
+  private readonly made = new Map<string, number>()
+
+  constructor(
+    /** The vault's own files, which an adapter reaches as well - by their stat, here. */
+    private readonly vaultStat: (path: string) => { type: 'file' | 'folder'; size: number } | null = () => null,
+    private readonly faults: () => AndroidFaults | null = () => null
+  ) {}
 
   async exists(path: string): Promise<boolean> {
     return this.files.has(path) || this.binaries.has(path) || this.dirs.has(path)
   }
 
+  /** A write landed: it ends Android's fault, and a file written new may meet it. */
+  private landed(path: string, fresh: boolean): void {
+    this.stale.delete(path)
+    if (!fresh) return
+    const count = (this.made.get(path) ?? 0) + 1
+    this.made.set(path, count)
+    if (faultHits(this.faults(), path, count)) this.stale.add(path)
+  }
+
   async writeBinary(path: string, data: ArrayBuffer): Promise<void> {
+    const fresh = !this.files.has(path) && !this.binaries.has(path)
     this.binaries.set(path, new Uint8Array(data.slice(0)))
+    this.landed(path, fresh)
   }
 
   async mkdir(path: string): Promise<void> {
@@ -41,26 +82,28 @@ export class FakeAdapter {
 
   async stat(path: string): Promise<{ type: 'file' | 'folder'; size: number } | null> {
     const text = this.files.get(path)
-    if (text !== undefined) return { type: 'file', size: new TextEncoder().encode(text).length }
+    if (text !== undefined) return { type: 'file', size: this.stale.has(path) ? 0 : new TextEncoder().encode(text).length }
     const data = this.binaries.get(path)
-    if (data) return { type: 'file', size: data.length }
-    return this.dirs.has(path) ? { type: 'folder', size: 0 } : null
+    if (data) return { type: 'file', size: this.stale.has(path) ? 0 : data.length }
+    return this.dirs.has(path) ? { type: 'folder', size: 0 } : this.vaultStat(path)
   }
 
   async read(path: string): Promise<string> {
     const text = this.files.get(path)
     if (text === undefined) throw new Error(`ENOENT: ${path}`)
-    return text
+    return this.stale.has(path) ? '' : text
   }
 
   async readBinary(path: string): Promise<ArrayBuffer> {
     const data = this.binaries.get(path) ?? (this.files.has(path) ? new TextEncoder().encode(this.files.get(path)) : undefined)
     if (data === undefined) throw new Error(`ENOENT: ${path}`)
-    return data.slice().buffer
+    return this.stale.has(path) ? new ArrayBuffer(0) : data.slice().buffer
   }
 
   async write(path: string, data: string): Promise<void> {
+    const fresh = !this.files.has(path) && !this.binaries.has(path)
     this.files.set(path, data)
+    this.landed(path, fresh)
   }
 
   async append(path: string, data: string): Promise<void> {
@@ -70,6 +113,7 @@ export class FakeAdapter {
   async remove(path: string): Promise<void> {
     this.files.delete(path)
     this.binaries.delete(path)
+    this.stale.delete(path)
   }
 
   async list(path: string): Promise<{ files: string[]; folders: string[] }> {
@@ -93,7 +137,10 @@ export class FakeAdapter {
 }
 
 export class FakeVault {
-  readonly adapter = new FakeAdapter()
+  readonly adapter = new FakeAdapter(
+    (path) => this.statOf(path),
+    () => this.faults
+  )
   readonly configDir = '.obsidian'
   private readonly entries = new Map<string, TAbstractFile>()
   private readonly contents = new Map<string, string>()
@@ -101,6 +148,13 @@ export class FakeVault {
   private readonly binaries = new Map<string, Uint8Array>()
   private readonly listeners = new Map<string, Set<Listener>>()
   private clock = 1_000
+  /** Android's fault, for the files written new through the vault (`androidFaults`). */
+  private faults: AndroidFaults | null = null
+  /** Files that read as empty - size 0 - until written over. */
+  private readonly stale = new Set<string>()
+  private readonly made = new Map<string, number>()
+  /** How many files Android's fault hit in this vault, for a suite to say. */
+  faultsHit = 0
 
   constructor(initial: Record<string, string | Uint8Array> = {}) {
     for (const [path, content] of Object.entries(initial)) {
@@ -167,6 +221,8 @@ export class FakeVault {
   }
 
   private setText(file: TFile, text: string, options?: WriteOptions): void {
+    // Written over: Android's fault ends.
+    this.stale.delete(file.path)
     this.contents.set(file.path, text)
     this.binaries.delete(file.path)
     this.clock += 1
@@ -179,10 +235,36 @@ export class FakeVault {
       this.setText(file, new TextDecoder('utf-8', { ignoreBOM: true }).decode(data), options)
       return
     }
+    this.stale.delete(file.path)
     this.contents.delete(file.path)
     this.binaries.set(file.path, new Uint8Array(data))
     this.clock += 1
     file.stat = { ctime: options?.ctime ?? (file.stat.ctime || this.clock), mtime: options?.mtime ?? this.clock, size: data.length }
+  }
+
+  /** Android's fault from now on (`AndroidFaults`), for the files written new through the vault and its adapter. */
+  androidFaults(faults: AndroidFaults | null): void {
+    this.faults = faults
+  }
+
+  /** What an adapter's `stat` says of a path of the vault. */
+  private statOf(path: string): { type: 'file' | 'folder'; size: number } | null {
+    const entry = this.entries.get(path)
+    if (entry instanceof TFolder) return { type: 'folder', size: 0 }
+    return entry instanceof TFile ? { type: 'file', size: entry.stat.size } : null
+  }
+
+  /** A file just written new, which Android may report as empty: by chance (`faults`), or because a test says so. */
+  private madeNew(file: TFile, stale?: boolean): void {
+    const count = (this.made.get(file.path) ?? 0) + 1
+    this.made.set(file.path, count)
+    if (stale ?? faultHits(this.faults, file.path, count)) this.goStale(file)
+  }
+
+  private goStale(file: TFile): void {
+    this.stale.add(file.path)
+    this.faultsHit += 1
+    file.stat = { ...file.stat, size: 0 }
   }
 
   getMarkdownFiles(): TFile[] {
@@ -197,15 +279,21 @@ export class FakeVault {
 
   async readBinary(file: TFile): Promise<ArrayBuffer> {
     if (this.entries.get(file.path) !== file) throw new Error(`ENOENT: ${file.path}`)
+    if (this.stale.has(file.path)) return new ArrayBuffer(0)
     const data = this.binaries.get(file.path) ?? new TextEncoder().encode(this.contents.get(file.path) ?? '')
     return data.slice().buffer
   }
 
   async createBinary(path: string, data: ArrayBuffer, options?: WriteOptions): Promise<TFile> {
+    return this.makeBinary(path, data, options)
+  }
+
+  private async makeBinary(path: string, data: ArrayBuffer, options?: WriteOptions, stale?: boolean): Promise<TFile> {
     if (this.entries.has(path)) throw new Error('File already exists.')
     const parent = parentOf(path)
     if (parent && !(this.entries.get(parent) instanceof TFolder)) throw new Error(`Folder does not exist: ${parent}`)
     const file = this.putBinary(path, new Uint8Array(data), options)
+    this.madeNew(file, stale)
     this.emit('create', file)
     return file
   }
@@ -235,7 +323,7 @@ export class FakeVault {
   async read(file: TFile): Promise<string> {
     const text = this.contents.get(file.path)
     if (text === undefined || this.entries.get(file.path) !== file) throw new Error(`ENOENT: ${file.path}`)
-    return text
+    return this.stale.has(file.path) ? '' : text
   }
 
   async modify(file: TFile, text: string, options?: WriteOptions): Promise<void> {
@@ -245,11 +333,16 @@ export class FakeVault {
   }
 
   async create(path: string, text: string, options?: WriteOptions): Promise<TFile> {
+    return this.make(path, text, options)
+  }
+
+  private async make(path: string, text: string, options?: WriteOptions, stale?: boolean): Promise<TFile> {
     if (this.entries.has(path)) throw new Error('File already exists.')
     // Obsidian refuses to create a file in a folder that does not exist.
     const parent = parentOf(path)
     if (parent && !(this.entries.get(parent) instanceof TFolder)) throw new Error(`Folder does not exist: ${parent}`)
     const file = this.put(path, text, options)
+    this.madeNew(file, stale)
     this.emit('create', file)
     return file
   }
@@ -271,6 +364,7 @@ export class FakeVault {
     this.entries.delete(file.path)
     this.contents.delete(file.path)
     this.binaries.delete(file.path)
+    this.stale.delete(file.path)
     this.emit('delete', file)
   }
 
@@ -281,6 +375,8 @@ export class FakeVault {
     const oldPath = file.path
     const text = this.contents.get(oldPath)
     const data = this.binaries.get(oldPath)
+    // Moving a file does not end Android's fault.
+    if (this.stale.delete(oldPath)) this.stale.add(newPath)
     this.entries.delete(oldPath)
     this.contents.delete(oldPath)
     this.binaries.delete(oldPath)
@@ -299,6 +395,7 @@ export class FakeVault {
     this.entries.delete(file.path)
     this.contents.delete(file.path)
     this.binaries.delete(file.path)
+    this.stale.delete(file.path)
     this.emit('delete', file)
   }
 
@@ -323,6 +420,7 @@ export class FakeVault {
       const data = this.binaries.get(entryPath)
       this.contents.delete(entryPath)
       this.binaries.delete(entryPath)
+      if (this.stale.delete(entryPath)) this.stale.add(target)
       entry.path = target
       entry.name = target.split('/').pop() ?? target
       this.entries.set(target, entry)
@@ -347,6 +445,7 @@ export class FakeVault {
       this.entries.delete(entryPath)
       this.contents.delete(entryPath)
       this.binaries.delete(entryPath)
+      this.stale.delete(entryPath)
       gone.push(entry)
     }
     if (options.filesReported !== false) for (const entry of gone) if (entry instanceof TFile) this.emit('delete', entry)
@@ -360,8 +459,23 @@ export class FakeVault {
 
   // --- test side -------------------------------------------------------------
 
+  /** What the note says - empty while Android's fault hides it, as Obsidian would show it. */
   text(path: string): string | undefined {
-    return this.contents.get(path)
+    const text = this.contents.get(path)
+    return text !== undefined && this.stale.has(path) ? '' : text
+  }
+
+  /** Whether a file reads as empty because of Android's fault. */
+  isStale(path: string): boolean {
+    return this.stale.has(path)
+  }
+
+  /** Android's fault ends by itself: the file reads whole again, without an event. */
+  heal(path: string): void {
+    if (!this.stale.delete(path)) return
+    const entry = this.entries.get(path)
+    const size = this.binaries.get(path)?.length ?? this.contents.get(path)?.length
+    if (entry instanceof TFile && size !== undefined) entry.stat = { ...entry.stat, size }
   }
 
   file(path: string): TFile {
@@ -381,9 +495,17 @@ export class FakeVault {
     await this.modify(this.file(path), text)
   }
 
-  async userCreate(path: string, text: string): Promise<TFile> {
+  /** Another app replacing the file with a new one while Obsidian was not running: new stat, no event - and Android's fault on it. */
+  offlineReplace(path: string, content: string | Uint8Array): void {
+    this.offlineDelete(path)
+    const file = typeof content === 'string' ? this.put(path, content) : this.putBinary(path, content)
+    this.goStale(file)
+  }
+
+  /** A note made by the user - by Obsidian, which Android's fault does not spare either: `stale` says it hits. */
+  async userCreate(path: string, text: string, stale = false): Promise<TFile> {
     this.ensureParents(path)
-    return this.create(path, text)
+    return this.make(path, text, undefined, stale)
   }
 
   /** A change made while Obsidian was closed: new stat, no event. */
@@ -394,7 +516,8 @@ export class FakeVault {
   }
 
   bytes(path: string): Uint8Array | undefined {
-    return this.binaries.get(path)
+    const data = this.binaries.get(path)
+    return data && this.stale.has(path) ? new Uint8Array(0) : data
   }
 
   /** Every file that is not a note, sorted. */
@@ -405,9 +528,9 @@ export class FakeVault {
       .sort()
   }
 
-  async userCreateBinary(path: string, data: Uint8Array): Promise<TFile> {
+  async userCreateBinary(path: string, data: Uint8Array, stale = false): Promise<TFile> {
     this.ensureParents(path)
-    return this.createBinary(path, data.slice().buffer)
+    return this.makeBinary(path, data.slice().buffer, undefined, stale)
   }
 
   async userWriteBinary(path: string, data: Uint8Array): Promise<void> {
@@ -431,6 +554,7 @@ export class FakeVault {
     this.entries.delete(path)
     this.contents.delete(path)
     this.binaries.delete(path)
+    this.stale.delete(path)
   }
 }
 

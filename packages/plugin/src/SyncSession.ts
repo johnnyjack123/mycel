@@ -29,6 +29,7 @@ import { Blobs } from './sync/Blobs.js'
 import { Compactor } from './sync/Compactor.js'
 import { LocalCursor, type LocalStore, type OpenLocalStore } from './sync/DocHandle.js'
 import { DocStore, type DocStoreOptions } from './sync/DocStore.js'
+import { EMPTY_CHECK_MS, EmptyReads } from './sync/EmptyReads.js'
 import type { HistoryStore } from './sync/History.js'
 import { Joining, type JoinHost } from './sync/Joining.js'
 import { Moves, type MovesHost } from './sync/Moves.js'
@@ -75,6 +76,8 @@ export interface SyncTiming {
   indexApplyMs: number
   /** When the connection counts as gone; a desktop's when not given, none at all for null. */
   liveness?: Liveness | null
+  /** How often a file held as read empty is looked at again (`EmptyReads`); a minute when not given. */
+  emptyCheckMs?: number
 }
 
 /**
@@ -191,6 +194,8 @@ export class SyncSession {
   store: DocStore | null = null
   attachmentIndex: AttachmentIndex | null = null
   attachments: AttachmentStore | null = null
+  /** Notes and files that read as empty though they held content, held until they read whole again (invariant 37). */
+  emptyReads: EmptyReads | null = null
   recovery: Recovery | null = null
   contacts: Contacts | null = null
   sharing: Sharing | null = null
@@ -333,6 +338,24 @@ export class SyncSession {
     this.attachmentIndex = attachmentIndex
     const attachments = new AttachmentStore(app, attachmentIndex, state, new Blobs(api, keys), host.attachmentOptions())
     this.attachments = attachments
+    const emptyReads = new EmptyReads({
+      stat: (path) => app.vault.adapter.stat(path),
+      everyMs: host.timing.emptyCheckMs ?? EMPTY_CHECK_MS,
+      recheck: (path, kind) => {
+        if (kind === 'file') {
+          this.attachments?.recheckEmpty(path)
+          return
+        }
+        // A note an editor shows was not bound while it read empty; it may be now.
+        void this.store
+          ?.recheckEmpty(path)
+          .then(() => host.editors.refresh())
+          .catch((error: unknown) => log.warn(`${path}: taking it up again failed`, error))
+      }
+    })
+    this.emptyReads = emptyReads
+    store.watchEmpty(emptyReads)
+    attachments.watchEmpty(emptyReads)
     this.recovery = new Recovery({
       socket,
       store,
@@ -793,6 +816,8 @@ export class SyncSession {
     for (const unwatch of this.unwatchers.splice(0)) unwatch()
     this.recovery?.stop()
     this.recovery = null
+    this.emptyReads?.stop()
+    this.emptyReads = null
     this.sharing?.stop()
     await this.folders?.stop()
     this.folders = null

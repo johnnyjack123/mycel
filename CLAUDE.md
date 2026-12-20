@@ -438,6 +438,23 @@ someone's notes. Treat them as rules, not preferences.
     (invariant 34). Its record (`settings.disconnecting`) is written before anything goes and leaves
     last, with the settings: a start that finds it finishes it before anything syncs. What was not
     sent the window says first (`SyncSession.notYetSent`), since from then on it is in the files alone.
+37. **Every write is checked to have landed, and a file that reads as empty where it held content is no edit until
+    shown to be one** (1.1.8). On a phone's shared storage Android reports a file written new as empty now and then -
+    its size 0, its content nothing - for minutes or hours, until something writes it over; moving or touching it does
+    not end it (Obsidian's forum, 2025 and 2026: a cache below Obsidian, reported to Google). Read back meanwhile, a
+    note pulled from the server was emptied on every device and a picture replaced by nothing. So every write of the
+    plugin is followed by a look at its file's size, in the gate (`wholeWrites` in `guard.ts`), and one that left the
+    file empty is made again, three more times, before the write fails as any write that failed: a write added later is
+    covered without a thought, as long as it goes through `app` (invariant 31). A file left at another size was written
+    by someone else meanwhile and is never written over. What someone else wrote new - Obsidian, a plugin, another app -
+    the gate cannot write again: read as empty where this device last agreed on it with content, it is held
+    (`EmptyReads`, `heldEmpty` in `DocStore` and `AttachmentStore`): nothing sent for it, nothing written into it, no
+    editor bound to it, until it reads whole again - looked at by its size every minute - or the person says it is meant
+    to be empty. Never write the known content back into it: what lies behind the emptiness may be newer. A file Obsidian
+    reports written over (a modify event) is emptied, not held: Android's fault is a file written new. What reads whole
+    again and differs from where file and note last agreed is merged without a base (invariant 3): it may be another
+    app's file, never an edit of the note. Every suite meets the fault (`ANDROID_FAULTS` in the harness): with it and
+    without the gate's check, `test:vault` failed in 19 places.
 
 ## Architecture
 
@@ -1273,7 +1290,7 @@ npm run test:server-backup # the whole sync server backed up and restored, with 
 npm run bench          # what a first sync, a restart, typing and a catch-up cost (docs/PERFORMANCE.md) — servers of its own
 # needs a server that lets tests create accounts:
 npm run test:socket    # the encrypted transport, two devices of one account; a network gone without a word (a proxy that swallows everything) noticed and connected again
-npm run test:vault     # three devices + a collaborator: accounts, DocStore, binding, sharing, attachments
+npm run test:vault     # three devices + a collaborator: accounts, DocStore, binding, sharing, attachments, files Android reports as empty held
 npm run test:folders   # a shared folder: its owner, a writer and a reader, devices of each
 ```
 
@@ -1285,6 +1302,10 @@ the host (`SyncHost`) - storage, timings, and the person answering. Wire a new p
 The harness's plugin folder is the real one, `.obsidian/plugins/mycel`, and everything gets the
 adapter behind the gate (`PLUGIN_DIR`, `Device.pluginAdapter`): a folder `plugin` outside
 `.obsidian` let a walk the gate refuses pass every suite and fail on every device (0.9.20).
+And every vault of the harness has Android's fault (1.1.8, invariant 37; `ANDROID_FAULTS`, the fake vault's
+`androidFaults`): one file in twenty written new, chosen by device, path and how often it was made, reads as empty until
+written over - far more often than on a phone, so that whatever the plugin writes meets it in every run, whoever added
+the write. `MYCEL_ANDROID_EMPTY=0` turns it off, a share turns it up; `offlineReplace` and `heal` let a test hold one.
 `test:recovery` starts the server in-process (`startServer` in
 `server/src/server.ts`) so it can stop it, take its data away or restore an old
 copy, and start it again on the same port.
@@ -1435,11 +1456,12 @@ gone, a laptop asleep and a phone in the background (in `test:socket` a proxy sw
   only about the settings its `.env` lacks; a release's notes list the samples' keys new since the release before
   (`settings.mjs notes`, the publish job), so a setting missing from its sample would never be announced. The image's
   tag is a setting too (`MYCEL_TAG`, `MYCEL_BACKUP_TAG`).
-- **Android reports a file just made as empty, now and then** (1.1.7): on a phone's shared storage a file Obsidian has
-  just created can show a size of 0 - and read as empty - for minutes or hours, about one in a hundred to a thousand,
-  while one written over comes out whole (Obsidian's forum, 2026). A check right after writing must allow for it
-  (`BackupStore.writeWhole` writes again): the copy before connecting failed on a phone on it. Whether the sync's own new
-  notes and files meet it is open (`docs/PROGRESS.md`, known issues).
+- **Android reports a file just made as empty, now and then** (1.1.7; invariant 37 since 1.1.8): on a phone's shared
+  storage a file just created can show a size of 0 - and read as empty - for minutes or hours, about one in twenty to one
+  in a thousand depending on the phone, while one written over comes out whole (Obsidian's forum, 2025 and 2026; a vault
+  in Obsidian's app storage is spared, by two reports). The copy before connecting failed on it on a phone (1.1.7). Never
+  write around the gate, which writes such a file again, and never take a file read as empty for an edit without asking
+  `EmptyReads`.
 - **A phone stacks a setting's name and control in a column**: a flex basis given there in a length is a height (the
   setup guide's fields stood 14em below their names, 1.1.7), and a row of buttons does not wrap unless told to
   (`mycel-wrap-buttons`). Nothing but a phone shows it: the user's iPad and computers showed none of it.

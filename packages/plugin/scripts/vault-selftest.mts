@@ -1754,6 +1754,106 @@ try {
       await L2.shutdown()
     }
   }
+
+  // --- a file that reads as empty though it held content (1.1.8, invariant 37) ---------------
+  // Android reports a file written new as empty now and then. What the plugin writes the gate writes again (every
+  // suite runs with the fault, `ANDROID_FAULTS`); a file another app wrote new reads empty until the fault ends.
+  {
+    const nina = `nina${run}`
+    const note = 'held text\nsecond line\n'
+    const added = `${note}added on N1\n`
+    const picture = binary(37)
+    const N1 = new Device(nina, true, { 'Held/Note.md': note, 'Held/Gone.md': 'meant to go\n', 'Held/Shown.md': 'shown text\n' })
+    const N2 = new Device(nina, false)
+    const held = (path: string): boolean => N2.sync?.emptyReads?.holds(path) === true
+    try {
+      check(await N1.boot(), 'N1 starts')
+      await N1.vault.userCreateBinary('Held/picture.png', picture)
+      check(await N2.boot(), 'N2 starts')
+      check(
+        await eventually(
+          () => N2.vault.text('Held/Note.md') === note && N2.vault.bytes('Held/picture.png')?.length === picture.length && N2.vault.text('Held/Shown.md') === 'shown text\n',
+          15_000
+        ),
+        'N2 has the notes and the picture'
+      )
+      check(await eventually(() => N2.socket?.allSettled() === true, 15_000), 'N2 is settled')
+      await delay(1_200)
+      await N2.shutdown()
+
+      // Written anew by another app while Obsidian was closed - the same note and picture -, and read as empty.
+      N2.vault.offlineReplace('Held/Note.md', note)
+      N2.vault.offlineReplace('Held/picture.png', picture)
+      check(await N2.boot(), 'N2 starts again, its note and picture reading as empty')
+      check(await eventually(() => held('Held/Note.md') && held('Held/picture.png'), 15_000), 'both are held on N2')
+      await delay(1_000)
+      check(N1.vault.text('Held/Note.md') === note, 'the note is not emptied elsewhere', N1.vault.text('Held/Note.md'))
+      check(N1.vault.bytes('Held/picture.png')?.length === picture.length, 'nor the picture', N1.vault.bytes('Held/picture.png')?.length)
+
+      await N1.vault.userWrite('Held/Note.md', added)
+      check(await eventually(() => N2.docText('Held/Note.md') === added, 15_000), 'a change from elsewhere reaches the held note', N2.docText('Held/Note.md'))
+      await delay(500)
+      check(N2.vault.isStale('Held/Note.md'), 'and is not written into its file meanwhile')
+
+      N2.vault.heal('Held/Note.md')
+      N2.vault.heal('Held/picture.png')
+      check(
+        await eventually(() => N2.vault.text('Held/Note.md') === added && !held('Held/Note.md'), 15_000),
+        'read whole again, the note takes the change from elsewhere, nothing doubled',
+        { n1: N1.vault.text('Held/Note.md'), n2: N2.vault.text('Held/Note.md') }
+      )
+      check(await eventually(() => !held('Held/picture.png'), 15_000), 'and the picture is let go')
+      await delay(1_000)
+      check(
+        N1.vault.text('Held/Note.md') === added && N1.vault.bytes('Held/picture.png')?.length === picture.length,
+        'nothing of either changed elsewhere',
+        { note: N1.vault.text('Held/Note.md'), picture: N1.vault.bytes('Held/picture.png')?.length }
+      )
+
+      // Something else behind the emptiness: kept beside the note's text, never in its place.
+      await N2.shutdown()
+      N2.vault.offlineReplace('Held/Note.md', 'what another app wrote\n')
+      check(await N2.boot(), 'N2 starts with another app\'s note reading as empty')
+      check(await eventually(() => held('Held/Note.md'), 15_000), 'it is held')
+      N2.vault.heal('Held/Note.md')
+      const both = (text: string | undefined): boolean => Boolean(text?.includes('what another app wrote') && text.includes('added on N1') && text.includes('held text'))
+      check(
+        await eventually(() => both(N1.vault.text('Held/Note.md')) && both(N2.vault.text('Held/Note.md')), 15_000),
+        'read whole again, what the other app wrote is kept beside the note, everywhere',
+        { n1: N1.vault.text('Held/Note.md'), n2: N2.vault.text('Held/Note.md') }
+      )
+
+      // Shown in an editor while it reads empty: never bound meanwhile, and the empty editor deletes nothing.
+      await N2.shutdown()
+      N2.vault.offlineReplace('Held/Shown.md', 'shown, as the other app wrote it\n')
+      const shown = N2.open('Held/Shown.md')
+      check(await N2.boot(), 'N2 starts with the note shown in an editor, reading as empty')
+      check(await eventually(() => held('Held/Shown.md'), 15_000), 'the note shown is held')
+      await delay(500)
+      check(N2.editors.boundCount() === 0 && N1.vault.text('Held/Shown.md') === 'shown text\n', 'its editor is not bound, and nothing is sent', N1.vault.text('Held/Shown.md'))
+      N2.vault.heal('Held/Shown.md')
+      const shownBoth = (text: string | undefined): boolean => Boolean(text?.includes('shown text') && text.includes('as the other app wrote it'))
+      check(
+        await eventually(() => shownBoth(N1.vault.text('Held/Shown.md')) && shownBoth(shown.text()) && N2.editors.boundCount() === 1, 15_000),
+        'read whole again, the editor binds with both, and so does the other device',
+        { n1: N1.vault.text('Held/Shown.md'), editor: shown.text() }
+      )
+      N2.close(shown)
+
+      // Emptied on purpose outside the editor: held as well, until the person says it is meant to be.
+      await N2.shutdown()
+      N2.vault.offlineWrite('Held/Gone.md', '')
+      check(await N2.boot(), 'N2 starts with a note emptied by another app')
+      check(await eventually(() => held('Held/Gone.md'), 15_000), 'it is held too')
+      check(N1.vault.text('Held/Gone.md') === 'meant to go\n', 'and not emptied elsewhere yet')
+      N2.sync?.emptyReads?.meantEmpty('Held/Gone.md')
+      check(await eventually(() => N1.vault.text('Held/Gone.md') === '', 15_000), 'said to be meant empty, it is emptied everywhere', N1.vault.text('Held/Gone.md'))
+      console.log(`Android's fault hit ${N1.vault.faultsHit + N2.vault.faultsHit} file(s) of N1 and N2`)
+    } finally {
+      await N1.shutdown()
+      await N2.shutdown()
+    }
+  }
 } catch (error) {
   check(false, 'the scenario ran to the end', error instanceof Error ? error.stack : String(error))
 } finally {

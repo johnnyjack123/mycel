@@ -106,7 +106,7 @@ function prepare(device: Device) {
 async function open(device: Device, scope: Scope, marks: Array<{ at: number; label: string }> = []) {
   const prepared = prepare(device)
   const session = await TimeMachineSession.load(scope, prepared.source, prepared.now, {
-    vault: device.vault as never,
+    vault: device.gatedVault as never,
     choice: 'change',
     includeBackups: false,
     fileLimit: Number.POSITIVE_INFINITY,
@@ -115,7 +115,7 @@ async function open(device: Device, scope: Scope, marks: Array<{ at: number; lab
   const sealed = await prepared.seal.seal({ what: 'the test', device: device.username, nonce: lockNonce(), scope })
   const lock = await device.ownLocks.take(device.api, prepared.vaultId, 'preview', sealed, () => undefined)
   await device.shutdown({ keepViews: true })
-  const files = await PastFiles.begin(device.vault as never, device.pluginAdapter as never, PLUGIN_DIR, { scope, lockId: lock.id, vaultId: prepared.vaultId })
+  const files = await PastFiles.begin(device.gatedVault as never, device.pluginAdapter as never, PLUGIN_DIR, { scope, lockId: lock.id, vaultId: prepared.vaultId })
   session.attach(files)
   // What main.ts does with the vault's events while the Time Machine runs.
   const listen = (file: unknown): void => files.noteEvent((file as { path: string }).path)
@@ -770,13 +770,13 @@ try {
     opened.stop()
     // Obsidian closes here: nothing is put back, the journal stays.
     check(await PastFiles.pending(A1.pluginAdapter as never, PLUGIN_DIR), 'a journal waits after a crash')
-    const refused = await PastFiles.begin(A1.vault as never, A1.pluginAdapter as never, PLUGIN_DIR, { scope: null, lockId: null, vaultId: null }).then(
+    const refused = await PastFiles.begin(A1.gatedVault as never, A1.pluginAdapter as never, PLUGIN_DIR, { scope: null, lockId: null, vaultId: null }).then(
       () => null,
       (error: unknown) => error
     )
     check(refused instanceof Error, 'and no other Time Machine opens over it')
     // The next start: before the sync, the past goes back.
-    const resumed = await PastFiles.resume(A1.vault as never, A1.pluginAdapter as never, PLUGIN_DIR)
+    const resumed = await PastFiles.resume(A1.gatedVault as never, A1.pluginAdapter as never, PLUGIN_DIR)
     const report = await resumed?.restore()
     await resumed?.finish()
     if (resumed?.start.lockId && resumed.start.vaultId) await A1.api.releaseVaultLock(resumed.start.vaultId, resumed.start.lockId)

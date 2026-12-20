@@ -74,43 +74,40 @@ try {
     check(folder.startsWith(`${PLUGIN_DIR}/backups/`) && adapter.binaries.has(`${folder}/Deep/er/Note.md`), 'a copy of the vault is made in the plugin folder, behind the gate', folder)
   }
 
-  // --- a copy Android says is empty (1.1.7) ------------------------------------------
+  // --- a copy Android says is empty (1.1.7; written again by the gate since 1.1.8) ----------
   {
     // A file just made on a phone's shared storage is now and then reported empty, while one written over is whole.
-    class StaleAdapter extends FakeAdapter {
-      private readonly stale = new Set<string>()
+    const behindGate = (adapter: InstanceType<typeof FakeAdapter>): unknown =>
+      (gateApp({ vault: { adapter } } as never, PLUGIN_DIR) as unknown as { vault: { adapter: unknown } }).vault.adapter
+    const once = new FakeAdapter(undefined, () => ({ rate: 1, seed: 'copy' }))
+    const copy = await new BackupStore(behindGate(once) as never, PLUGIN_DIR)
+      .copyVault(['Excalidraw/Drawing.excalidraw.svg'], async () => bytes(1, 2, 3).buffer as ArrayBuffer)
+      .catch((error: unknown) => `refused: ${error instanceof Error ? error.message : String(error)}`)
+    const copied = `${copy}/Excalidraw/Drawing.excalidraw.svg`
+    check(
+      !copy.startsWith('refused') && (await once.stat(copied))?.size === 3 && (await once.readBinary(copied)).byteLength === 3,
+      'a copy reported empty right after it was made is written again by the gate, and the copy of the vault goes on',
+      copy
+    )
+    // One the fault never leaves.
+    class NeverWhole extends FakeAdapter {
       writes = 0
-      constructor(private readonly always: boolean) {
-        super()
-      }
       override async writeBinary(path: string, data: ArrayBuffer): Promise<void> {
-        const made = !this.binaries.has(path)
         this.writes += 1
         await super.writeBinary(path, data)
-        if (made || this.always) this.stale.add(path)
-        else this.stale.delete(path)
       }
       override async stat(path: string): Promise<{ type: 'file' | 'folder'; size: number } | null> {
         const stat = await super.stat(path)
-        return stat && this.stale.has(path) ? { ...stat, size: 0 } : stat
+        return stat?.type === 'file' ? { ...stat, size: 0 } : stat
       }
     }
-    const once = new StaleAdapter(false)
-    const copy = await new BackupStore(once as never, PLUGIN_DIR)
+    const never = new NeverWhole()
+    const failed = await new BackupStore(behindGate(never) as never, PLUGIN_DIR)
       .copyVault(['Excalidraw/Drawing.excalidraw.svg'], async () => bytes(1, 2, 3).buffer as ArrayBuffer)
       .catch((error: unknown) => `refused: ${error instanceof Error ? error.message : String(error)}`)
     check(
-      !copy.startsWith('refused') && once.writes === 2 && once.binaries.get(`${copy}/Excalidraw/Drawing.excalidraw.svg`)?.length === 3,
-      'a copy reported empty right after it was made is written again, and the copy of the vault goes on',
-      { copy, writes: once.writes }
-    )
-    const never = new StaleAdapter(true)
-    const failed = await new BackupStore(never as never, PLUGIN_DIR)
-      .copyVault(['Excalidraw/Drawing.excalidraw.svg'], async () => bytes(1, 2, 3).buffer as ArrayBuffer)
-      .catch((error: unknown) => `refused: ${error instanceof Error ? error.message : String(error)}`)
-    check(
-      failed === 'refused: Excalidraw/Drawing.excalidraw.svg was not copied whole: 0 of 3 bytes after 3 tries' && never.writes === 3,
-      'one that never holds all of it stops the copy after three tries, naming both sizes',
+      failed.startsWith('refused: Excalidraw/Drawing.excalidraw.svg was not copied whole: ') && failed.includes('nothing of the 3 bytes') && never.writes === 4,
+      'one that never holds all of it stops the copy after writing it four times, naming its size',
       { failed, writes: never.writes }
     )
     check(Array.from(never.binaries.keys()).length === 0, 'and the copy cut short is cleared away', Array.from(never.binaries.keys()))
