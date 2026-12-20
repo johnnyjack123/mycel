@@ -1513,7 +1513,9 @@ async function rejects(task: () => Promise<unknown>): Promise<boolean> {
   )
 
   // What a canvas both changed is merged against: the version both were made from, or none (1.1.6).
-  const bases: Array<[string, { hash: string; prev?: string; parent?: string; holds?: string[] } | undefined, { hash: string; prev?: string }, string | null]> = [
+  const bases: Array<[string, { hash: string; prev?: string; parent?: string; holds?: string[] } | undefined, { hash: string; prev?: string; holds?: string[] }, string | null]> = [
+    ["the list's version is a merge that holds what this vault agreed on, made from another side", { hash: 'm', parent: 'p', holds: ['p', 'o'] }, { hash: 'f', prev: 'n', holds: ['n', 'm', 'o'] }, 'm'],
+    ["the list's version holds versions, none this vault agreed on", { hash: 'b', prev: 'a' }, { hash: 'd', prev: 'c', holds: ['c', 'x'] }, null],
     ['two merged the same two versions, each from its own side', { hash: 'm', prev: 'p', holds: ['p', 'o', 'a'] }, { hash: 'n', prev: 'o' }, 'o'],
     ["the list's version replaced what this vault agreed on", { hash: 'a' }, { hash: 'c', prev: 'a' }, 'a'],
     ['this vault and someone else replaced the same version, and theirs stayed in the list', { hash: 'b', prev: 'a' }, { hash: 'c', prev: 'a' }, 'a'],

@@ -26,11 +26,17 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
     window's lists no longer scroll inside the scrolling window. Windows drawn only in parts until the phone was turned,
     Obsidian's own settings with them, are the phone's WebView not drawing, not a layout of ours: open, in
     `docs/PROGRESS.md`.
+  - **Found by CI on this branch, 1.1.6's**: with every device running, a reader met the two writers' merges one after
+    the other - the second made from the first one's other side - and kept their own canvas as a second file, their
+    card in it. Merged against the version both were made from (`mergeBase`) had found none: the list's version named
+    neither what the reader agreed on nor anything it held as the one it replaced. It names what it holds, though, and
+    what the reader agreed on is among them - the reader's version is merged against that now (`docs/PHASE4.md`).
   - **Checked by** `test:join` (a copy reported empty right after it was made is written again and the copy of the vault
     goes on; one that never holds all of it stops it after three tries, naming both sizes, and is cleared away) and
     `test:sync` (the joining window: every pair two before anything is said, one said the same that differs counted as
-    one that differs - in what taking the server's version says too -, an identical one as alike, undecided again two).
-    How it looks on a phone only a phone shows.
+    one that differs - in what taking the server's version says too -, an identical one as alike, undecided again two),
+    `test:merge` (the merge base of a list's version that holds what this vault agreed on, and of one that holds others)
+    and `test:folders`, four runs here after the fix, the canvas clean in each (the reader's round failed once in CI before it). How it looks on a phone only a phone shows.
 - **1.1.6** (2026-12-19, branch `feat/shared-canvas-merge`) - **A canvas of a shared note or a shared folder is merged
   too**, asked for by the user, someone else's time for the later of two changes to one field accepted: changed in this
   vault and in the note's or folder's list since both agreed, it is merged by 1.1.4's rules against the version both

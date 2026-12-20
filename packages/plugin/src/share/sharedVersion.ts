@@ -60,12 +60,19 @@ export function versionStep(here: string, base: { hash: string; prev?: string } 
  * agreed on; the version this vault's replaced in the list, when someone put theirs in at the same moment and theirs
  * stayed; or the one the list's version this vault took had replaced, when someone else's set at the same moment comes
  * in after it - or any version this vault's is known to hold (`holds`): two devices that merged the same two versions,
- * each as its own and the other's, made two files alike but for the order of their cards. Null when nobody knows - no
- * base, or the list's version came from elsewhere -, and both are kept as two files.
+ * each as its own and the other's, made two files alike but for the order of their cards. Failing that, what this vault
+ * agreed on when the list's version holds it: a merge of it and someone else's (1.1.7) - a reader, who never puts a version
+ * in, met two writers' merges one after the other, the second made from the first's other side, and kept two files. Null
+ * when nobody knows - no base, or the list's version came from elsewhere -, and both are kept as two files.
  */
-export function mergeBase(base: { hash: string; prev?: string; parent?: string; holds?: string[] } | undefined, listed: { hash: string; prev?: string }): string | null {
-  if (!base || listed.prev === undefined) return null
-  if (listed.prev === base.hash || listed.prev === base.prev || listed.prev === base.parent || (base.holds ?? []).includes(listed.prev)) return listed.prev
+export function mergeBase(
+  base: { hash: string; prev?: string; parent?: string; holds?: string[] } | undefined,
+  listed: { hash: string; prev?: string; holds?: string[] }
+): string | null {
+  if (!base) return null
+  const { prev } = listed
+  if (prev !== undefined && (prev === base.hash || prev === base.prev || prev === base.parent || (base.holds ?? []).includes(prev))) return prev
+  if ((listed.holds ?? []).includes(base.hash)) return base.hash
   return null
 }
 
