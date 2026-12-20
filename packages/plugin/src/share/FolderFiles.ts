@@ -46,6 +46,15 @@ function baseName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1)
 }
 
+/** The versions a decision about a canvas weighed, by the first letters of their hashes: no text, and it tells the race. */
+function versionsText(here: string, base: SharedBase | undefined, listed: FolderFile, had: boolean): string {
+  const short = (hash: string | undefined): string => (hash === undefined ? '-' : hash.slice(0, 8))
+  const list = (hashes: string[] | undefined): string => (hashes ?? []).map(short).join(',')
+  const agreed = base ? `${short(base.hash)} (prev ${short(base.prev)}, parent ${short(base.parent)}, holds ${list(base.holds)})` : 'none'
+  const holds = Array.isArray(listed.holds) ? list(listed.holds.filter((held): held is string => typeof held === 'string')) : ''
+  return `here ${short(here)}, agreed ${agreed}, the folder's ${short(listed.hash)} (prev ${short(typeof listed.prev === 'string' ? listed.prev : undefined)}, holds ${holds}), had before: ${had ? 'yes' : 'no'}`
+}
+
 /** A base with the write to the folder's document it agrees with, where the document names one. */
 function withWrite(base: SharedBase, write: FolderWrite | undefined): SharedBase {
   return write ? { ...base, write } : base
@@ -279,6 +288,9 @@ export class FolderFiles {
     const agree = (): void => this.attachments.setFolderBase(folderId, file, agreed())
     const had = this.attachments.hadBefore(local.fileId, listed.hash) || (base?.holds ?? []).includes(listed.hash)
     const next = versionStep(now.hash, base, listed, had)
+    if (isCanvasPath(now.path) && base?.hash !== listed.hash && (next.step === 'agree' || next.step === 'adopt' || next.step === 'wait')) {
+      log.info(`${now.path}: ${next.step} ${write ? 'by a writer' : 'by a reader'} - ${versionsText(now.hash, base, listed, had)}`)
+    }
     switch (next.step) {
       case 'agree':
         agree()
@@ -307,6 +319,7 @@ export class FolderFiles {
         const merged = from.length > 0 && isCanvasPath(now.path) ? await this.attachments.mergeShared(local.fileId, listed, room, from) : null
         if (merged?.kind === 'moved') return
         if (merged?.kind === 'merged') {
+          log.info(`${now.path}: merged ${write ? 'by a writer' : 'by a reader'} - ${versionsText(now.hash, base, listed, had)}`)
           agree()
           if (write && merged.hash !== listed.hash) await this.publish(folderId, fi, local.fileId, listed.path, listed.hash, now.hash)
           if (merged.conflicts > 0) {
@@ -314,6 +327,7 @@ export class FolderFiles {
           }
           return
         }
+        if (isCanvasPath(now.path)) log.info(`${now.path}: kept twice ${write ? 'by a writer' : 'by a reader'} - ${versionsText(now.hash, base, listed, had)}`)
         await this.keepAside(local.fileId, listed, room, mount)
         agree()
       }
