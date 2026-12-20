@@ -68,10 +68,17 @@ export function versionStep(here: string, base: { hash: string; prev?: string } 
  * has: a version only named, as replaced or held, may never have reached this vault's store, and a reader kept two files
  * when the base it took could not be had (1.1.7). Empty when nobody knows - no base, or the list's version came from
  * elsewhere -, and both are kept as two files.
+ *
+ * A list's version this file had before (`had`) is merged only against the version its writer made it from: against
+ * any other, what both have would come twice (the lines of a card both changed, kept one under the other). Against that
+ * one it is a merge as any other (1.1.7): two writers who merged the same two versions, each as its own and the other's,
+ * each took the other's in again, one got its own back and put it in made from the other's - and a reader that had taken
+ * in both kept two files.
  */
 export function mergeBases(
   base: { hash: string; prev?: string; parent?: string; holds?: string[] } | undefined,
-  listed: { hash: string; prev?: string; holds?: string[] }
+  listed: { hash: string; prev?: string; holds?: string[] },
+  had = false
 ): string[] {
   if (!base) return []
   const { prev } = listed
@@ -82,6 +89,7 @@ export function mergeBases(
   if (prev !== undefined && prev === base.hash) add(prev)
   if ((listed.holds ?? []).includes(base.hash)) add(base.hash)
   if (prev !== undefined && (prev === base.prev || prev === base.parent || (base.holds ?? []).includes(prev))) add(prev)
+  if (had) return prev !== undefined && found.includes(prev) ? [prev] : []
   return found
 }
 

@@ -1507,9 +1507,9 @@ export class AttachmentStore {
   async mergeShared(fileId: string, source: SharedAttachment, room: string, bases: string[]): Promise<SharedMerge> {
     const entry = this.index.entry(fileId)
     if (!entry || entry.deletedAt || !isCanvasPath(entry.path)) return { kind: 'cannot' }
-    // The list names a version this file had before: merged against an older one, what both have would come twice
-    // (the lines of a card both changed, kept one under the other).
-    if (this.index.replaced(fileId, source.hash)) {
+    // The list names a version this file had before: merged against anything but the one it was made from, what both
+    // have would come twice (the lines of a card both changed, kept one under the other; `mergeBases`).
+    if (this.index.replaced(fileId, source.hash) && (bases.length === 0 || bases.some((base) => base !== source.prev))) {
       log.info(`${entry.path}: changed here and in a share, whose version this file had before - not merged`)
       return { kind: 'cannot' }
     }

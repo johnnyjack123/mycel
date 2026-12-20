@@ -1376,6 +1376,9 @@ try {
         await delay(500)
         const holdA = holdPushes(A, 'doc:')
         const holdC = holdPushes(C, 'doc:')
+        // A's other device takes A's version from the vault index and puts it into the note too: let through, it reached C
+        // before C's own did, now and then, and C saw it (CI, 1.1.7).
+        const holdB = holdPushes(B, 'doc:')
         const byA = binary(73, 2_300)
         const byC = binary(79, 2_400)
         await A.vault.userWriteBinary('Assets/diagram.png', byA)
@@ -1387,6 +1390,7 @@ try {
         )
         holdA()
         holdC()
+        holdB()
         const versions = (device: Device, prefix: string): Uint8Array[] =>
           device.vault
             .attachmentPaths()

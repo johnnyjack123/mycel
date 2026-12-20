@@ -1534,6 +1534,12 @@ async function rejects(task: () => Promise<unknown>): Promise<boolean> {
   )
   const tried = mergeBases({ hash: 'm', parent: 'p', holds: ['p', 'o'] }, { hash: 'f', prev: 'o', holds: ['o', 'm'] })
   check(tried.join() === 'm,o', 'and every other version both were made from after it, to try when the first cannot be had', tried)
+  // Two writers' merges of the same two versions, alike but for their cards' order: the reader took in W, then B, and
+  // agreed on B; W's writer merged B into W, got W back and put it in made from B.
+  const back = mergeBases({ hash: 'B', parent: 'P', holds: ['P', 'O'] }, { hash: 'W', prev: 'B', holds: ['B', 'P'] }, true)
+  check(back.join() === 'B', 'a version this file had before is merged against the one its writer made it from', back)
+  const older = mergeBases({ hash: 'B', parent: 'P', holds: ['P', 'O'] }, { hash: 'W', prev: 'X', holds: ['B', 'P'] }, true)
+  check(older.length === 0, 'and against no other: what both have would come twice', older)
 }
 
 // --- renames from other devices, in rounds (invariant 27) ------------------------------------
