@@ -183,6 +183,12 @@ export const DEFAULT_SETTINGS: MycelSettings = {
 
 /** Where a phone starts: its storage and data plan are not a desktop's. */
 export const MOBILE_DOWNLOAD_LIMIT_MB = 10
+/**
+ * The notes a phone holds open (1.1.8). Every note syncs whether it is open or not (0.9.2); open ones only save opening
+ * one again when it changes. A phone joining a vault opened every note both sides had, to compare it, and held the last
+ * 500 open afterwards - a database and a document each, in a WebView that then drew windows only in parts.
+ */
+export const MOBILE_LOADED_DOCUMENTS = 50
 
 /** Signed out, the account box leads to one of these forms, each a screen of its own. */
 type Screen = 'overview' | 'sign-in' | 'create' | 'recover'
@@ -1399,7 +1405,7 @@ export class MycelSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName('Documents kept in memory')
       .setDesc(
-        'Notes held open at once. Every note stays live whatever it says: one beyond it is watched, and opened for a moment when another device changes it. Lower it on mobile to save memory.'
+        'Notes held open at once. Every note stays live whatever it says: one beyond it is watched, and opened for a moment when another device changes it. A phone starts at 50, to save memory.'
       )
       .addText((text) =>
         text.setValue(String(settings.maxLoadedDocuments)).onChange(async (value) => {

@@ -101,7 +101,7 @@ import { ReviewListModal, ReviewModal } from './history/ReviewModal'
 import type { VaultIndex } from './sync/VaultIndex'
 import { DESKTOP_LIVENESS, PHONE_LIVENESS, type SocketStatus, type VaultSocket } from './sync/VaultSocket'
 import { LockSeal, OwnLocks, inLockScope, lockNonce, type LockPurpose, type LockScope } from './sync/VaultLock'
-import { MycelSettingTab, DEFAULT_SETTINGS, MOBILE_DOWNLOAD_LIMIT_MB, type MycelSettings } from './settings'
+import { MycelSettingTab, DEFAULT_SETTINGS, MOBILE_DOWNLOAD_LIMIT_MB, MOBILE_LOADED_DOCUMENTS, type MycelSettings } from './settings'
 import { defaultDeviceName, deviceWords } from './device'
 import { CarriedTexts, SyncSession, type AccountNoticeKind, type SyncHost, type SyncTiming } from './SyncSession'
 import { log, withSummary } from './log'
@@ -779,6 +779,10 @@ export default class MycelPlugin extends Plugin {
       if (typeof value === typeof DEFAULT_SETTINGS[key]) (settings as Record<string, unknown>)[key] = value
     }
     if (stored.attachmentDownloadLimitMb === undefined && Platform.isMobile) settings.attachmentDownloadLimitMb = MOBILE_DOWNLOAD_LIMIT_MB
+    // 500 is the default every phone stored before 1.1.8, whole with the rest of the settings - nobody chose it there.
+    if ((stored.maxLoadedDocuments === undefined || stored.maxLoadedDocuments === DEFAULT_SETTINGS.maxLoadedDocuments) && Platform.isMobile) {
+      settings.maxLoadedDocuments = MOBILE_LOADED_DOCUMENTS
+    }
     const marker = stored.disconnecting as { keepCopies?: unknown; vaultIds?: unknown } | null | undefined
     if (marker !== null && marker !== undefined) {
       // Unreadable, it is still a disconnect under way: carried on, keeping what it is unsure of.
@@ -1633,7 +1637,10 @@ export default class MycelPlugin extends Plugin {
       setupShown: this.settings.setupShown,
       deviceId: toHex(randomBytes(8))
     }
-    if (Platform.isMobile) fresh.attachmentDownloadLimitMb = MOBILE_DOWNLOAD_LIMIT_MB
+    if (Platform.isMobile) {
+      fresh.attachmentDownloadLimitMb = MOBILE_DOWNLOAD_LIMIT_MB
+      fresh.maxLoadedDocuments = MOBILE_LOADED_DOCUMENTS
+    }
     return fresh
   }
 

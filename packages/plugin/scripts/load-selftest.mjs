@@ -460,6 +460,36 @@ if (exported) {
     globalThis.window.indexedDB = savedWindow.indexedDB
   }
 
+  // What a phone starts from (1.1.8): fewer notes held open, as fewer files downloaded. Every phone stored the old 500
+  // with the rest of its settings without anyone choosing it; a number someone typed stays, and a desktop keeps 500.
+  try {
+    const settingsOf = async (stored, mobile) => {
+      obsidian.Platform.isMobile = mobile
+      const instance = new PluginClass()
+      instance.loadData = async () => ({ deviceId: 'device', ...stored })
+      await instance.loadSettings()
+      return instance.settings
+    }
+    const phone = await settingsOf({ maxLoadedDocuments: 500 }, true)
+    const fresh = await settingsOf({}, true)
+    const typed = await settingsOf({ maxLoadedDocuments: 120, attachmentDownloadLimitMb: 25 }, true)
+    const desktop = await settingsOf({ maxLoadedDocuments: 500 }, false)
+    check(
+      phone.maxLoadedDocuments === 50 && fresh.maxLoadedDocuments === 50 && fresh.attachmentDownloadLimitMb === 10,
+      'a phone holds 50 notes open, also one that stored the old 500, and downloads files up to 10 MB',
+      { phone: phone.maxLoadedDocuments, fresh: fresh.maxLoadedDocuments, files: fresh.attachmentDownloadLimitMb }
+    )
+    check(
+      typed.maxLoadedDocuments === 120 && typed.attachmentDownloadLimitMb === 25 && desktop.maxLoadedDocuments === 500,
+      'what someone typed on a phone stays, and a desktop keeps 500',
+      { typed: typed.maxLoadedDocuments, files: typed.attachmentDownloadLimitMb, desktop: desktop.maxLoadedDocuments }
+    )
+  } catch (error) {
+    check(false, "a phone's settings", error?.stack ?? String(error))
+  } finally {
+    obsidian.Platform.isMobile = false
+  }
+
   // A vault deleted on the server (0.9.40): the device looks signed out while it keeps that account's session, keys
   // and all, for the card's "Take it back". A start must not unlock it: with no token in the settings the server
   // refuses, and the refusal forgets the keys. Told the vault is back, the kept session syncs again; its time over,
