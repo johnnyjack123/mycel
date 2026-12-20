@@ -308,8 +308,9 @@ async function backUp(dataDir = data): Promise<Report | undefined> {
   const before = reports(dataDir).at(-1)?.at ?? 0
   const asked = await mycel(['backup', 'now'], dataDir)
   if (asked.code !== 0) throw new Error(`asking for a backup failed: ${asked.out}`)
-  // Never the one from before: nothing new is its own answer.
-  return (await eventually(() => (reports(dataDir).at(-1)?.at ?? 0) > before, 30_000)) ? reports(dataDir).at(-1) : undefined
+  // Never the one from before: nothing new is its own answer. And the first one after it, not the newest: with the clock
+  // moved on a run the schedule made due can follow right behind, and found the week's checks done (CI, 1.1.8).
+  return (await eventually(() => (reports(dataDir).at(-1)?.at ?? 0) > before, 30_000)) ? reports(dataDir).find((report) => report.at > before) : undefined
 }
 const settled = async (): Promise<void> => {
   for (const device of devices) await device.store?.whenAllSent(10_000)

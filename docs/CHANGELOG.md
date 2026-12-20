@@ -42,6 +42,9 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
     `test:link`, `test:security` and `test:socket` all pass here; the audits and the backups in CI. `test:timemachine`
     failed at first: it handed the Time Machine the vault past the gate, as the plugin never does, and *Abort* could not put
     back a file the fault hit. It gets the vault behind the gate now (`Device.gatedVault`).
+  - **A test made certain**, found by CI on `main`: `test:server-backup` asked for a backup a week on and took the
+    newest report once one came - a run the moved clock had made due followed 0.7 s behind, found the week's checks done,
+    and "a week on, another share starts the parts again" saw none. It takes the first report after asking now.
 - **1.1.7** (2026-12-20, branch `fix/phone-setup`) - **Found by the user setting up an Android phone** with 1.1.1 from
   the directory:
   - **The copy before connecting failed**, "Excalidraw/Alphastrahlung.excalidraw.svg was not copied whole", and nothing
