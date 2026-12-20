@@ -1,6 +1,6 @@
 import { TFile, getLinkpath, type App } from 'obsidian'
 import { Notice } from '../notices.js'
-import { mergeCanvas, pathKey, type AttachmentEntry, type AttachmentVersion, type SharedAttachment } from '@mycel/shared'
+import { isCanvasPath, mergeCanvas, pathKey, type AttachmentEntry, type AttachmentVersion, type SharedAttachment } from '@mycel/shared'
 import { contentHash, type Bytes } from '@mycel/shared/crypto'
 import { ApiError } from '../account/api.js'
 import type { AttachmentIndex, SharedBase } from './AttachmentIndex.js'
@@ -136,6 +136,22 @@ function buffer(data: Bytes): ArrayBuffer {
 function two(value: number): string {
   return value.toString().padStart(2, '0')
 }
+
+/** A canvas's text, or null when it is no UTF-8 - nothing the merge can read. */
+function utf8(data: Bytes): string | null {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(data)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * What became of a canvas this vault and a share both changed (`mergeShared`). `cannot`: nothing to merge by - the
+ * version both were made from cannot be had, or a side is no canvas -, and both are kept as two files; `moved`: it
+ * changed here meanwhile, and the next pass decides anew.
+ */
+export type SharedMerge = { kind: 'merged'; hash: string; conflicts: number } | { kind: 'cannot' } | { kind: 'moved' }
 
 /** `name (conflict 2026-10-10 1432).png`, next to the original. */
 function conflictName(path: string, when: Date, n: number): string {
@@ -1481,6 +1497,57 @@ export class AttachmentStore {
     })
   }
 
+  /**
+   * A canvas this vault and a shared note or folder both changed, merged card by card against `base`, the version
+   * both were made from (`mergeCanvas`, `mergeBase`; 1.1.6) - instead of `keepAsideAndAdopt`. The merge takes the
+   * file on every device of the account, and both versions it came from stay in its version history; whoever writes
+   * then puts it into the list. Of two devices of the account merging at once, both make the same file: the same
+   * three versions and times give the same merge.
+   */
+  async mergeShared(fileId: string, source: SharedAttachment, room: string, base: string): Promise<SharedMerge> {
+    const entry = this.index.entry(fileId)
+    if (!entry || entry.deletedAt || !isCanvasPath(entry.path)) return { kind: 'cannot' }
+    // The list names a version this file had before: merged against an older one, what both have would come twice
+    // (the lines of a card both changed, kept one under the other).
+    if (this.index.replaced(fileId, source.hash)) return { kind: 'cannot' }
+    const mine = entry.hash
+    const holds = (): boolean => {
+      const now = this.index.entry(fileId)
+      return now !== undefined && !now.deletedAt && now.hash === mine
+    }
+    return this.guarded(fileId, (entry.size + source.size) * 2, async () => {
+      if (!holds()) return { kind: 'moved' }
+      // Theirs into this vault's store first: the version history names it (invariant 23).
+      await this.copyIn(source, room)
+      const [mineData, theirsData] = [await this.download(mine), await this.download(source.hash)]
+      let baseData: Bytes
+      try {
+        baseData = await this.download(base)
+      } catch (error) {
+        log.warn(`${entry.path}: changed here and in a share, and the version both were made from cannot be had - both are kept`, error)
+        return { kind: 'cannot' }
+      }
+      const [was, here, there] = [utf8(baseData), utf8(mineData), utf8(theirsData)]
+      // Someone else's word, as the rest of the list's entry: a time that is none counts as the earliest.
+      const theirsAt = typeof source.updatedAt === 'number' && Number.isFinite(source.updatedAt) ? source.updatedAt : 0
+      const result = was !== null && here !== null && there !== null ? mergeCanvas(was, here, there, { mineAt: entry.updatedAt, theirsAt }) : null
+      if (!result) {
+        log.warn(`${entry.path}: changed here and in a share, and one of them is no canvas this can merge - both are kept`)
+        return { kind: 'cannot' }
+      }
+      const data = new TextEncoder().encode(result.text)
+      const hash = await contentHash(data)
+      if (!(await this.blobs.keep(hash))) await this.upload(data, hash)
+      // Changed here meanwhile, on another device of the account: the next pass weighs that.
+      if (!holds()) return { kind: 'moved' }
+      this.index.setMerged(fileId, hash, data.length, { hash: source.hash, size: theirsData.length, since: theirsAt })
+      if (result.conflicts > 0) {
+        log.error(`${entry.path}: changed here and in a share, merged; ${result.conflicts} card(s) changed in the same lines on both keep both versions of those lines`)
+      } else log.info(`${entry.path}: changed here and in a share, merged card by card`)
+      return { kind: 'merged', hash, conflicts: result.conflicts }
+    })
+  }
+
   // --- the trash and earlier versions -------------------------------------------------
 
   /** Files of this vault deleted since `since` whose content the server still keeps, newest first. */
@@ -1627,6 +1694,11 @@ export class AttachmentStore {
     return this.index.entry(fileId)
   }
 
+  /** Whether a content is one this file had before and was replaced here. */
+  hadBefore(fileId: string, hash: string): boolean {
+    return this.index.replaced(fileId, hash)
+  }
+
   /** Which of these contents the server no longer has. */
   missingContents(hashes: string[]): Promise<string[]> {
     return hashes.length === 0 ? Promise.resolve([]) : this.blobs.missing(hashes)
@@ -1747,6 +1819,7 @@ export class AttachmentStore {
     const needed = new Set<string>()
     const expiredFiles: Array<{ fileId: string; hash: string }> = []
     for (const { entry } of this.index.live()) needed.add(entry.hash)
+    for (const hash of this.index.canvasBases()) needed.add(hash)
     for (const { fileId, entry } of this.index.deleted()) {
       if (entry.purgedAt) continue
       // From the later of the delete and this device first seeing it: a deleting device's clock behind purged at once (audit 2, L1).

@@ -3,7 +3,7 @@
 _Last updated: 2026-12-19 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
 1.0.0 was released on 2026-12-05, 1.0.1 for the community directory's review. 0.9 - hardening and the security audits -
 was built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found
-from now on are fixed as they come (the user). Current version: **1.1.5**; released: **1.1.1**, the
+from now on are fixed as they come (the user). Current version: **1.1.6**; released: **1.1.1**, the
 same day as 1.1.0, whose two errors in the directory's review had taken the plugin out of it. A release is made from a
 minor version alone (the user, 2026-12-06; 1.1.1 their exception): the next is 1.2.0, after its audit (`audit-11..HEAD`)
 and the directory's preview scan of its branch._
@@ -87,6 +87,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.7 | 12-08 | Moves nobody saw (`docs/MOVES.md`): a note or file moved while Mycel was not running found by name at every start, held, and asked about - kept here or at the server's place, deleted, or brought back; pairs in the joining window; both last changes shown everywhere. |
 | 1.0.8 | 12-09 | Excluded notes and files listed under This device too, folded per exclusion. |
 | 1.0.9 | 12-10 | Found by the user on an iPad (1.0.1), the cause confirmed with them: the system closed the device's databases while the joining window waited two days, and the device never joined. A lost database is noticed, the sync started anew or a window says to restart Obsidian; a choice carried on keeps its moved pairs; a failed start names its reason. |
+| 1.1.6 | 12-19 | A canvas of a shared note or folder merged too, against the version both were made from; the merge goes back into the list from whoever may write. Writes to a share's list lost to one made at the same moment are made again. |
 | 1.1.5 | 12-19 | Lines added at the same place on both sides are a conflict in the notes' merge - two lines, one under the other, "Compare versions" and a mark in the Time Machine -, no longer one line (`XY`) and no conflict. |
 | 1.1.4 | 12-19 | A canvas changed on two devices merged card by card against the version both agreed on, by the user's rules, instead of kept twice. |
 | 1.1.3 | 12-19 | The backups checked, asked for by the user: a part of each repository read in full every week, in turn, the share set by the user; the decrypted copy hashed while written and read again from the disk; a *Checks* card in *Backups*; a whole server's data looked at after every run, `mycel-backup server-check`; a log per vault and server on the backup server. |
@@ -202,6 +203,9 @@ What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newes
 The user tries 1.0.6 to 1.0.8 on a temporary server of the newest image (`edge`) first, never their productive one
 (2026-12-09). Their productive devices run only the release from the community directory (2026-12-10): 1.0.9 and the
 stages of 1.1 are tried together, before the audit before 1.1.0, so 1.1.0 brings the fixes out soon.
+- **1.1.6:** a canvas in a shared folder, and one a shared note embeds, changed by two people at about the same time
+  (one of them offline for a while, then both online with two devices each): one canvas with both changes for everyone,
+  no `(conflict …)` file; a reader's own card stays with the reader, and the next version of the others is merged into it.
 - **1.1.5:** a note with a line added at its end on another device while it was edited here outside Obsidian (another
   editor, or Obsidian with *Sync this vault* off) the same way, neither line followed by a break: both lines in the note,
   one under the other, a notice, "Compare versions" in its menu, a mark in the Time Machine.
@@ -398,10 +402,15 @@ Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
 - **1.2** (the user, 2026-12-16, in this order):
   - ~~the operator's backup of the whole server~~ - built as 1.1.2 (`docs/SERVERBACKUP.md`);
   - ~~the checks of every backup, and a card that shows them~~ - built as 1.1.3 (the user, 2026-12-19);
-  - ~~merging a canvas three ways~~ - built as 1.1.4 (below, `docs/PHASE4.md`).
+  - ~~merging a canvas three ways~~ - built as 1.1.4 (below, `docs/PHASE4.md`); a shared note's or folder's canvas
+    as 1.1.6 (the user, 2026-12-19).
   Then: the user tries both on the edge server, the audit (`audit-11..HEAD`), the directory's preview scan of the
   release branch, the release. The README says nothing of the server's backup yet: it describes what is released.
 - **Later:**
+  - a canvas in a browser through a link - put off, maybe for good: too rare a case for what it takes (the user,
+    2026-12-19). A read-only view would be our own small one (cards in the page, edges drawn, our Markdown); the library
+    there is (`json-canvas-viewer`) writes its styles into the page and its cards' text as HTML, which the page's policy
+    and "Nothing from a note becomes HTML" refuse. Editing would let guests write files, which links never do (L5);
   - syncing plugins and their settings (direction in CLAUDE.md) - not wanted for now (the user, 2026-12-16);
   - **a comparison on a device already connected** (the user's wish, 2026-12-10; to be designed with them): everything
     only this vault has goes up, everything only the server has comes down, and where the contents differ nothing happens

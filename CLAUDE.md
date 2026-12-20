@@ -209,9 +209,14 @@ someone's notes. Treat them as rules, not preferences.
     version for news and overwrite its own file. Every entry names what it
     replaced (`prev`), every replacement leaves a version record, and
     `AttachmentIndex.replaced` decides: a version that never saw this device's
-    content is a conflict, and both files are kept. The same for a delete. A
+    content is a conflict, and both files are kept (a canvas merged). The same for a delete. A
     shared note's and a shared folder's files decide alike, by one function
-    (`versionStep`, `share/sharedVersion.ts`).
+    (`versionStep`, `share/sharedVersion.ts`). A list's base names the write that put its
+    version there (`SharedBase.write`): nothing is decided against a list that does not
+    hold it yet, and one that holds it and names an older version lost it to a write made
+    at the same moment - a `Y.Map` keeps one of two by client, not by what each knew -,
+    so it is made again; and a version this vault's already holds (`holds`), come back
+    by such a write, is no news: this vault's goes back in (1.1.6).
 25. **A text the document already held is an older copy, never an edit.**
     Obsidian saves a bound editor whenever it likes, so its file lags the
     document, and an editor that let go lags it too. When an editor bound again
@@ -679,10 +684,13 @@ and the server holds immutable blobs of its versions:
 - The device keeps a **base** per file (`StateStore.attachment`: path, mtime,
   size, hash): what file and index last agreed on. Changed here and there, or no
   base, means both are kept as two files (`name (conflict <date time>).ext`) - except a
-  canvas of the vault's own, merged card by card against the agreed version (1.1.4,
-  `mergeCanvas`, `docs/PHASE4.md` "A canvas merged"): text as a note's, both lines kept
-  inside the card where the same line changed twice, anything else changed twice the later
-  change; both versions it came from stay in its version history.
+  canvas, merged card by card against the agreed version (1.1.4, `mergeCanvas`,
+  `docs/PHASE4.md` "A canvas merged"): text as a note's, both lines kept inside the card
+  where the same line changed twice, anything else changed twice the later change; both
+  versions it came from stay in its version history. A shared note's or folder's canvas
+  that this vault and the list both changed is merged too (1.1.6, `mergeShared`), against
+  the version both were made from (`mergeBase`), and goes back into the list from whoever
+  may write.
 - Remote renames use `vault.rename` (invariant 22); a remote delete trashes only
   an unchanged file whose content the deleter had seen (invariant 24).
 - A per-device download limit (`attachmentDownloadLimitMb`, 10 MB on a phone)

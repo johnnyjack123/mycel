@@ -25,10 +25,15 @@ function entryOf<T extends { path: string }>(value: unknown): T | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value) && typeof (value as { path?: unknown }).path === 'string' ? (value as T) : undefined
 }
 
-/** The write that set an entry as this document has it. */
-function writeOf<T>(map: Y.Map<T>, key: string): FolderWrite | undefined {
+/** The write that set an entry of a map as its document has it - a shared folder's, or a shared note's list of files. */
+export function writeOf<T>(map: Y.Map<T>, key: string): FolderWrite | undefined {
   const item = map._map.get(key)
   return item ? { client: item.id.client, clock: item.id.clock } : undefined
+}
+
+/** Whether the frame that carried a write has reached a document. */
+export function docHolds(doc: Y.Doc, write: FolderWrite): boolean {
+  return Y.getState(doc.store, write.client) > write.clock
 }
 
 export class FolderIndex {
@@ -123,7 +128,7 @@ export class FolderIndex {
 
   /** Whether the frame that carried a write has reached this document. */
   holds(write: FolderWrite): boolean {
-    return Y.getState(this.doc.store, write.client) > write.clock
+    return docHolds(this.doc, write)
   }
 
   /** `local`: the change was made on this device. */

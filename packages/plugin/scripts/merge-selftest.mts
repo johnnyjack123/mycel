@@ -19,7 +19,7 @@ import { hashWasmArgon2id } from '../src/account/argon2.js'
 import { Replay } from '../src/history/RoomHistory.js'
 import { additiveEdits, baselessMerge, reconcile } from '../src/sync/Reconciler.js'
 import { idsAt, linksIn, linksNear, touchedBy, touches } from '../src/share/links.js'
-import { versionStep } from '../src/share/sharedVersion.js'
+import { HELD, mergeBase, versionStep, versionsHeld } from '../src/share/sharedVersion.js'
 import { besides, numbered, renameInRounds } from '../src/sync/renames.js'
 import { deletedVaultVerdict, parseDeletedVault } from '../src/account/deletedVault.js'
 import { logEntries } from '../src/log.js'
@@ -1470,13 +1470,14 @@ async function rejects(task: () => Promise<unknown>): Promise<boolean> {
 
 // --- a shared file's version: the decision of a shared note and a shared folder alike ---------
 {
-  const step = (here: string, base: { hash: string; prev?: string } | undefined, listed: { hash: string; prev?: string }): string => {
-    const next = versionStep(here, base, listed)
+  const step = (here: string, base: { hash: string; prev?: string } | undefined, listed: { hash: string; prev?: string }, had = false): string => {
+    const next = versionStep(here, base, listed, had)
     return next.step === 'publish' ? `publish:${next.prev}` : next.step
   }
   const cases: Array<[string, string, { hash: string; prev?: string } | undefined, { hash: string; prev?: string }, string]> = [
     ['the list names what is here', 'b', { hash: 'a' }, { hash: 'b' }, 'agree'],
     ["this vault's newer version is on its way into the list", 'b', { hash: 'b', prev: 'a' }, { hash: 'a' }, 'wait'],
+    ['someone put the version this vault replaced back, knowing it', 'b', { hash: 'b', prev: 'a' }, { hash: 'a', prev: 'b' }, 'adopt'],
     ["unchanged here, and the list's version replaced it", 'a', { hash: 'a' }, { hash: 'b', prev: 'a' }, 'adopt'],
     ['no base, but the list replaced exactly what is here', 'a', undefined, { hash: 'b', prev: 'a' }, 'adopt'],
     ['unchanged here, but the list moved past it unknowing', 'a', { hash: 'a' }, { hash: 'c', prev: 'b' }, 'keep-both'],
@@ -1490,6 +1491,42 @@ async function rejects(task: () => Promise<unknown>): Promise<boolean> {
     wrong.length === 0,
     "a shared file's version is taken only when it knew this vault's; otherwise both are kept (invariant 24)",
     wrong.map(([label, here, base, listed]) => `${label}: ${step(here, base, listed)}`)
+  )
+
+  // A version this file had before (`had`), back in the list (1.1.6).
+  const earlier: Array<[string, string, { hash: string; prev?: string }, { hash: string; prev?: string }, string]> = [
+    ['a write made before the merge this vault took, come in after it', 'm', { hash: 'm', prev: 'c' }, { hash: 'a', prev: 'b' }, 'publish:a'],
+    ['and so when this vault changed it since', 'n', { hash: 'm' }, { hash: 'a', prev: 'b' }, 'publish:a'],
+    ['someone put it back knowing what this vault agreed on: as any change', 'm', { hash: 'm' }, { hash: 'a', prev: 'm' }, 'adopt'],
+    ['and knowing it, while this vault changed it since: both kept', 'n', { hash: 'm' }, { hash: 'a', prev: 'm' }, 'keep-both']
+  ]
+  const late = earlier.filter(([, here, base, listed, expected]) => step(here, base, listed, true) !== expected)
+  const many = Array.from({ length: HELD + 4 }, (_, n) => n.toString(16).padStart(4, '0'))
+  check(
+    versionsHeld('ab', ['cd', 'ab', 7, 'not a hash', null], undefined, 'ef').join() === 'ab,cd,ef' && versionsHeld(many).length === HELD,
+    'the versions an entry names as held: hashes only, each once, in order, a few at most'
+  )
+  check(
+    late.length === 0,
+    'a version the file had before, come back into the list by a write that knew neither this vault\'s nor the one it agreed on, is not taken: this vault\'s goes back in',
+    late.map(([label, here, base, listed]) => `${label}: ${step(here, base, listed, true)}`)
+  )
+
+  // What a canvas both changed is merged against: the version both were made from, or none (1.1.6).
+  const bases: Array<[string, { hash: string; prev?: string; parent?: string; holds?: string[] } | undefined, { hash: string; prev?: string }, string | null]> = [
+    ['two merged the same two versions, each from its own side', { hash: 'm', prev: 'p', holds: ['p', 'o', 'a'] }, { hash: 'n', prev: 'o' }, 'o'],
+    ["the list's version replaced what this vault agreed on", { hash: 'a' }, { hash: 'c', prev: 'a' }, 'a'],
+    ['this vault and someone else replaced the same version, and theirs stayed in the list', { hash: 'b', prev: 'a' }, { hash: 'c', prev: 'a' }, 'a'],
+    ["two replaced the same version at once, and the one this vault took first lost to the other's", { hash: 'b', parent: 'a' }, { hash: 'c', prev: 'a' }, 'a'],
+    ["the list's version came from one this vault never had", { hash: 'b', prev: 'a' }, { hash: 'd', prev: 'c' }, null],
+    ['no base', undefined, { hash: 'c', prev: 'a' }, null],
+    ['the list names no version it replaced', { hash: 'a' }, { hash: 'c' }, null]
+  ]
+  const misplaced = bases.filter(([, base, listed, expected]) => mergeBase(base, listed) !== expected)
+  check(
+    misplaced.length === 0,
+    'a canvas changed here and in a share is merged only against a version both were made from',
+    misplaced.map(([label, base, listed]) => `${label}: ${String(mergeBase(base, listed))}`)
   )
 }
 

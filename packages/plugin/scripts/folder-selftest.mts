@@ -4,12 +4,13 @@
 //
 //   PORT=1235 MYCEL_REGISTRATION=open MYCEL_DATA_DIR=<scratch> npm run start:server
 //   npm run test:folders -- ws://localhost:1235
-import { check, delay, Device, eventually, failures, slowed, useServer } from './harness.mjs'
+import { canvasCard, canvasCards, canvasFile, canvasSays, check, delay, Device, eventually, failures, holdPushes, slowed, useServer } from './harness.mjs'
 
 // Imported after the harness set up the DOM.
 const { Notice } = await import('obsidian')
 
 const { docRoom } = await import('@mycel/shared')
+const { contentHash } = await import('@mycel/shared/crypto')
 const { KeyRing } = await import('../src/account/KeyRing.js')
 const { NoteHistory } = await import('../src/history/NoteHistory.js')
 const { UnknownMembersError } = await import('../src/share/Sharing.js')
@@ -369,6 +370,108 @@ try {
     P1.vault.attachmentPaths()
   )
   check(!P1.vault.bytes('Shared/Attachments/pic.png'), 'while a file inside the folder never comes in twice', P1.vault.attachmentPaths())
+
+  // --- a canvas the owner and a writer change at once, and a reader's own change to it (1.1.6) --------------------
+  {
+    const OWNER = 'Projects/X/board.canvas'
+    const MEMBER = 'Shared/X/board.canvas'
+    const copies = (device: Device, folder: string): string[] => device.vault.attachmentPaths().filter((path) => path.startsWith(`${folder}/board (conflict`))
+    /** The folder's base for the canvas in a vault: what it last agreed on, or put into the folder. */
+    const baseOf = (device: Device, path: string): string | undefined => {
+      const link = device.attachments?.fileAt(path)?.entry.folder
+      return link ? device.attachments?.folderBase(link.id, link.file)?.hash : undefined
+    }
+    const start = canvasFile([canvasCard('n0', 'Ideas', 0), canvasCard('n1', 'Plans', 300)])
+    await O1.vault.userCreateBinary(OWNER, start)
+    check(await eventually(() => [P1, P2, Q].every((device) => same(device.vault.bytes(MEMBER), start)), 15_000), 'a canvas in the folder reaches everyone')
+
+    // Neither sees the other's version before putting in its own, each with one device running.
+    await O2.shutdown()
+    await P2.shutdown()
+    const holdOlga = holdPushes(O1, 'fld:')
+    const holdPia = holdPushes(P1, 'fld:')
+    const byOlga = canvasFile([canvasCard('n0', 'Ideas\nby Olga', 0), canvasCard('n1', 'Plans', 300), canvasCard('o1', 'Olga adds', 900)])
+    const byPia = canvasFile([canvasCard('n0', 'Ideas', 0), canvasCard('n1', 'Plans', 600), canvasCard('p1', 'Pia adds', 1200)])
+    await O1.vault.userWriteBinary(OWNER, byOlga)
+    await P1.vault.userWriteBinary(MEMBER, byPia)
+    const [olgaHash, piaHash] = [await contentHash(byOlga), await contentHash(byPia)]
+    check(
+      await eventually(() => baseOf(O1, OWNER) === olgaHash && baseOf(P1, MEMBER) === piaHash, 15_000),
+      'the owner and a writer both put their version of a canvas into the folder, unseen by the other'
+    )
+    holdOlga()
+    holdPia()
+    const both = 'n0:Ideas\nby Olga@0 | n1:Plans@600 | o1:Olga adds@900 | p1:Pia adds@1200'
+    // The reader may have seen one version, then the other, before the merge: merged there as well, its cards the same.
+    check(
+      await eventually(() => {
+        const merged = O1.vault.bytes(OWNER)
+        return canvasSays(merged) === both && same(P1.vault.bytes(MEMBER), merged) && canvasSays(Q.vault.bytes(MEMBER)) === both
+      }, 20_000),
+      "the canvas both changed at once is merged card by card: everyone's has both changes",
+      { olga: canvasSays(O1.vault.bytes(OWNER)), pia: canvasSays(P1.vault.bytes(MEMBER)), quinn: canvasSays(Q.vault.bytes(MEMBER)) }
+    )
+    check((await O2.boot()) && (await P2.boot()), 'their other devices come back')
+    check(
+      await eventually(() => same(O2.vault.bytes(OWNER), O1.vault.bytes(OWNER)) && same(P2.vault.bytes(MEMBER), O1.vault.bytes(OWNER)), 15_000),
+      'and take the merged canvas'
+    )
+    await delay(1_000)
+    check(
+      [O1, O2].every((device) => copies(device, 'Projects/X').length === 0) && [P1, P2, Q].every((device) => copies(device, 'Shared/X').length === 0),
+      'nobody gets a second file',
+      { olga: O1.vault.attachmentPaths(), pia: P1.vault.attachmentPaths(), quinn: Q.vault.attachmentPaths() }
+    )
+
+    // The reader's change stays theirs; the owner's next version is merged into it there.
+    const merged = canvasCards(O1.vault.bytes(OWNER))
+    await Q.vault.userWriteBinary(MEMBER, canvasFile([...merged, canvasCard('q1', 'Quinn adds', 1500)]))
+    await delay(1_500)
+    check(!canvasSays(O1.vault.bytes(OWNER)).includes('q1') && !canvasSays(P1.vault.bytes(MEMBER)).includes('q1'), "a reader's change to the canvas reaches nobody")
+    const again = canvasFile([...merged, canvasCard('o2', 'Olga again', 1800)])
+    await O1.vault.userWriteBinary(OWNER, again)
+    const withQuinn = canvasSays(canvasFile([...merged, canvasCard('o2', 'Olga again', 1800), canvasCard('q1', 'Quinn adds', 1500)]))
+    check(
+      await eventually(() => same(P1.vault.bytes(MEMBER), again) && canvasSays(Q.vault.bytes(MEMBER)) === withQuinn, 15_000),
+      "the owner's next version is merged into the reader's own canvas: both cards there",
+      { quinn: canvasSays(Q.vault.bytes(MEMBER)), pia: canvasSays(P1.vault.bytes(MEMBER)) }
+    )
+    check(copies(Q, 'Shared/X').length === 0, 'with no second file for the reader', Q.vault.attachmentPaths())
+    await delay(1_200)
+    check(!canvasSays(O1.vault.bytes(OWNER)).includes('q1') && same(P1.vault.bytes(MEMBER), again), "and the reader's card still reaches nobody")
+
+    // The same with every device running: each person's other device may take the version from the vault index and put
+    // it into the folder before the first device's write arrives, the canvas is merged - on both sides, as each one's own
+    // and the other's, two files alike but for their cards' order -, and the held writes come in after the merge, where a
+    // Y.Map may keep them. Taken for news, every device that had a merge from someone else made a copy of it. Which of
+    // these happens is timing: what counts is the end.
+    const holdOlgaAgain = holdPushes(O1, 'fld:')
+    const holdPiaAgain = holdPushes(P1, 'fld:')
+    const thirdCards = [canvasCard('o3', 'Olga third', 2100)]
+    const piaCards = [canvasCard('p2', 'Pia again', 2400)]
+    await O1.vault.userWriteBinary(OWNER, canvasFile([...canvasCards(again), ...thirdCards]))
+    await P1.vault.userWriteBinary(MEMBER, canvasFile([...canvasCards(again), ...piaCards]))
+    const all = canvasSays(canvasFile([...canvasCards(again), ...thirdCards, ...piaCards]))
+    await delay(4_000)
+    holdOlgaAgain()
+    holdPiaAgain()
+    const withAll = canvasSays(canvasFile([...canvasCards(again), ...thirdCards, ...piaCards, canvasCard('q1', 'Quinn adds', 1500)]))
+    const level = (): boolean => {
+      const canvas = O1.vault.bytes(OWNER)
+      return canvasSays(canvas) === all && [O2.vault.bytes(OWNER), P1.vault.bytes(MEMBER), P2.vault.bytes(MEMBER)].every((other) => same(other, canvas)) && canvasSays(Q.vault.bytes(MEMBER)) === withAll
+    }
+    check(await eventually(level, 30_000), 'with every device running, everyone ends with one canvas holding both changes - the reader with their own card', {
+      olga: canvasSays(O1.vault.bytes(OWNER)),
+      pia: canvasSays(P1.vault.bytes(MEMBER)),
+      quinn: canvasSays(Q.vault.bytes(MEMBER))
+    })
+    await delay(2_000)
+    check(
+      level() && [O1, O2].every((device) => copies(device, 'Projects/X').length === 0) && [P1, P2, Q].every((device) => copies(device, 'Shared/X').length === 0),
+      'and still nobody has a second file',
+      { olga: O1.vault.attachmentPaths(), pia: P1.vault.attachmentPaths(), quinn: Q.vault.attachmentPaths() }
+    )
+  }
 
   // --- the folder renamed by its owner --------------------------------------------------
   await O1.vault.renameFolder('Projects/X', 'Projects/Y')

@@ -1,12 +1,12 @@
 import { Notice } from '../notices.js'
-import { folderRoom, isFilePath, portablePathProblem, type AttachmentEntry, type FolderFile, type FolderWrite, type VaultFolder } from '@mycel/shared'
+import { folderRoom, isCanvasPath, isFilePath, portablePathProblem, type AttachmentEntry, type FolderFile, type FolderWrite, type VaultFolder } from '@mycel/shared'
 import { deriveFileId, type Bytes } from '@mycel/shared/crypto'
 import type { ConnectApi } from '../account/api.js'
 import type { SharedBase } from '../sync/AttachmentIndex.js'
 import type { AttachmentStore } from '../sync/AttachmentStore.js'
 import type { FolderIndex } from '../sync/FolderIndex.js'
 import { numbered } from '../sync/renames.js'
-import { versionStep } from './sharedVersion.js'
+import { mergeBase, mergedCards, versionStep, versionsHeld } from './sharedVersion.js'
 import { log } from '../log.js'
 
 // The files of a shared folder (docs/PHASE7.md, E8): every file inside it
@@ -94,9 +94,9 @@ export class FolderFiles {
    * attached to the folder's room so everyone in it may read it. One at a
    * time per file: two at once would each take a new id for it.
    */
-  async publish(folderId: string, fi: FolderIndex, fileId: string, rel: string, prev?: string): Promise<void> {
+  async publish(folderId: string, fi: FolderIndex, fileId: string, rel: string, prev?: string, merged?: string): Promise<void> {
     const previous = this.publishing.get(fileId) ?? Promise.resolve()
-    const next = previous.catch(() => undefined).then(() => this.publishNow(folderId, fi, fileId, rel, prev))
+    const next = previous.catch(() => undefined).then(() => this.publishNow(folderId, fi, fileId, rel, prev, merged))
     this.publishing.set(fileId, next)
     try {
       await next
@@ -105,7 +105,8 @@ export class FolderFiles {
     }
   }
 
-  private async publishNow(folderId: string, fi: FolderIndex, fileId: string, rel: string, prev?: string): Promise<void> {
+  /** `merged`: the version of this vault's a merge took in besides `prev`. */
+  private async publishNow(folderId: string, fi: FolderIndex, fileId: string, rel: string, prev?: string, merged?: string): Promise<void> {
     const entry = this.attachments.entryOf(fileId)
     if (!entry || entry.deletedAt) return
     const blob = await this.keys.blobId(entry.hash)
@@ -123,11 +124,18 @@ export class FolderFiles {
       by: this.keys.accountId
     }
     if (prev) listed.prev = prev
+    // What it was made from: the version the folder's replaced, the one merged in, what this vault agreed on and what
+    // that held.
+    const was = this.attachments.folderBase(folderId, file)
+    const holds = versionsHeld(prev, merged, was?.hash, was?.holds).filter((held) => held !== entry.hash)
+    if (holds.length > 0) listed.holds = holds
     // The link first: another device of the account that learnt of the file
     // from the folder before its link would take it for new and fetch it twice.
     this.attachments.setFolderLink(fileId, { id: folderId, file })
     fi.setFile(file, listed)
-    this.attachments.setFolderBase(folderId, file, withWrite(prev ? { hash: entry.hash, path: rel, prev } : { hash: entry.hash, path: rel }, fi.fileWrite(file)))
+    const base: SharedBase = prev ? { hash: entry.hash, path: rel, prev } : { hash: entry.hash, path: rel }
+    if (holds.length > 0) base.holds = holds
+    this.attachments.setFolderBase(folderId, file, withWrite(base, fi.fileWrite(file)))
     log.info(`${entry.path}: shares its ${prev ? 'new version' : 'content'} in its folder, ${entry.size} bytes`)
   }
 
@@ -227,7 +235,18 @@ export class FolderFiles {
       return
     }
     if (this.declined(folderId, file)) return
-    const agreed = (): SharedBase => withWrite({ hash: listed.hash, path: listed.path }, fi.fileWrite(file))
+    // With the version the folder's replaced, as its writer said - what a canvas both changed is merged against -, and
+    // when it is this vault's own, the version it replaced in turn, which a write lost later brings back (1.1.6).
+    const agreed = (): SharedBase => {
+      const current = this.attachments.folderBase(folderId, file)
+      const again = current?.hash === listed.hash
+      const agreed: SharedBase = { hash: listed.hash, path: listed.path }
+      if (again && current.prev !== undefined) agreed.prev = current.prev
+      if (typeof listed.prev === 'string') agreed.parent = listed.prev
+      const holds = versionsHeld(listed.prev, listed.holds, again ? current.holds : undefined).filter((held) => held !== listed.hash)
+      if (holds.length > 0) agreed.holds = holds
+      return withWrite(agreed, fi.fileWrite(file))
+    }
     if (!local) {
       const there = this.attachments.fileAt(joinPath(mount, listed.path))
       if (there && !there.entry.folder && there.entry.hash === listed.hash) {
@@ -258,12 +277,16 @@ export class FolderFiles {
     }
     const now = this.attachments.entryOf(local.fileId) as AttachmentEntry
     const agree = (): void => this.attachments.setFolderBase(folderId, file, agreed())
-    const next = versionStep(now.hash, base, listed)
+    const had = this.attachments.hadBefore(local.fileId, listed.hash) || (base?.holds ?? []).includes(listed.hash)
+    const next = versionStep(now.hash, base, listed, had)
     switch (next.step) {
       case 'agree':
         agree()
         return
       case 'wait':
+        // The folder's document holds this vault's write (checked above) and names the version it replaced all the
+        // same: lost to a set made at the same moment, and put in again (1.1.6).
+        if (base?.write && write) await this.publish(folderId, fi, local.fileId, listed.path, listed.hash)
         return
       case 'adopt':
         // Changed here after all, while this waited for the file: the next pass weighs that.
@@ -275,9 +298,24 @@ export class FolderFiles {
         if (write) await this.publish(folderId, fi, local.fileId, listed.path, next.prev)
         return
       case 'keep-both':
-      case 'unrelated':
+      case 'unrelated': {
+        // A canvas is merged where it is known what both were made from (1.1.6): this vault then agrees on the
+        // folder's version, which the merge knew, and someone who may write puts the merge into the folder in its
+        // place. A reader's merge stays here, as a reader's change does.
+        const from = mergeBase(base, listed)
+        const merged = from !== null && isCanvasPath(now.path) ? await this.attachments.mergeShared(local.fileId, listed, room, from) : null
+        if (merged?.kind === 'moved') return
+        if (merged?.kind === 'merged') {
+          agree()
+          if (write && merged.hash !== listed.hash) await this.publish(folderId, fi, local.fileId, listed.path, listed.hash, now.hash)
+          if (merged.conflicts > 0) {
+            new Notice(`${listed.path} was changed here and in the shared folder ${baseName(mount)}, and the changes are merged. ${mergedCards(merged.conflicts)}`, 12_000)
+          }
+          return
+        }
         await this.keepAside(local.fileId, listed, room, mount)
         agree()
+      }
     }
   }
 

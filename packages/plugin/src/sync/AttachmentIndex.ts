@@ -5,6 +5,7 @@ import {
   FOLDER_BASES_FIELD,
   SHARED_BASES_FIELD,
   VERSIONS_FIELD,
+  isCanvasPath,
   pathKey,
   type AttachmentEntry,
   type AttachmentVersion,
@@ -22,11 +23,32 @@ export interface SharedBase {
    */
   prev?: string
   /**
-   * For a shared folder's file: the write to the folder's document this base
-   * agrees with. Base and document travel apart; a document that does not hold
-   * it yet is behind this vault, and nothing is decided against it.
+   * When this vault took the list's version: the one that version replaced, as
+   * its writer said (its `prev`). Someone who put in their version at the same
+   * moment as that one made theirs from it too, and a canvas both changed is
+   * merged against it (1.1.6).
+   */
+  parent?: string
+  /** Earlier versions the agreed one holds, as the list's entry and earlier agreements on it said (1.1.6). */
+  holds?: string[]
+  /**
+   * The write to the folder's document - or, since 1.1.6, to a shared note's
+   * list - this base agrees with. Base and document travel apart; a document
+   * that does not hold it yet is behind this vault, and nothing is decided
+   * against it.
    */
   write?: FolderWrite
+}
+
+function sameBase(a: SharedBase | undefined, b: SharedBase): boolean {
+  return (
+    a?.hash === b.hash &&
+    a.path === b.path &&
+    a.prev === b.prev &&
+    a.parent === b.parent &&
+    (a.holds ?? []).join() === (b.holds ?? []).join() &&
+    sameWrite(a.write, b.write)
+  )
 }
 
 function sameWrite(a: FolderWrite | undefined, b: FolderWrite | undefined): boolean {
@@ -132,9 +154,28 @@ export class AttachmentIndex {
       bases.forEach((base) => {
         named.add(base.hash)
         if (base.prev) named.add(base.prev)
+        if (base.parent) named.add(base.parent)
       })
     }
     return named
+  }
+
+  /**
+   * What the next merge of a shared note's or folder's canvas is made against (1.1.6): each base, the version of the
+   * list it replaced, and the one the list's version it took had replaced. A version current for minutes keeps no
+   * content after a clean-up, and a canvas two people draw on goes back and forth that fast.
+   */
+  canvasBases(): Set<string> {
+    const hashes = new Set<string>()
+    for (const bases of [this.sharedMap, this.folderMap]) {
+      bases.forEach((base) => {
+        if (!isCanvasPath(base.path)) return
+        hashes.add(base.hash)
+        if (base.prev) hashes.add(base.prev)
+        if (base.parent) hashes.add(base.parent)
+      })
+    }
+    return hashes
   }
 
   deleted(): Array<{ fileId: string; entry: AttachmentEntry }> {
@@ -217,13 +258,7 @@ export class AttachmentIndex {
   setFolderBase(folderId: string, file: string, base: SharedBase | null): void {
     const key = `${folderId}:${file}`
     const current = this.folderMap.get(key)
-    if (
-      base
-        ? current?.hash === base.hash && current.path === base.path && current.prev === base.prev && sameWrite(current.write, base.write)
-        : !current
-    ) {
-      return
-    }
+    if (base ? sameBase(current, base) : !current) return
     this.doc.transact(() => {
       if (base) this.folderMap.set(key, base)
       else this.folderMap.delete(key)
@@ -254,7 +289,7 @@ export class AttachmentIndex {
   setSharedBase(docId: string, ref: string, base: SharedBase | null): void {
     const key = `${docId}:${ref}`
     const current = this.sharedMap.get(key)
-    if (base ? current?.hash === base.hash && current.path === base.path && current.prev === base.prev : !current) return
+    if (base ? sameBase(current, base) : !current) return
     this.doc.transact(() => {
       if (base) this.sharedMap.set(key, base)
       else this.sharedMap.delete(key)
@@ -304,17 +339,18 @@ export class AttachmentIndex {
   }
 
   /**
-   * Two versions of a file merged into one (a canvas, `mergeCanvas`): the one the index names and this device's,
-   * which it never named. Both stay in the version history, restorable; the merge names the index's as what it
-   * replaced, so the device that wrote that one takes the merge as news - and this device's, since it made it.
+   * Two versions of a file merged into one (a canvas, `mergeCanvas`): the one the index names and `other`, which it
+   * never named - this device's, or a shared note's or folder's (1.1.6). Both stay in the version history,
+   * restorable; the merge names the index's as what it replaced, so every device that has that one takes the merge as
+   * news - and the one that made it, since it made it.
    */
-  setMerged(fileId: string, hash: string, size: number, mine: { hash: string; size: number; since: number }): void {
+  setMerged(fileId: string, hash: string, size: number, other: { hash: string; size: number; since: number }): void {
     const entry = this.files.get(fileId)
     if (!entry || entry.deletedAt) return
     const now = Date.now()
     this.doc.transact(() => {
-      if (mine.hash !== hash && mine.hash !== entry.hash) {
-        this.versionMap.set(`${fileId}:${mine.hash}`, { fileId, hash: mine.hash, size: mine.size, since: mine.since, at: now })
+      if (other.hash !== hash && other.hash !== entry.hash) {
+        this.versionMap.set(`${fileId}:${other.hash}`, { fileId, hash: other.hash, size: other.size, since: other.since, at: now })
       }
       if (entry.hash === hash) return
       this.recordVersion(fileId, entry, now)
