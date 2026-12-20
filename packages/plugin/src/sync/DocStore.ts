@@ -20,6 +20,7 @@ import { seedUpdate } from './seed.js'
 import { renameInRounds } from './renames.js'
 import { memoryHistory, type HistoryEntry, type HistoryStore } from './History.js'
 import type { BackupStore } from './BackupStore.js'
+import type { EmptyReads } from './EmptyReads.js'
 import type { Review, ReviewKind } from './Reviews.js'
 import { DocHandle, LocalCursor, openIndexedDb, type LocalStore, type OpenLocalStore } from './DocHandle.js'
 import type { StateStore } from './StateStore.js'
@@ -312,6 +313,40 @@ export class DocStore {
    */
   watchEditors(shown: (path: string) => boolean): void {
     this.shownInEditor = shown
+  }
+
+  /** Where a file that reads as empty though it held text is held (invariant 37). */
+  watchEmpty(emptyReads: EmptyReads): void {
+    this.emptyReads = emptyReads
+  }
+
+  private emptyReads: EmptyReads | null = null
+  /**
+   * Notes held as read empty (`heldEmpty`): once the file reads text again, what it holds may not be an edit of the
+   * text last agreed on - another app's file, or what was typed into an editor that showed the emptiness -, and is
+   * kept beside the note's own text, merged without a base (invariant 3).
+   */
+  private readonly wasEmpty = new Set<string>()
+
+  /**
+   * A file that reads as empty where file and note last agreed on text, while the note has text: not an edit -
+   * Android reports a file written new as empty now and then (`EmptyReads`, invariant 37). Held until it reads
+   * whole again, or until the person says it is meant to be empty. Unless Obsidian reported it written over
+   * (`overwritten`, a modify event): Android's fault is a file written new, a file written over comes out whole -
+   * emptied by another app or a plugin while Obsidian ran, it is emptied.
+   */
+  private async heldEmpty(docId: string, file: TFile, local: string, remote: string, overwritten: boolean): Promise<boolean> {
+    if (local.length > 0 || remote.length === 0 || overwritten || !this.emptyReads) return false
+    if (!(await this.baseFor(docId))) return false
+    if (!this.emptyReads.hold(file.path, 'note')) return false
+    this.wasEmpty.add(docId)
+    return true
+  }
+
+  /** A note held as read empty reads whole again, or is meant to be empty: taken up as an event would. */
+  async recheckEmpty(path: string): Promise<void> {
+    const file = this.app.vault.getAbstractFileByPath(path)
+    if (file instanceof TFile && !this.stopped) await this.syncFile(file)
   }
 
   /** No editor shows the note at this path any more: what its file missed meanwhile is written now. */
@@ -1035,7 +1070,7 @@ export class DocStore {
    * Brings one note into agreement. Everything that can lose text funnels
    * through here, and every branch that can delete takes a backup first.
    */
-  async syncFile(file: TFile, found = false): Promise<void> {
+  async syncFile(file: TFile, found = false, overwritten = false): Promise<void> {
     if (!this.tracks(file) || this.aside.has(file.path) || this.heldMovePaths.has(pathKey(file.path))) return
     const path = file.path
     const known = this.index.docIdForPath(path)
@@ -1060,7 +1095,7 @@ export class DocStore {
     }
     // Before the note is loaded: a note new in a shared folder is the folder's from its first frame.
     if (created) this.told(found ? { kind: 'created', docId, path, found } : { kind: 'created', docId, path })
-    await this.withLock(docId, () => this.reconcileFile(docId, file))
+    await this.withLock(docId, () => this.reconcileFile(docId, file, overwritten))
   }
 
   /**
@@ -1075,7 +1110,7 @@ export class DocStore {
     return docId && this.agreed.has(docId) ? docId : null
   }
 
-  private async reconcileFile(docId: string, file: TFile): Promise<void> {
+  private async reconcileFile(docId: string, file: TFile, overwritten = false): Promise<void> {
     // The index may have moved the note on while this waited for the lock,
     // or the file may be gone.
     if (this.stopped || this.index.pathFor(docId) !== file.path || !this.exists(file)) return
@@ -1093,7 +1128,7 @@ export class DocStore {
       return
     }
     if (this.shownInEditor(file.path)) {
-      await this.settleShown(docId, file, handle)
+      await this.settleShown(docId, file, handle, overwritten)
       return
     }
 
@@ -1110,11 +1145,13 @@ export class DocStore {
       }
       return
     }
+    const wasEmpty = this.wasEmpty.delete(docId)
 
     if (local === remote) {
       await this.recordAgreement(docId, file, local)
       return
     }
+    if (await this.heldEmpty(docId, file, local, remote, overwritten)) return
 
     if (this.isReadOnly(docId)) {
       // Someone else's note, shared to read. The server refuses changes from
@@ -1129,7 +1166,11 @@ export class DocStore {
     // A file Obsidian saved from an editor that has since let go: the
     // document went on from that text, so that is where file and document
     // last agreed - whatever base was recorded before.
-    const base = this.heldBefore(docId, local) ? local : await this.baseFor(docId)
+    let base = this.heldBefore(docId, local) ? local : await this.baseFor(docId)
+    if (wasEmpty && local.length > 0 && base !== null && local !== base) {
+      log.info(`${file.path}: read as empty before, now other than where file and note last agreed - merged without a base, both kept`)
+      base = null
+    }
     // Someone else's note where this device holds a file it never agreed on: two notes, never one. Merged
     // without a base, the file's text went into their document - a private note of the person's, made on a
     // device that was offline while another of theirs accepted the share at that path (audit 2, H3).
@@ -1177,7 +1218,7 @@ export class DocStore {
    * Here the server's state is only made known, and an empty document seeded
    * the way every device seeds it (invariant 18); the file is left alone.
    */
-  private async settleShown(docId: string, file: TFile, handle: DocHandle): Promise<void> {
+  private async settleShown(docId: string, file: TFile, handle: DocHandle, overwritten = false): Promise<void> {
     const remoteKnown = await handle.whenRemoteReady(this.options.syncTimeoutMs)
     const local = await this.app.vault.read(file)
     if (!remoteKnown && handle.text().length === 0) {
@@ -1186,9 +1227,28 @@ export class DocStore {
     }
     if (handle.pristine && handle.text().length === 0 && local.length > 0 && !this.isReadOnly(docId)) this.seedDocument(handle, local)
     if (handle.text() === local) await this.recordAgreement(docId, file, local)
-    // Not an agreement of file and document - the base stays where they last
-    // agreed, which is what the binding merges against - but the note may be bound.
-    else this.agreed.add(docId)
+    // Read as empty: never bound meanwhile - the binding would take the empty editor for everything deleted.
+    else if (await this.heldEmpty(docId, file, local, handle.text(), overwritten)) return
+    else {
+      // Read whole again, other than the note: kept beside it in the document, which the binding brings into the
+      // editor - still showing the emptiness it read, a buffer `resolveEditorEdits` does not take for an edit.
+      if (this.wasEmpty.has(docId) && local.length > 0) await this.keepBeside(docId, file, handle, local)
+      // Not an agreement of file and document - the base stays where they last
+      // agreed, which is what the binding merges against - but the note may be bound.
+      this.agreed.add(docId)
+    }
+  }
+
+  /** What a file read whole again holds, merged into the document without a base: nothing of either side goes. */
+  private async keepBeside(docId: string, file: TFile, handle: DocHandle, local: string): Promise<void> {
+    const remote = handle.text()
+    const outcome = reconcile({ base: null, local, remote, pristine: handle.pristine })
+    if (outcome.kind === 'agree' || outcome.kind === 'adopt-remote') return
+    const text = outcome.kind === 'merge' ? outcome.text : local
+    await this.backups.captureBoth(file.path, local, remote)
+    this.applyToDocument(handle, text)
+    log.info(`${file.path}: read whole again, other than the note - both kept in it`)
+    if (outcome.kind === 'merge') this.review(docId, file.path, 'no-base', local, remote, text, Date.now(), { mine: file.stat.mtime, theirs: this.lastChanged.get(docId) ?? null })
   }
 
   private async applyOutcome(
@@ -1284,7 +1344,11 @@ export class DocStore {
     const file = this.fileFor(docId)
     const path = file?.path ?? this.index.pathFor(docId) ?? docId
     if (this.heldBefore(docId, local)) return remote
-    const base = released ?? (await this.baseFor(docId))
+    // The editor showed the note while its file read as empty (invariant 37): an empty buffer is that emptiness,
+    // whatever else it holds was typed into it, and is kept beside the note's text.
+    const wasEmpty = this.wasEmpty.delete(docId)
+    if (wasEmpty && local.length === 0) return remote
+    const base = wasEmpty ? null : (released ?? (await this.baseFor(docId)))
     if (this.isReadOnly(docId)) {
       if (local !== base) await this.backups.write(path, 'local', local)
       return remote
@@ -1372,7 +1436,11 @@ export class DocStore {
   // --- vault events ----------------------------------------------------------
 
   async onModify(file: TFile): Promise<void> {
-    await this.syncFile(file)
+    // A note being created from the server, written again by the gate (`wholeWrites`, Android): the pull records what
+    // it wrote once it is whole. Taken up here, the index may already have moved the note on - renamed meanwhile -,
+    // and the file at its old place was taken for a note new here, and the note came back there on every device.
+    if (this.creating.has(pathKey(file.path))) return
+    await this.syncFile(file, false, true)
   }
 
   async onCreate(file: TFile): Promise<void> {

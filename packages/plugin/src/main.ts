@@ -83,6 +83,7 @@ import type { DocStore, DocStoreOptions, NoteSyncState } from './sync/DocStore'
 import { indexedDbHistory } from './sync/History'
 import { deleteLocalStores } from './sync/LocalStores'
 import { forgetDevice, safetyCopiesSize } from './sync/Disconnect'
+import { EMPTY_MEANT } from './sync/EmptyReads'
 import { excludedBy } from './sync/glob'
 import { DisconnectModal } from './DisconnectModal'
 import { VaultClaims, claimKey, memoryClaimStorage, type ClaimHolder, type ClaimStorage } from './sync/VaultClaims'
@@ -499,6 +500,14 @@ export default class MycelPlugin extends Plugin {
       })
     )
     this.register(notices.handle('disconnect-finish', async () => this.finishDisconnect()))
+    this.register(
+      notices.handle(EMPTY_MEANT, async (data) => {
+        if (typeof data !== 'string') return
+        const emptyReads = this.sync?.emptyReads
+        if (!emptyReads) throw new Error('Sync is not running.')
+        emptyReads.meantEmpty(data)
+      })
+    )
     this.register(notices.handle('vault-deleted', async () => this.showDeleted()))
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => this.noteMenu(menu, file)))
     this.registerEvent(

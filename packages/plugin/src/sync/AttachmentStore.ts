@@ -9,6 +9,7 @@ import { matchesGlob } from './glob.js'
 import { besides, renameInRounds } from './renames.js'
 import { vaultFind, vaultHolds } from './vaultPaths.js'
 import type { StateStore } from './StateStore.js'
+import type { EmptyReads } from './EmptyReads.js'
 import { log } from '../log.js'
 
 // Every file of the vault that is not a note. Unlike a note, the file is the
@@ -384,12 +385,43 @@ export class AttachmentStore {
     this.state.setAttachment(fileId, { path, mtime: stat.mtime, size: stat.size, hash })
   }
 
-  /** The content with the stat it had while being read; null if it changed meanwhile. */
+  /** Where a file that reads as empty though it held content is held (invariant 37). */
+  watchEmpty(emptyReads: EmptyReads): void {
+    this.emptyReads = emptyReads
+  }
+
+  private emptyReads: EmptyReads | null = null
+
+  /** A file held as read empty reads whole again, or is meant to be empty: taken up as an event would. */
+  recheckEmpty(path: string): void {
+    const file = this.app.vault.getAbstractFileByPath(path)
+    if (file instanceof TFile && !this.stopped) this.settle(file)
+  }
+
+  /**
+   * The content with the stat it had while being read; null if it changed meanwhile - or if it reads as empty where
+   * it held content when last agreed on: Android reports a file written new as empty now and then, and taken as an
+   * edit the emptiness replaced the file on every device (invariant 37). Held then, until it reads whole again
+   * (`EmptyReads`), it is neither sent nor written into: what lies behind the emptiness may be newer than its base.
+   */
   private async read(file: TFile): Promise<Read | null> {
+    const overwritten = this.overwritten.delete(file.path)
     const stat = { mtime: file.stat.mtime, size: file.stat.size }
     const data = new Uint8Array(await this.app.vault.readBinary(file))
     if (file.stat.mtime !== stat.mtime || file.stat.size !== stat.size || data.length !== stat.size) return null
+    if (data.length === 0 && !overwritten && this.heldEmpty(file)) return null
     return { data, hash: await contentHash(data), stat }
+  }
+
+  private heldEmpty(file: TFile): boolean {
+    const fileId = this.state.attachmentAt(file.path)
+    const known = fileId ? this.state.attachment(fileId) : undefined
+    return Boolean(known && known.size > 0 && this.emptyReads?.hold(file.path, 'file'))
+  }
+
+  /** A read that came back with nothing: again once settled - unless it is held as read empty, which says when. */
+  private readAgain(file: TFile): void {
+    if (!this.emptyReads?.holds(file.path)) this.settle(file)
   }
 
   /** Whether the file still has what was read: by its stat, or failing that by its content. */
@@ -536,12 +568,20 @@ export class AttachmentStore {
   // --- this device ----------------------------------------------------------------
 
   onCreate(file: TFile): void {
+    this.overwritten.delete(file.path)
     this.settle(file)
   }
 
   onModify(file: TFile): void {
+    this.overwritten.add(file.path)
     this.settle(file)
   }
+
+  /**
+   * Files Obsidian reported written over since they were last read: one that reads as empty then was emptied -
+   * Android's fault is a file written new (`heldEmpty`).
+   */
+  private readonly overwritten = new Set<string>()
 
   private settle(file: TFile): void {
     if (!this.tracks(file)) return
@@ -591,7 +631,7 @@ export class AttachmentStore {
     const read = await this.read(file)
     if (!read) {
       // Written to while being read: the write's own event brings it back.
-      this.settle(file)
+      this.readAgain(file)
       return
     }
     const { data, hash } = read
@@ -1000,7 +1040,7 @@ export class AttachmentStore {
     }
     const read = await this.read(file)
     if (!read) {
-      this.settle(file)
+      this.readAgain(file)
       return
     }
     const seen = read.hash === entry.hash || this.index.replaced(fileId, read.hash)

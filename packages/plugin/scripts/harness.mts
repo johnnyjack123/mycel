@@ -136,6 +136,13 @@ export const canvasSays = (data: Uint8Array | undefined): string =>
     .join(' | ')
 
 /**
+ * Android's fault in every suite (1.1.8, `AndroidFaults`): of the files written new, this share reads as empty until
+ * written over - far more often than on a phone, so that every run meets it, in whatever the plugin writes, whoever
+ * added the write. `MYCEL_ANDROID_EMPTY=0` turns it off.
+ */
+export const ANDROID_FAULTS = Number(process.env.MYCEL_ANDROID_EMPTY ?? '0.05')
+
+/**
  * Holds back what a device pushes into rooms whose name starts with
  * `prefix`, until released - the moment two devices change something before
  * either has seen the other's change.
@@ -366,13 +373,22 @@ export class Device {
     files: Record<string, string | Uint8Array> = {}
   ) {
     this.vault = new FakeVault(files)
+    this.vault.androidFaults(ANDROID_FAULTS > 0 ? { rate: ANDROID_FAULTS, seed: username } : null)
     this.fileManager = new FakeFileManager(this.vault)
     this.metadataCache = new FakeMetadataCache(this.vault)
   }
 
   /** The vault's adapter behind the plugin's gate, as main.ts hands it to everything it starts. */
   get pluginAdapter(): InstanceType<typeof FakeVault>['adapter'] {
-    return (gateApp({ vault: this.vault } as never, PLUGIN_DIR) as unknown as { vault: InstanceType<typeof FakeVault> }).vault.adapter
+    return this.gatedVault.adapter
+  }
+
+  /**
+   * The vault behind the plugin's gate, as main.ts hands it to everything it starts: a part a test builds by hand gets
+   * this one, or it writes past the gate's check of every write (invariant 37) and fails where the plugin does not.
+   */
+  get gatedVault(): InstanceType<typeof FakeVault> {
+    return (gateApp({ vault: this.vault } as never, PLUGIN_DIR) as unknown as { vault: InstanceType<typeof FakeVault> }).vault
   }
 
   async boot(): Promise<boolean> {
@@ -449,7 +465,8 @@ export class Device {
         linkSettleMs: 150,
         linkAskMs: 500,
         sharedFilesClaimMs: 300,
-        indexApplyMs: 100
+        indexApplyMs: 100,
+        emptyCheckMs: 200
       },
       heldLock: () => this.heldLockId,
       storeOptions: () => ({

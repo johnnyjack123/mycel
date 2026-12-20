@@ -62,6 +62,9 @@ export function installDomHelpers(): void {
   proto.createSpan = function (this: HTMLElement & { createEl: (tag: string, o?: ElementOptions) => HTMLElement }, options?: ElementOptions) {
     return this.createEl('span', options)
   }
+  // A fragment has them too: a notice with a button is built in one (`noticeWithAction`).
+  const fragment = DocumentFragment.prototype as unknown as Record<string, unknown>
+  for (const name of ['createEl', 'createDiv', 'createSpan']) fragment[name] = proto[name]
   // And Obsidian's globals, which make an element without a parent (carets, the Time Machine's widgets).
   const globals = globalThis as Record<string, unknown>
   const make = (tag: string, options: ElementOptions = {}): HTMLElement => {
