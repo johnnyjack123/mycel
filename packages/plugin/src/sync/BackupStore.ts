@@ -17,6 +17,9 @@ export interface BackupRecord {
 }
 
 const BACKUP_DIR = 'backups'
+/** How often a copy is written before it counts as not made. */
+const COPY_TRIES = 3
+const COPY_AGAIN_MS = 250
 
 function two(value: number): string {
   return value.toString().padStart(2, '0')
@@ -59,6 +62,28 @@ export class BackupStore {
   }
 
   /**
+   * Writes a file of a copy and checks it holds all of it. Android reports a file just made on a phone's shared storage
+   * now and then as empty - its size 0, for minutes or hours, by some reports for good -, about one file in a hundred to
+   * a thousand, while a file written over comes out whole (Obsidian's forum, "newly written note reads back as 0 bytes",
+   * 2026): the copy of a vault of 833 files failed on it, on a phone (1.1.7). So it is written again, a few times, and
+   * the sizes are named when it still does not hold.
+   */
+  private async writeWhole(target: string, data: ArrayBuffer, path: string): Promise<void> {
+    let size: number | null = null
+    for (let attempt = 1; attempt <= COPY_TRIES; attempt += 1) {
+      if (attempt > 1) await new Promise((resolve) => window.setTimeout(resolve, COPY_AGAIN_MS))
+      await this.adapter.writeBinary(target, data)
+      size = (await this.adapter.stat(target))?.size ?? null
+      if (size === data.byteLength) {
+        if (attempt > 1) log.warn(`${path}: its copy held all of it only once written again (${attempt} tries)`)
+        return
+      }
+      log.warn(`${path}: its copy holds ${size === null ? 'nothing' : `${size} of ${data.byteLength} bytes`} after writing it (try ${attempt} of ${COPY_TRIES})`)
+    }
+    throw new Error(`${path} was not copied whole: ${size === null ? 'not there' : `${size} of ${data.byteLength} bytes`} after ${COPY_TRIES} tries`)
+  }
+
+  /**
    * A copy of every file of the vault, made before a device new to a vault on the server
    * changes anything in it (`Joining`). In a folder of its own inside the day's, so it goes
    * when that day's merge backups go. Returns the folder; throws when a file could not be
@@ -86,9 +111,7 @@ export class BackupStore {
         }
         const target = `${folder}/${path}`
         await ensureAll(target.slice(0, target.lastIndexOf('/')))
-        await this.adapter.writeBinary(target, data)
-        const stat = await this.adapter.stat(target)
-        if (!stat || stat.size !== data.byteLength) throw new Error(`${path} was not copied whole`)
+        await this.writeWhole(target, data, path)
         progress(done + 1, paths.length)
       }
     } catch (error) {

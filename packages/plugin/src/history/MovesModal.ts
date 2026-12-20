@@ -222,6 +222,7 @@ export class MovesModal extends Modal {
       .setDesc('Answered alike, each one with its own file. Those with several files of their name, or one that differs a lot, are left for you.')
       .addButton((button) => button.setButtonText("All: keep this device's places").onClick(() => void busy(button, () => this.answerAll('here'))))
       .addButton((button) => button.setButtonText("All: keep the server's places").onClick(() => void busy(button, () => this.answerAll('server'))))
+      .settingEl.addClass('mycel-wrap-buttons')
   }
 
   private async answerAll(keep: 'here' | 'server'): Promise<void> {

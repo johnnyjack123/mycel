@@ -840,7 +840,7 @@ check(
   // The joining window: a row per pair, nothing chosen in advance; undecided counts as different, after asking.
   const plan = {
     kind: 'related',
-    notes: { same: ['A.md'], different: [], unknown: [], onlyHere: ['Archive/Plan.md'], onlyThere: ['Projects/Plan.md'] },
+    notes: { same: ['A.md'], different: [], unknown: [], onlyHere: ['Archive/Plan.md', 'Old/Plan.md', 'Inbox/Idea.md'], onlyThere: ['Projects/Plan.md', 'Notes/Idea.md'] },
     files: { same: [], different: [], unknown: [], onlyHere: [], onlyThere: [] },
     merges: { server: [], here: [], both: [] },
     heldBack: [],
@@ -858,8 +858,36 @@ check(
     'a pair with two candidates names each, at either place',
     Array.from(selects[0].options).map((option) => option.textContent)
   )
+  // The counts follow what is said (1.1.7): a pair said the same is one note, alike or differing, no longer one only here
+  // and one only on the server.
+  const notesRow = (): string =>
+    Array.from(join.contentEl.querySelectorAll('.mycel-join-table tr')[1]?.querySelectorAll('td') ?? [])
+      .map((cell) => cell.textContent)
+      .join()
+  const listed = (): string =>
+    Array.from(join.contentEl.querySelectorAll('.mycel-join-list > summary'))
+      .map((summary) => summary.textContent)
+      .join(' | ')
+  check(notesRow() === '1,0,3,2' && listed() === 'Only in this vault (3) | Only on the server (2)', 'before anything is said, every pair counts as two', [notesRow(), listed()])
+  check(join.contentEl.querySelector<HTMLDetailsElement>('.mycel-join-moves-pairs')?.open === true, 'a few pairs are shown at once')
   selects[0].value = '0:server'
   selects[0].dispatchEvent(new window.Event('change'))
+  check(
+    notesRow() === '1,1,2,1' && listed() === 'Only in this vault (2) | Only on the server (1)',
+    'a pair said the same but not identical counts as one note that differs',
+    [notesRow(), listed()]
+  )
+  check(join.contentEl.textContent?.includes('1 note said moved differs') === true, 'and merging says what becomes of it')
+  check(
+    Array.from(join.contentEl.querySelectorAll('[data-desc]')).some((el) => el.getAttribute('data-desc')?.includes('1 note or file that differs takes the server')),
+    "and so does taking the server's version"
+  )
+  selects[1].value = '0:here'
+  selects[1].dispatchEvent(new window.Event('change'))
+  check(notesRow() === '2,1,1,0' && listed() === 'Only in this vault (1)', 'an identical pair counts as alike on both sides', [notesRow(), listed()])
+  selects[1].value = ''
+  selects[1].dispatchEvent(new window.Event('change'))
+  check(notesRow() === '1,1,2,1', 'undecided again, it counts as two again', notesRow())
   button(join.contentEl, 'Merge')?.click()
   await settled()
   const asked = Modal.open[Modal.open.length - 1]
