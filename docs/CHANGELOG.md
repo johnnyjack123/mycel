@@ -8,6 +8,40 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.8** (2026-12-20, branch `fix/android-empty-files`) - **A file Android reports as empty is no longer taken for an
+  edit** (invariant 37), the user's question after 1.1.7: would a note the phone pulls from the server, read back empty,
+  go out emptied? It would have. Android reports a file written new on a phone's shared storage now and then as empty -
+  its size 0, its content nothing - for minutes or hours, one file in twenty to one in a thousand depending on the phone,
+  until something writes it over (Obsidian's forum, 2025 and 2026: a cache below Obsidian, reported to Google). A note
+  read so was one emptied on the phone - backed up, and the emptiness sent to every device -, a picture went out as
+  nothing. Every suite meets the fault now (the harness's vaults: one new file in twenty reads empty until written over);
+  with it, before the rest of this version, `test:vault` failed in 19 places - notes arriving empty, files missing,
+  typing never reaching the other device.
+  - **Every write is checked** in the gate every file operation already passed (`wholeWrites`, `guard.ts`): a write that
+    left its file empty is made again, three more times, and then fails as any write that failed, tried again by whoever
+    made it. A write added later is covered without a thought. The copy before connecting writes through it too, instead
+    of its own tries (1.1.7).
+  - **A file someone else wrote new** - a picture Obsidian saved, a note another app made - the gate cannot write again.
+    Read as empty where this device last agreed on it with content, it is held (`EmptyReads`): nothing sent for it,
+    nothing written into it, no editor bound to it, a notice with *It is meant to be empty*. It is looked at by its size
+    every minute and taken up again once it reads whole; what it holds then, if not the note's text, is kept beside it,
+    merged without a base. A file Obsidian reports written over is emptied as before - Android's fault is a file written
+    new.
+  - **A phone holds 50 notes open**, not 500 (`MOBILE_LOADED_DOCUMENTS`; the 500 every phone stored with its settings
+    becomes 50, a number someone typed stays). Joining compared every note both sides had, opening each, and the last 500
+    stayed open - a database and a document each, in the WebView that then drew windows only in parts. Every note syncs
+    whether it is open or not (0.9.2).
+  - **Checked by** `test:vault` (a note and a picture another app wrote anew while Obsidian was closed read as empty:
+    held, nothing emptied elsewhere, a change from elsewhere in the note's document but not in its file; read whole again,
+    the change taken and nothing doubled; another app's text behind the emptiness kept beside the note's, everywhere; a
+    note shown in an editor not bound while it reads empty, bound with both once whole; a note emptied on purpose held
+    until said to be meant empty, then emptied everywhere), `test:join` (a copy reported empty is written again by the
+    gate; one that never holds stops the copy after four writes and is cleared away), `test:load` (what a phone starts
+    from), and every suite with the fault on: `test:merge`, `test:load`, `test:join`, `test:vault`, `test:folders`,
+    `test:moves`, `test:sync`, `test:rollback`, `test:timemachine`, `test:recovery`, `test:account`, `test:replace`,
+    `test:link`, `test:security` and `test:socket` all pass here; the audits and the backups in CI. `test:timemachine`
+    failed at first: it handed the Time Machine the vault past the gate, as the plugin never does, and *Abort* could not put
+    back a file the fault hit. It gets the vault behind the gate now (`Device.gatedVault`).
 - **1.1.7** (2026-12-20, branch `fix/phone-setup`) - **Found by the user setting up an Android phone** with 1.1.1 from
   the directory:
   - **The copy before connecting failed**, "Excalidraw/Alphastrahlung.excalidraw.svg was not copied whole", and nothing
