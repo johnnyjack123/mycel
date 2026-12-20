@@ -230,14 +230,22 @@
   gap: 0.5em;
 }
 
+/* Beside its name while there is room, under it otherwise - never by a basis of some length: a phone stacks a
+   setting's name and control in a column, where the basis is a height, and 14em of it put every field far below its
+   name (1.1.7). */
 .mycel-setup .mycel-setup-field .setting-item-control {
-  flex: 1 1 14em;
-  min-width: 0;
+  flex: 1 1 auto;
+  min-width: min(14em, 100%);
 }
 
 .mycel-setup .mycel-setup-field .setting-item-control input {
   flex: 1;
   min-width: 0;
+}
+
+/* A field shows where it is before it has the focus too: on a phone an empty one was nothing to see. */
+.mycel-setup .mycel-setup-field .setting-item-control input:not(:focus) {
+  border: 1px solid var(--background-modifier-border-hover);
 }
 
 .mycel-setup-status {
@@ -2162,9 +2170,42 @@ button.mycel-merge-grip:hover {
   background: var(--background-secondary);
 }
 
+.mycel-join-moves-pairs > summary {
+  margin: 0.4em 0;
+  font-size: var(--font-ui-small);
+  cursor: var(--cursor);
+}
+
 .mycel-join-moves-list {
   max-height: 22em;
   overflow-y: auto;
+}
+
+/* Buttons that say for all of them at once: onto lines of their own where a row is too narrow - on a phone the first
+   ran off the window's left edge. */
+.mycel-wrap-buttons .setting-item-control {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+.mycel-wrap-buttons button {
+  height: auto;
+  min-height: var(--input-height);
+  white-space: normal;
+}
+
+/* A phone: the window scrolls as one - a list scrolling inside it traps the finger -, and a pair's choice is as wide
+   as the window. */
+@media (max-width: 700px) {
+  .mycel-join-moves-list,
+  .mycel-join-list ul {
+    max-height: none;
+    overflow-y: visible;
+  }
+
+  .mycel-join-move-choice select {
+    width: 100%;
+  }
 }
 
 .mycel-join-move {

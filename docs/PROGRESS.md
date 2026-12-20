@@ -1,9 +1,9 @@
 # Progress
 
-_Last updated: 2026-12-19 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
+_Last updated: 2026-12-20 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
 1.0.0 was released on 2026-12-05, 1.0.1 for the community directory's review. 0.9 - hardening and the security audits -
 was built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found
-from now on are fixed as they come (the user). Current version: **1.1.6**; released: **1.1.1**, the
+from now on are fixed as they come (the user). Current version: **1.1.7**; released: **1.1.1**, the
 same day as 1.1.0, whose two errors in the directory's review had taken the plugin out of it. A release is made from a
 minor version alone (the user, 2026-12-06; 1.1.1 their exception): the next is 1.2.0, after its audit (`audit-11..HEAD`)
 and the directory's preview scan of its branch._
@@ -87,6 +87,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.7 | 12-08 | Moves nobody saw (`docs/MOVES.md`): a note or file moved while Mycel was not running found by name at every start, held, and asked about - kept here or at the server's place, deleted, or brought back; pairs in the joining window; both last changes shown everywhere. |
 | 1.0.8 | 12-09 | Excluded notes and files listed under This device too, folded per exclusion. |
 | 1.0.9 | 12-10 | Found by the user on an iPad (1.0.1), the cause confirmed with them: the system closed the device's databases while the joining window waited two days, and the device never joined. A lost database is noticed, the sync started anew or a window says to restart Obsidian; a choice carried on keeps its moved pairs; a failed start names its reason. |
+| 1.1.7 | 12-20 | Found setting up an Android phone: the copy before connecting writes a file again that Android reports empty right after it was made; the joining window counts what the moves said; the setup guide's fields and the buttons for all moves fit a phone. A reader meeting two writers' merges of a shared canvas one after the other merges instead of keeping two files. |
 | 1.1.6 | 12-19 | A canvas of a shared note or folder merged too, against the version both were made from; the merge goes back into the list from whoever may write. Writes to a share's list lost to one made at the same moment are made again. |
 | 1.1.5 | 12-19 | Lines added at the same place on both sides are a conflict in the notes' merge - two lines, one under the other, "Compare versions" and a mark in the Time Machine -, no longer one line (`XY`) and no conflict. |
 | 1.1.4 | 12-19 | A canvas changed on two devices merged card by card against the version both agreed on, by the user's rules, instead of kept twice. |
@@ -203,6 +204,10 @@ What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newes
 The user tries 1.0.6 to 1.0.8 on a temporary server of the newest image (`edge`) first, never their productive one
 (2026-12-09). Their productive devices run only the release from the community directory (2026-12-10): 1.0.9 and the
 stages of 1.1 are tried together, before the audit before 1.1.0, so 1.1.0 brings the fixes out soon.
+- **1.1.7:** on an Android phone: the setup guide's fields right under their names, with a border before they have the
+  focus; the joining window upright - the buttons for all moves on lines of their own, the pairs folded when there are
+  more than ten, the lists scrolling with the window -, its counts following each move said; the copy before
+  connecting a large vault going through (the log says when a file had to be written again).
 - **1.1.6:** a canvas in a shared folder, and one a shared note embeds, changed by two people at about the same time
   (one of them offline for a while, then both online with two devices each): one canvas with both changes for everyone,
   no `(conflict …)` file; a reader's own card stays with the reader, and the next version of the others is merged into it.
@@ -490,6 +495,16 @@ None (2026-12-06).
 ## Known issues / debt
 
 **Open:**
+- **Android draws a window only in parts** (found 2026-12-20, setting up a phone with 1.1.1): the joining window, the
+  question over it and Obsidian's own settings under it showed stale pieces of what lay below until the phone was turned,
+  and once turning it broke a window drawn right. Obsidian's own window broke with ours, so the WebView stopped drawing -
+  out of memory for its tiles, most likely, with three windows stacked over a large vault. 1.1.7 makes the joining window
+  lighter on a phone (no list scrolling inside it, the pairs folded); whether that is enough only the phone shows.
+- **Android reports a file just made as empty, now and then** (Obsidian's forum, 2026; a phone's shared storage, about
+  one file in a hundred to a thousand, for minutes or hours, in some reports for good; an app-storage vault is said to be
+  spared). The copy before connecting writes such a file again (1.1.7). Notes and files the sync itself makes on such a
+  phone are not checked yet: a note read back empty could be taken for one emptied there - its text backed up first,
+  invariant 2, but sent on. To be looked at with the user before a phone syncs a vault on its shared storage.
 - **A device older than 1.1 stops a note that has a link** (found 2026-12-16 with devices of 1.0.1 and 1.1.1 on one
   server). Revoking someone there moves the note to a new epoch without a key for the link, which that plugin does not
   know; the server refuses it, and the note then syncs on no device. Nothing is lost: revoked again on a device of 1.1,

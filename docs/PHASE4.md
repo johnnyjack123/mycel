@@ -513,7 +513,10 @@ were made from (`mergeBase` in `share/sharedVersion.ts`):
   same moment comes in after it - what everyone else sees while two people's versions arrive one after the other;
 - any version this vault's is known to hold (`SharedBase.holds`, below), when the list's was made from it: two devices
   that merged the same two versions, each as its own and the other's, made two files alike but for the order of their
-  cards and which side's line of a card both changed comes first.
+  cards and which side's line of a card both changed comes first;
+- failing these, the one this vault agreed on, when the list's version names it among those it holds (1.1.7): a merge
+  of it and someone else's. A reader, who never puts a version in, met two writers' merges one after the other, the
+  second made from the first one's other side, and kept two files - once in CI, not in five runs here.
 Otherwise nobody knows, and so when the list names a version this file had before - merged against an older one, what
 both have would come twice -, both files are kept, as before. The list's version is copied into this vault's store
 first. The merge takes the file on every device of the account, both versions it came from in its history

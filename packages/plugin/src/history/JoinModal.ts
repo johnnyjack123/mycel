@@ -1,4 +1,5 @@
 import { App, ButtonComponent, DropdownComponent, Modal, Setting, setIcon } from 'obsidian'
+import { pathKey } from '@mycel/shared'
 import type { JoinChoice, JoinDecision, JoinPlan, JoinResult, JoinSide, JoinStage } from '../sync/Joining'
 import { ALIKE_LOW, type MoveCandidate, type MoveQuestion } from '../sync/Moves.js'
 import { MoveCompareModal, single, type CompareSource } from './MovesModal.js'
@@ -24,6 +25,8 @@ type MoveSaid = { same: number; keep: 'here' | 'server' } | 'different'
 
 /** Paths listed per group; a vault of thousands lists the first ones. */
 const LISTED_MAX = 300
+/** Up to so many pairs of moves are shown at once; more are folded under the buttons that say for all of them. */
+const PAIRS_OPEN = 10
 
 function size(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
@@ -61,6 +64,9 @@ export class JoinModal extends Modal {
   /** Closed by the person while nothing was asked: not opened again for progress alone. */
   private dismissed = false
   private progressEl: HTMLElement | null = null
+  /** Where the counts are drawn above the moves and below them, drawn again whenever a move is said. */
+  private countsEl: HTMLElement | null = null
+  private restEl: HTMLElement | null = null
 
   constructor(
     app: App,
@@ -165,6 +171,8 @@ export class JoinModal extends Modal {
     if (!this.shown) return
     this.contentEl.empty()
     this.progressEl = null
+    this.countsEl = null
+    this.restEl = null
     if (this.result) this.renderResult(this.result)
     else if (this.resolve && this.plan) this.renderPlan(this.plan)
     else this.renderWorking()
@@ -218,8 +226,6 @@ export class JoinModal extends Modal {
     const { contentEl } = this
     const { notes, files } = plan
     const name = this.info.vaultName
-    const differ = notes.different.length + notes.unknown.length + files.different.length
-    const onlyHere = notes.onlyHere.length + files.onlyHere.length
     switch (plan.kind) {
       case 'upload':
         this.titleEl.setText('Upload this vault?')
@@ -262,11 +268,61 @@ export class JoinModal extends Modal {
         break
     }
 
-    if (plan.kind === 'same' || plan.kind === 'related' || plan.kind === 'unrelated') this.table(contentEl, plan)
+    this.countsEl = contentEl.createDiv()
     if (plan.moves.length > 0) this.moves(contentEl, plan.moves)
-    if (plan.kind === 'related' || plan.kind === 'unrelated') this.summary(contentEl, plan)
-    this.lists(contentEl, plan)
+    this.restEl = contentEl.createDiv()
+    this.renderCounts()
+  }
 
+  /**
+   * Everything that counts, as the moves said so far make it: a pair said the same is one note or file from then on, alike
+   * on both sides or differing, no longer one only here and one only on the server - and nearly everything only one side
+   * has may be such a pair (the user, 2026-12-20). Drawn again whenever a move is said.
+   */
+  private renderCounts(): void {
+    const { countsEl, restEl, plan: found } = this
+    if (!countsEl || !restEl || !found) return
+    countsEl.empty()
+    restEl.empty()
+    const plan = this.effective(found)
+    if (plan.kind === 'same' || plan.kind === 'related' || plan.kind === 'unrelated') this.table(countsEl, plan)
+    if (plan.kind === 'related' || plan.kind === 'unrelated') this.summary(restEl, plan, plan.notes.different.length - found.notes.different.length)
+    this.lists(restEl, plan)
+    this.choices(restEl, plan)
+  }
+
+  /**
+   * The plan as the moves said so far make it - as `Joining.placeMoves` will: each pair said the same one path, at the
+   * place kept, alike when identical and differing otherwise; a file here taken for two of the server's only the first.
+   */
+  private effective(plan: JoinPlan): JoinPlan {
+    const copy = (side: JoinSide): JoinSide => ({
+      same: [...side.same],
+      different: [...side.different],
+      unknown: [...side.unknown],
+      onlyHere: [...side.onlyHere],
+      onlyThere: [...side.onlyThere]
+    })
+    const notes = copy(plan.notes)
+    const files = copy(plan.files)
+    const used = new Set<string>()
+    for (const question of plan.moves) {
+      const said = this.said.get(question.id)
+      const candidate = said && said !== 'different' ? question.candidates[said.same] : undefined
+      if (!said || said === 'different' || !candidate || used.has(pathKey(candidate.path))) continue
+      used.add(pathKey(candidate.path))
+      const side = question.kind === 'note' ? notes : files
+      side.onlyHere = side.onlyHere.filter((path) => path !== candidate.path)
+      side.onlyThere = side.onlyThere.filter((path) => path !== question.path)
+      ;(candidate.alike === 1 ? side.same : side.different).push(said.keep === 'here' ? candidate.path : question.path)
+    }
+    return { ...plan, notes, files }
+  }
+
+  private choices(contentEl: HTMLElement, plan: JoinPlan): void {
+    const { notes, files } = plan
+    const differ = notes.different.length + notes.unknown.length + files.different.length
+    const onlyHere = notes.onlyHere.length + files.onlyHere.length
     if (plan.backup.files > 0) {
       const days = this.info.retentionDays()
       contentEl.createEl('p', {
@@ -363,6 +419,7 @@ export class JoinModal extends Modal {
   private moves(containerEl: HTMLElement, questions: MoveQuestion[]): void {
     this.moveDropdowns.clear()
     const box = containerEl.createDiv({ cls: 'mycel-join-moves' })
+    const recount = (): void => this.renderCounts()
     box.createDiv({ cls: 'mycel-join-summary-title', text: `Moved, most likely (${questions.length})` })
     box.createEl('p', {
       cls: 'setting-item-description',
@@ -372,18 +429,26 @@ export class JoinModal extends Modal {
     if (sure.length > 1) {
       const all = (keep: 'here' | 'server'): void => {
         for (const question of sure) this.setSaid(question, { same: 0, keep })
+        recount()
       }
-      new Setting(box)
+      const setting = new Setting(box)
         .setName(`${sure.length} with one of their name, at least half alike`)
         .addButton((button) => button.setButtonText("All the same: this vault's places").onClick(() => all('here')))
         .addButton((button) => button.setButtonText("All the same: the server's places").onClick(() => all('server')))
         .addButton((button) =>
           button.setButtonText('All different').onClick(() => {
             for (const question of questions) this.setSaid(question, 'different')
+            recount()
           })
         )
+      setting.settingEl.addClass('mycel-wrap-buttons')
     }
-    const list = box.createDiv({ cls: 'mycel-join-moves-list' })
+    // Folded when there are many, which the buttons above say for at once: on a phone the rows are a long way down to the
+    // choices, and a list scrolling inside the scrolling window traps the finger.
+    const pairs = box.createEl('details', { cls: 'mycel-join-moves-pairs' })
+    pairs.open = questions.length <= PAIRS_OPEN
+    pairs.createEl('summary', { text: `Each pair (${questions.length})` })
+    const list = pairs.createDiv({ cls: 'mycel-join-moves-list' })
     for (const question of questions.slice(0, LISTED_MAX)) {
       const row = list.createDiv({ cls: 'mycel-join-move' })
       const there = row.createDiv({ cls: 'mycel-join-move-side' })
@@ -417,6 +482,7 @@ export class JoinModal extends Modal {
           const [at, keep] = value.split(':')
           this.said.set(question.id, { same: Number(at), keep: keep === 'server' ? 'server' : 'here' })
         }
+        recount()
       })
       this.moveDropdowns.set(question.id, dropdown)
     }
@@ -451,7 +517,7 @@ export class JoinModal extends Modal {
    * is worth a look (the user, 2026-11-17) - told apart by `JoinPlan.merges`, which is what
    * the merge will do.
    */
-  private summary(containerEl: HTMLElement, plan: JoinPlan): void {
+  private summary(containerEl: HTMLElement, plan: JoinPlan, movedDiffer: number): void {
     const { notes, files, merges } = plan
     const box = containerEl.createDiv({ cls: 'mycel-join-summary' })
     box.createDiv({ cls: 'mycel-join-summary-title', text: 'If you merge both' })
@@ -477,6 +543,13 @@ export class JoinModal extends Modal {
         'check',
         'is-fine',
         `${count(longer, 'note differs', 'notes differ')} only by text one side added: one version holds all of the other, and the note becomes that longer version - most likely right. A passage deleted on one side since comes back.`
+      )
+    }
+    if (movedDiffer > 0) {
+      line(
+        'alert-triangle',
+        'is-look',
+        `${count(movedDiffer, 'note said moved differs', 'notes said moved differ')} from the server's version. Merged like any that differs: what one side added is taken, and text of its own on both sides is kept one after the other.`
       )
     }
     if (merges.both.length > 0) {

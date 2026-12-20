@@ -1435,6 +1435,14 @@ gone, a laptop asleep and a phone in the background (in `test:socket` a proxy sw
   only about the settings its `.env` lacks; a release's notes list the samples' keys new since the release before
   (`settings.mjs notes`, the publish job), so a setting missing from its sample would never be announced. The image's
   tag is a setting too (`MYCEL_TAG`, `MYCEL_BACKUP_TAG`).
+- **Android reports a file just made as empty, now and then** (1.1.7): on a phone's shared storage a file Obsidian has
+  just created can show a size of 0 - and read as empty - for minutes or hours, about one in a hundred to a thousand,
+  while one written over comes out whole (Obsidian's forum, 2026). A check right after writing must allow for it
+  (`BackupStore.writeWhole` writes again): the copy before connecting failed on a phone on it. Whether the sync's own new
+  notes and files meet it is open (`docs/PROGRESS.md`, known issues).
+- **A phone stacks a setting's name and control in a column**: a flex basis given there in a length is a height (the
+  setup guide's fields stood 14em below their names, 1.1.7), and a row of buttons does not wrap unless told to
+  (`mycel-wrap-buttons`). Nothing but a phone shows it: the user's iPad and computers showed none of it.
 - **Windows refuses to rename over a file anything has open**, if only to read it. `writeDurable` tries again for two
   seconds (1.1.2): under `npm run start:server` there, `mycel …` writing while a request read the same file failed.
 - **Every WebSocket the server accepts has an `error` listener** (`heard` in

@@ -8,6 +8,35 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.7** (2026-12-20, branch `fix/phone-setup`) - **Found by the user setting up an Android phone** with 1.1.1 from
+  the directory:
+  - **The copy before connecting failed**, "Excalidraw/Alphastrahlung.excalidraw.svg was not copied whole", and nothing
+    was changed. Android reports a file just made on a phone's shared storage now and then as empty - its size 0, for
+    minutes or hours, by some reports for good -, about one file in a hundred to a thousand, while a file written over
+    comes out whole (Obsidian's forum, "Android: newly written note reads back as 0 bytes", taken up by Obsidian and
+    reported to Google): a copy of 833 files met it all but surely. A file of the copy that does not hold all of it is
+    written again now, three times at most, and the message names both sizes.
+  - **The joining window counts what the moves said**: a pair said to be the same is one note or file from then on -
+    alike on both sides when identical, differing otherwise -, so the table, "If you merge both", the lists of what only
+    one side has and what each choice does are counted again whenever a move is said (the user: nearly everything only
+    one side had was such a pair). More than ten pairs fold under the buttons that say for all of them.
+  - **On a phone**: the setup guide's fields stood far below their names - a phone stacks a setting's name and control
+    in a column, where the fields' basis of 14em became a height -, and an empty field had no border to see; the buttons
+    for all moves ran off the window's left edge and go onto lines of their own now, the moves window's too; the joining
+    window's lists no longer scroll inside the scrolling window. Windows drawn only in parts until the phone was turned,
+    Obsidian's own settings with them, are the phone's WebView not drawing, not a layout of ours: open, in
+    `docs/PROGRESS.md`.
+  - **Found by CI on this branch, 1.1.6's**: with every device running, a reader met the two writers' merges one after
+    the other - the second made from the first one's other side - and kept their own canvas as a second file, their
+    card in it. Merged against the version both were made from (`mergeBase`) had found none: the list's version named
+    neither what the reader agreed on nor anything it held as the one it replaced. It names what it holds, though, and
+    what the reader agreed on is among them - the reader's version is merged against that now (`docs/PHASE4.md`).
+  - **Checked by** `test:join` (a copy reported empty right after it was made is written again and the copy of the vault
+    goes on; one that never holds all of it stops it after three tries, naming both sizes, and is cleared away) and
+    `test:sync` (the joining window: every pair two before anything is said, one said the same that differs counted as
+    one that differs - in what taking the server's version says too -, an identical one as alike, undecided again two),
+    `test:merge` (the merge base of a list's version that holds what this vault agreed on, and of one that holds others)
+    and `test:folders`, four runs here after the fix, the canvas clean in each (the reader's round failed once in CI before it). How it looks on a phone only a phone shows.
 - **1.1.6** (2026-12-19, branch `feat/shared-canvas-merge`) - **A canvas of a shared note or a shared folder is merged
   too**, asked for by the user, someone else's time for the later of two changes to one field accepted: changed in this
   vault and in the note's or folder's list since both agreed, it is merged by 1.1.4's rules against the version both
