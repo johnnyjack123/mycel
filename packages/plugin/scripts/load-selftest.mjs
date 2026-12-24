@@ -474,8 +474,8 @@ if (exported) {
     globalThis.window.indexedDB = savedWindow.indexedDB
   }
 
-  // What a phone starts from (1.1.8): fewer notes held open, as fewer files downloaded. Every phone stored the old 500
-  // with the rest of its settings without anyone choosing it; a number someone typed stays, and a desktop keeps 500.
+  // What a phone starts from: fewer files downloaded. How many notes are held open is nobody's setting any more (1.1.10):
+  // the number a device stored is let go of.
   try {
     const settingsOf = async (stored, mobile) => {
       obsidian.Platform.isMobile = mobile
@@ -484,19 +484,18 @@ if (exported) {
       await instance.loadSettings()
       return instance.settings
     }
-    const phone = await settingsOf({ maxLoadedDocuments: 500 }, true)
     const fresh = await settingsOf({}, true)
     const typed = await settingsOf({ maxLoadedDocuments: 120, attachmentDownloadLimitMb: 25 }, true)
     const desktop = await settingsOf({ maxLoadedDocuments: 500 }, false)
     check(
-      phone.maxLoadedDocuments === 50 && fresh.maxLoadedDocuments === 50 && fresh.attachmentDownloadLimitMb === 10,
-      'a phone holds 50 notes open, also one that stored the old 500, and downloads files up to 10 MB',
-      { phone: phone.maxLoadedDocuments, fresh: fresh.maxLoadedDocuments, files: fresh.attachmentDownloadLimitMb }
+      fresh.attachmentDownloadLimitMb === 10 && typed.attachmentDownloadLimitMb === 25,
+      'a phone downloads files up to 10 MB, and what someone typed there stays',
+      { fresh: fresh.attachmentDownloadLimitMb, typed: typed.attachmentDownloadLimitMb }
     )
     check(
-      typed.maxLoadedDocuments === 120 && typed.attachmentDownloadLimitMb === 25 && desktop.maxLoadedDocuments === 500,
-      'what someone typed on a phone stays, and a desktop keeps 500',
-      { typed: typed.maxLoadedDocuments, files: typed.attachmentDownloadLimitMb, desktop: desktop.maxLoadedDocuments }
+      !('maxLoadedDocuments' in typed) && !('maxLoadedDocuments' in desktop),
+      'the number of notes held open a device stored before 1.1.10 is let go of',
+      { typed: typed.maxLoadedDocuments, desktop: desktop.maxLoadedDocuments }
     )
   } catch (error) {
     check(false, "a phone's settings", error?.stack ?? String(error))

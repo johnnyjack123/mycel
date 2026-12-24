@@ -38,6 +38,7 @@ const { KeyReplacement } = await import('../src/account/KeyReplacement.js')
 const { hashWasmArgon2id } = await import('../src/account/argon2.js')
 const { EditorSync } = await import('../src/editor/EditorSync.js')
 const { SyncSession, CarriedTexts } = await import('../src/SyncSession.js')
+const { NOTES_HELD_OPEN } = await import('../src/sync/DocStore.js')
 const { openInviteSession, openPairingSession } = await import('../src/backup/BackupLink.js')
 const { Backups } = await import('../src/backup/Backups.js')
 const { Rollback } = await import('../src/sync/Rollback.js')
@@ -323,7 +324,7 @@ export class Device {
   deviceName = 'a test device'
   readonly deviceId = Math.random().toString(16).slice(2, 10)
   /** How many notes the device holds open at most (`maxLoadedDocuments`). */
-  maxLoaded = 500
+  maxLoaded = Number(process.env.MYCEL_HELD_OPEN ?? NOTES_HELD_OPEN)
   /** How far a rollback trusts the server's clock; an hour unless a test says otherwise. */
   rollbackClockMarginMs: number | undefined = undefined
   /** What the user answers when the server turns out to have other data. */

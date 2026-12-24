@@ -24,7 +24,7 @@ import {
 import { aesKey, deriveDocId, encrypt, toBase64 } from '@mycel/shared/crypto'
 import { ApiError, type ConnectApi } from '../account/api.js'
 import type { KeyRing } from '../account/KeyRing.js'
-import { LocalCursor, type LocalStore, type OpenLocalStore } from '../sync/DocHandle.js'
+import { LocalCursor, type DocHandle, type LocalStore, type OpenLocalStore } from '../sync/DocHandle.js'
 import type { AttachmentStore, LocalFileChange } from '../sync/AttachmentStore.js'
 import type { DocStore, LocalChange } from '../sync/DocStore.js'
 import { FolderIndex } from '../sync/FolderIndex.js'
@@ -1490,8 +1490,11 @@ export class Folders {
   }
 
   /** The note as it stands now, encrypted under the key of an epoch about to begin. */
-  private async startingPoint(docId: string, epoch: number, tie: FolderTie | null): Promise<{ uptoSeq: number; data: string }> {
-    const handle = await this.store.handle(docId)
+  private startingPoint(docId: string, epoch: number, tie: FolderTie | null): Promise<{ uptoSeq: number; data: string }> {
+    return this.store.using(docId, (handle) => this.startingPointOf(handle, docId, epoch, tie))
+  }
+
+  private async startingPointOf(handle: DocHandle, docId: string, epoch: number, tie: FolderTie | null): Promise<{ uptoSeq: number; data: string }> {
     if (!(await handle.whenRemoteReady(this.options.syncTimeoutMs))) throw new Error('The server is not reachable.')
     // What this device sent last is counted by the server before its seq comes
     // back: the starting point reaches it only once it is acknowledged.

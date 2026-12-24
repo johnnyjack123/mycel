@@ -577,7 +577,9 @@ last connection's `caughtUp` was taken for the next one's answer, and the note h
 A whole log and `GET /times` are read at most 8 at a time per account and 24 in all, 256 waiting
 (`RoomHub.heavy`, 0.9.34): read whole, thousands asked for at once filled the server's memory.
 
-**Every note live** (0.9.2): a device holds at most `maxLoadedDocuments` notes open; one it
+**Every note live** (0.9.2): a device holds at most 20 notes open (`NOTES_HELD_OPEN`, fixed since 1.1.10). Work that waits for
+anything between getting a note's handle and writing into it goes through `DocStore.using` or `keep`: let go meanwhile, what
+it wrote reached neither the database nor the server. One it
 lets go (`DocStore.evict`, never with an unacknowledged change, never held) is **watched**
 (`VaultSocket.watch`, `MUX.watch`) with the seq it knows, the server answers `changed` when the
 log is further on and whenever a frame lands (`RoomHub.watch`, heads of notes it does not hold
@@ -1312,6 +1314,7 @@ And every vault of the harness has Android's fault (1.1.8, invariant 37; `ANDROI
 `androidFaults`): one file in twenty written new, chosen by device, path and how often it was made, reads as empty until
 written over - far more often than on a phone, so that whatever the plugin writes meets it in every run, whoever added
 the write. `MYCEL_ANDROID_EMPTY=0` turns it off, a share turns it up; `offlineReplace` and `heal` let a test hold one.
+`MYCEL_HELD_OPEN=2` runs a suite with notes let go all the time (1.1.10).
 `test:recovery` starts the server in-process (`startServer` in
 `server/src/server.ts`) so it can stop it, take its data away or restore an old
 copy, and start it again on the same port.

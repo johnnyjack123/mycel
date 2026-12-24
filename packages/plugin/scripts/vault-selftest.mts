@@ -650,6 +650,9 @@ try {
 
   // --- offline ----------------------------------------------------------------
   const plan = 'step 1\nstep 2\n\nstep 3'
+  // B's editor saves first: stopped before that, B has no agreed text for what was typed, and rightly keeps both sides.
+  await eventually(() => B.vault.text('Archive/Plan.md') === plan)
+  await delay(300)
   await B.shutdown()
   await A.vault.userWrite('Archive/Plan.md', `STEP 1\nstep 2\n\nstep 3`)
   B.vault.offlineWrite('Archive/Plan.md', `step 1\nstep 2\n\nstep 3\nstep 4 (offline)`)
@@ -1692,6 +1695,25 @@ try {
         await eventually(() => L1.vault.text(paths[0] as string) === `${notes[paths[0] as string]}changed on L1\nunsent on L2\n`, 15_000),
         'and its change goes out once the connection is back'
       )
+
+      // Something working with a note across a wait - a shared note's files uploading - keeps it (1.1.10): let go
+      // meanwhile, what it then wrote reached neither the device's database nor the server.
+      {
+        const kept = L2.index?.docIdForPath(paths[1] as string) as string
+        let stayed = false
+        await L2.store?.using(kept, async (handle) => {
+          for (const path of paths.filter((path) => path !== paths[1])) await L2.store?.handle(L2.index?.docIdForPath(path) as string)
+          await eventually(() => (L2.store?.loadedCount() ?? 99) <= 2)
+          stayed = L2.store?.isLoaded(kept) === true && !handle.isDestroyed
+          handle.doc.transact(() => handle.ytext.insert(handle.ytext.length, 'written after the wait\n'))
+        })
+        check(stayed, 'a note something works with is not let go, however many are opened meanwhile')
+        check(await eventually(() => (L1.vault.text(paths[1] as string) ?? '').endsWith('written after the wait\n'), 15_000), 'and what it writes then arrives', L1.vault.text(paths[1] as string))
+        // Its file is written first, which counts as using it.
+        await delay(1_500)
+        for (const path of paths.filter((path) => path !== paths[1])) await L2.store?.handle(L2.index?.docIdForPath(path) as string)
+        check(await eventually(() => L2.store?.isLoaded(kept) === false), 'and it is let go once the work is done')
+      }
 
       // Changes made while the connection was down, to notes let go before.
       check(await eventually(() => (L2.store?.loadedCount() ?? 99) <= 2), 'L2 holds two notes again')

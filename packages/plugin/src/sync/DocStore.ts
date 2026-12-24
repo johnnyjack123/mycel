@@ -29,6 +29,12 @@ import { vaultFind, vaultHolds } from './vaultPaths.js'
 import type { RoomCrypto, VaultSocket } from './VaultSocket.js'
 import { log } from '../log.js'
 
+/**
+ * Notes a device holds open at once, a phone as a computer (the user, 2026-12-24). Every note syncs whether it is open or
+ * not: one let go is watched, and opened for a moment when it changes.
+ */
+export const NOTES_HELD_OPEN = 20
+
 export interface DocStoreOptions {
   vaultId: string
   user: CollabUser
@@ -138,6 +144,8 @@ export class DocStore {
   private readonly handles = new Map<string, DocHandle>()
   private readonly lastUsed = new Map<string, number>()
   private readonly pinned = new Set<string>()
+  /** Notes something works with right now, and how many do (`keep`). */
+  private readonly kept = new Map<string, number>()
   private readonly editorOwned = new Set<string>()
   private readonly writeTimers = new Map<string, number>()
   /** Per note, when the changes its file has yet to show were made elsewhere; null when one was made here. */
@@ -281,6 +289,32 @@ export class DocStore {
 
   unpin(docId: string): void {
     this.pinned.delete(docId)
+  }
+
+  /**
+   * Keeps a note from being let go until the function returned is called. Whoever goes on with a handle after waiting for
+   * anything needs it: a change made to a note let go meanwhile reaches neither its database nor the server.
+   */
+  keep(docId: string): () => void {
+    this.kept.set(docId, (this.kept.get(docId) ?? 0) + 1)
+    let done = false
+    return () => {
+      if (done) return
+      done = true
+      const left = (this.kept.get(docId) ?? 1) - 1
+      if (left > 0) this.kept.set(docId, left)
+      else this.kept.delete(docId)
+    }
+  }
+
+  /** Works with an open note, kept open until the work is done. */
+  async using<T>(docId: string, work: (handle: DocHandle) => Promise<T>): Promise<T> {
+    const release = this.keep(docId)
+    try {
+      return await work(await this.handleFor(docId))
+    } finally {
+      release()
+    }
   }
 
   /**
@@ -668,26 +702,14 @@ export class DocStore {
     const limit = Math.max(this.options.maxLoadedDocuments, this.pinned.size + 1)
     if (this.handles.size <= limit) return
     const candidates = Array.from(this.handles.keys())
-      .filter((docId) => {
-        const room = docRoom(docId)
-        return (
-          !this.pinned.has(docId) &&
-          !this.inFlight.has(docId) &&
-          !this.writeTimers.has(docId) &&
-          !this.locks.has(docId) &&
-          !this.editorOwned.has(docId) &&
-          !this.closing.has(docId) &&
-          this.socket.isSettled(room) &&
-          !this.socket.isHeld(room)
-        )
-      })
-      .sort((a, b) => (this.lastUsed.get(a) ?? 0) - (this.lastUsed.get(b) ?? 0))
+      .filter((docId) => this.mayLetGo(docId))
+      .map((docId) => ({ docId, used: this.lastUsed.get(docId) ?? 0 }))
+      .sort((a, b) => a.used - b.used)
 
-    for (const docId of candidates) {
+    for (const { docId, used } of candidates) {
       if (this.handles.size <= limit) break
-      // Settled when it was picked; something may have been typed since.
-      const room = docRoom(docId)
-      if (!this.socket.isSettled(room) || this.socket.isHeld(room) || this.writeTimers.has(docId) || this.locks.has(docId)) continue
+      // Asked again: letting go of the ones before it took a while, and an editor may have opened it since, or someone typed.
+      if (!this.handles.has(docId) || !this.mayLetGo(docId) || (this.lastUsed.get(docId) ?? 0) !== used) continue
       await this.dropHandle(docId, false, true)
     }
     // Notes still sending, or writing their files, are let go once they are done.
@@ -697,6 +719,21 @@ export class DocStore {
         void this.evict()
       }, EVICT_AGAIN_MS)
     }
+  }
+
+  private mayLetGo(docId: string): boolean {
+    const room = docRoom(docId)
+    return (
+      !this.pinned.has(docId) &&
+      !this.kept.has(docId) &&
+      !this.inFlight.has(docId) &&
+      !this.writeTimers.has(docId) &&
+      !this.locks.has(docId) &&
+      !this.editorOwned.has(docId) &&
+      !this.closing.has(docId) &&
+      this.socket.isSettled(room) &&
+      !this.socket.isHeld(room)
+    )
   }
 
   /** `watch`: the note was only let go for memory, and is watched from now on; otherwise it is gone. */
@@ -798,8 +835,7 @@ export class DocStore {
 
   /** What the server's copy of a note says, its file left alone; null while that is not known. */
   async serverText(docId: string): Promise<string | null> {
-    const handle = await this.handleFor(docId)
-    return (await handle.whenRemoteReady(this.options.syncTimeoutMs)) ? handle.text() : null
+    return this.using(docId, async (handle) => ((await handle.whenRemoteReady(this.options.syncTimeoutMs)) ? handle.text() : null))
   }
 
   /**
@@ -1107,7 +1143,10 @@ export class DocStore {
     if (!this.tracks(file)) return null
     await this.syncFile(file)
     const docId = this.index.docIdForPath(file.path)
-    return docId && this.agreed.has(docId) ? docId : null
+    if (!docId || !this.agreed.has(docId)) return null
+    // The editor binds to it next: the last to be let go, not the first.
+    this.touch(docId)
+    return docId
   }
 
   private async reconcileFile(docId: string, file: TFile, overwritten = false): Promise<void> {
@@ -1581,9 +1620,10 @@ export class DocStore {
         await winner.whenRemoteReady(this.options.syncTimeoutMs)
 
         for (const loserId of losers) {
-          const loser = await this.handleFor(loserId)
-          await loser.whenRemoteReady(this.options.syncTimeoutMs)
-          const text = loser.text()
+          const text = await this.using(loserId, async (loser) => {
+            await loser.whenRemoteReady(this.options.syncTimeoutMs)
+            return loser.text()
+          })
           if (text.length > 0 && text !== winner.text()) {
             // Additive: the duplicate may hold edits nobody else has.
             await this.backups.write(path, 'local', text)
@@ -2036,11 +2076,12 @@ export class DocStore {
    * only as long as it keeps that far back (invariant 2).
    */
   async restore(docId: string, text: string): Promise<void> {
-    const handle = await this.handleFor(docId)
-    const current = handle.text()
-    if (current !== text && current.length > 0) await this.backups.write(this.index.pathFor(docId) ?? docId, 'local', current)
-    const edits = textEdits(handle.text(), text)
-    if (edits.length > 0) handle.doc.transact(() => applyTextEdits(handle.ytext, edits), RESTORE_ORIGIN)
+    await this.using(docId, async (handle) => {
+      const current = handle.text()
+      if (current !== text && current.length > 0) await this.backups.write(this.index.pathFor(docId) ?? docId, 'local', current)
+      const edits = textEdits(handle.text(), text)
+      if (edits.length > 0) handle.doc.transact(() => applyTextEdits(handle.ytext, edits), RESTORE_ORIGIN)
+    })
   }
 
   // --- rolling back -----------------------------------------------------------
@@ -2195,7 +2236,7 @@ export class DocStore {
     })
   }
 
-  /** A loaded note's handle, for the history view and sharing. */
+  /** A loaded note's handle. Work that waits for anything in between goes through `using`. */
   handle(docId: string): Promise<DocHandle> {
     return this.handleFor(docId)
   }

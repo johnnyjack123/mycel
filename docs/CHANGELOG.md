@@ -8,6 +8,22 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.10** (2026-12-24, branch `fix/twenty-open-notes`) - **Every device holds 20 notes open** (the user), a phone as a
+  computer, instead of 500 and 50 (`NOTES_HELD_OPEN`). Every note syncs whether it is open or not (0.9.2); an open one only
+  saves opening it when it changes. The setting *Documents kept in memory* is gone, and the number a device stored with it.
+  - **A note something works with stays open** (`DocStore.keep`, `using`). Notes let go often made a gap matter that was
+    always there: whoever went on with a note after waiting - a shared note's files uploading, sharing, a link just typed
+    being named - could find it let go meanwhile, and what it then wrote reached neither the database nor the server. And
+    letting go asks again, note by note, whether an editor opened it since. Found by reading, never seen on a device.
+  - **Shared notes without files are no longer opened every minute** (`SharedFiles.scheduleAll`): with more of them than
+    are held open, each went in and out of memory for nothing.
+  - **The recovery code has a card of its own** under Account, a row for each thing to do (the user: its three buttons in
+    one row were a heap).
+  - **Checked by** every suite with 20 notes held open, and `test:vault`, `test:folders`, `test:link`, `test:recovery`,
+    `test:join`, `test:moves` and `test:replace` with 2 (`MYCEL_HELD_OPEN=2`), so notes are let go all the time; new in
+    `test:vault`: a note worked with stays open however many are opened, what is written into it then arrives, and it is let
+    go afterwards. With 2, a check of `test:vault` failed before this version too: it stopped a device before its editor had
+    saved, and both sides were rightly kept; it waits for the save now. The Account page looked at in a headless Chrome.
 - **1.1.9** (2026-12-24, branch `feat/native-settings`) - **The settings are Obsidian's own** (the user: more consistent,
   and drawn by Obsidian on a phone). Our row of tabs is gone: the settings open on an overview, an entry per former tab,
   each a page with Obsidian's back button and its cards (its declarative settings, `getSettingDefinitions`). **Needs
