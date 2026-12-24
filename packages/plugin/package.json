@@ -19,6 +19,7 @@
     "test:account": "tsx --tsconfig scripts/tsconfig.json scripts/account-selftest.mts",
     "test:backup": "tsx --tsconfig scripts/tsconfig.json scripts/backup-selftest.mts",
     "test:server-backup": "tsx --tsconfig scripts/tsconfig.json scripts/server-backup-selftest.mts",
+    "e2e:server-backup": "tsx --tsconfig scripts/tsconfig.json scripts/server-backup-e2e.mts",
     "test:rollback": "tsx --tsconfig scripts/tsconfig.json scripts/rollback-selftest.mts",
     "test:timemachine": "tsx --tsconfig scripts/tsconfig.json scripts/timemachine-selftest.mts",
     "test:replace": "tsx --tsconfig scripts/tsconfig.json scripts/replace-selftest.mts",

@@ -1287,6 +1287,8 @@ npm run test:link      # a note shared through a link (1.1): made, listed, read 
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
                        # restic on the PATH or named by MYCEL_RESTIC (where it lies here: docs/PROGRESS.md)
 npm run test:server-backup # the whole sync server backed up and restored, with both command lines, real devices and a real restic: connecting, the key's reach, backups while devices write, a copy damaged, the schedule, a loss that forgets nothing, restored on the same server, on an empty one and by restic alone, a restore incomplete or cut off — in-process servers
+npm run e2e:server-backup # the same on a real host over ssh, with the published images and devices on this machine; not in CI.
+                       # MYCEL_E2E_SSH, _DIR and _URL name a test installation that it sets back to a backup - never one anyone uses
 npm run bench          # what a first sync, a restart, typing and a catch-up cost (docs/PERFORMANCE.md) — servers of its own
 # needs a server that lets tests create accounts:
 npm run test:socket    # the encrypted transport, two devices of one account; a network gone without a word (a proxy that swallows everything) noticed and connected again
