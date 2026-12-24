@@ -1,5 +1,4 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { open, readFile, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import {
@@ -15,6 +14,7 @@ import {
   type ServerBackupRoom,
   type ServerBackupTask
 } from '@mycel/shared'
+import { isMissing, lookAt, namesIn, openFile, readJsonIfThere, stateOf } from '@mycel/shared/files'
 import pkg from '../package.json' with { type: 'json' }
 import { ensureDir, withFileLock, writeDurable } from './durable.js'
 import { readRoomFiles, roomTag } from './log.js'
@@ -67,13 +67,8 @@ export class ServerBackupStore {
   constructor(private readonly dataDir: string) {}
 
   async read(): Promise<StoredServerBackup> {
-    try {
-      const stored = JSON.parse(await readFile(join(this.dataDir, FILE), 'utf8')) as Partial<StoredServerBackup>
-      return { ...stored, task: stored.task ?? DEFAULT_SERVER_BACKUP, askedAt: stored.askedAt ?? null, reports: stored.reports ?? [] }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      return { task: DEFAULT_SERVER_BACKUP, askedAt: null, reports: [] }
-    }
+    const stored = await readJsonIfThere<Partial<StoredServerBackup>>(join(this.dataDir, FILE))
+    return { ...stored, task: stored?.task ?? DEFAULT_SERVER_BACKUP, askedAt: stored?.askedAt ?? null, reports: stored?.reports ?? [] }
   }
 
   /** Read, changed and written back, with no other process in between. */
@@ -160,14 +155,9 @@ export class ServerBackupStore {
   }
 }
 
+/** What lies in a folder; none where there is none, or a file has its name. */
 async function names(dir: string): Promise<string[]> {
-  try {
-    return await readdir(dir)
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
-    if (code === 'ENOENT' || code === 'ENOTDIR') return []
-    throw error
-  }
+  return (await lookAt(dir))?.kind === 'dir' ? namesIn(dir) : []
 }
 
 async function inGroups<T, R>(items: readonly T[], task: (item: T) => Promise<R | null>): Promise<R[]> {
@@ -206,8 +196,8 @@ export async function listFiles(dataDir: string): Promise<ServerBackupFile[]> {
   for (const account of accounts) for (const name of await names(join(dataDir, account, 'forks'))) paths.push(`${account}/forks/${name}`)
   paths.push('contacts.json', 'server.json', 'accounts.json')
   return inGroups(paths.filter(isServerBackupFile), async (path) => {
-    const found = await stat(join(dataDir, path)).catch(() => null)
-    return found?.isFile() ? { path, size: found.size, mtime: found.mtimeMs } : null
+    const found = await stateOf(join(dataDir, path))
+    return found ? { path, size: found.size, mtime: found.mtimeMs } : null
   })
 }
 
@@ -216,7 +206,7 @@ export async function listFiles(dataDir: string): Promise<ServerBackupFile[]> {
  * *Replace all keys* beside rooms read before it would fit no longer, so a backup is whole only when this stayed.
  */
 async function accountsTag(dataDir: string): Promise<string> {
-  const found = await stat(join(dataDir, 'accounts.json')).catch(() => null)
+  const found = await stateOf(join(dataDir, 'accounts.json'))
   return found ? `${found.size}:${found.mtimeMs}:${found.ino}` : ''
 }
 
@@ -308,8 +298,8 @@ export function registerServerBackup(app: FastifyInstance, dataDir: string, stor
   app.get<{ Querystring: { path?: string } }>(SERVER_BACKUP.file, async (request, reply) => {
     const { path } = request.query
     if (!isServerBackupFile(path)) return reply.code(400).send({ error: 'not a file of the backup' })
-    const handle = await open(join(dataDir, path), 'r').catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return null
+    const handle = await openFile(join(dataDir, path)).catch((error: unknown) => {
+      if (isMissing(error)) return null
       throw error
     })
     if (!handle) return reply.code(404).send({ error: 'no such file' })

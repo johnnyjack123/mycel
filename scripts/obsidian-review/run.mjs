@@ -22,7 +22,7 @@ const root = path.resolve(here, '../..')
 const ACCEPTED = [
   {
     rule: 'obsidianmd/no-nodejs-modules',
-    files: /^packages\/(server|backup)\/src\//,
+    files: /^packages\/((server|backup)\/src|shared\/node)\//,
     reason: 'the sync and backup servers run in Node, never in Obsidian, and cannot do without its modules'
   },
   {

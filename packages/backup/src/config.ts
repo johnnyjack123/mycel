@@ -1,6 +1,4 @@
 import { createHash } from 'node:crypto'
-import { mkdir, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import {
   BACKUP_TASK_KEY,
   SETTINGS_FIELD,
@@ -220,18 +218,5 @@ export async function fetchSettings(client: SyncClient, keys: VaultKeys): Promis
     return new Map(replayed.doc.getMap<unknown>(SETTINGS_FIELD).entries())
   } finally {
     replayed.doc.destroy()
-  }
-}
-
-/** Whether the backup server can write into a folder: made if missing, a file written and removed. */
-export async function writable(folder: string): Promise<string | null> {
-  try {
-    await mkdir(folder, { recursive: true })
-    const probe = join(folder, `.mycel-probe-${process.pid}`)
-    await writeFile(probe, '')
-    await rm(probe, { force: true })
-    return null
-  } catch (error) {
-    return `cannot write into ${folder}: ${error instanceof Error ? error.message : String(error)}`
   }
 }

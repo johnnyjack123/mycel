@@ -48,6 +48,7 @@ npm run test:merge          # merge, reconcile, identity and crypto - no server,
 npm run test:load           # the built bundle loads, starts and unloads
 npm run test:sync           # the editor binding in real CodeMirror (jsdom)
 npm run test:security       # every attack of the first audit
+npm run test:files          # the servers touch nothing outside the folders they opened
 ```
 
 `CLAUDE.md`, "Testing", lists every suite. The end-to-end ones need a server that lets them create accounts - always on
@@ -108,6 +109,19 @@ releases and images follow once all of them passed. A suite that is added goes i
   a `then(cb)`, which makes each a thenable: returned from a `.then` callback or an async function, or awaited, it
   resolves itself with itself forever, and Obsidian freezes (1.0.18). The plugin's `npm run typecheck` runs
   `scripts/thenable-check.mjs`, which finds it through TypeScript's types (`npm run lint:thenables` alone).
+
+## Files in the servers
+
+The sync server and the backup server touch files only through `packages/shared/node/files.ts`, a layer over
+[fsguard](https://github.com/johnnyjack123/fsguard): never `node:fs`. A folder is opened first (`openFolder`), for what it
+is used for and no more; anything outside the open folders is refused. `npm run lint:files` (its tools:
+`npm ci --prefix scripts/obsidian-review`) and fsguard's scan in CI fail on a file call going around it. A justified
+exception is a line in that one file with `fsguard: allow(<reason>)`, after a `guard.check` of its path.
+
+Build scripts and tests use Node's own calls: they run on a developer's machine, on the repository and temporary folders.
+
+fsguard is pinned: the release in `packages/shared/package.json`, its commit as `FSGUARD_REF` in both workflows.
+`renovate.json` moves them together, once Renovate is installed for the repository.
 
 ## How it works
 

@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
-import { access, lstat, mkdir, readFile, readdir, rename, rm, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { RESTORE_FOLDER, RESTORE_MANIFEST, SERVER_STATE, isServerBackupPath, type ServerRestoreManifest } from '@mycel/shared'
+import { exists, lookAt, makeFolder, namesIn, piecesOf, readJsonIfThere, removeFile, removeTree, replace } from '@mycel/shared/files'
 import { createDurable, syncDir } from './durable.js'
 import { print } from './print.js'
 
@@ -19,24 +18,9 @@ interface Journal {
   tops: string[]
 }
 
-const exists = (path: string): Promise<boolean> =>
-  access(path).then(
-    () => true,
-    () => false
-  )
-
-async function readJson<T>(path: string): Promise<T | null> {
-  try {
-    return JSON.parse(await readFile(path, 'utf8')) as T
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-    throw error
-  }
-}
-
 async function hashOf(path: string): Promise<string> {
   const hash = createHash('sha256')
-  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer)
+  for await (const piece of piecesOf(path)) hash.update(piece)
   return hash.digest('hex')
 }
 
@@ -48,8 +32,8 @@ async function verify(folder: string, manifest: ServerRestoreManifest): Promise<
   for (const file of manifest.files) {
     if (!isServerBackupPath(file.path)) throw new Error(`${file.path} is no file of a server`)
     const path = join(folder, file.path)
-    const found = await lstat(path).catch(() => null)
-    if (!found?.isFile()) throw new Error(`${file.path} is missing`)
+    const found = await lookAt(path)
+    if (found?.kind !== 'file') throw new Error(`${file.path} is missing`)
     if (found.size !== file.size || (await hashOf(path)) !== file.sha256) throw new Error(`${file.path} is not as it was backed up`)
   }
 }
@@ -61,13 +45,13 @@ async function verify(folder: string, manifest: ServerRestoreManifest): Promise<
 export async function applyRestore(dataDir: string, now = Date.now()): Promise<boolean> {
   const folder = join(dataDir, RESTORE_FOLDER)
   const journalFile = join(dataDir, JOURNAL)
-  let journal = await readJson<Journal>(journalFile)
+  let journal = await readJsonIfThere<Journal>(journalFile)
   if (!journal) {
-    const inside = await readdir(folder).catch(() => [])
+    const inside = (await lookAt(folder))?.kind === 'dir' ? await namesIn(folder) : []
     if (inside.length === 0) return false
     print(`[mycel] ${folder} holds a state to restore; checking it`)
     try {
-      const manifest = await readJson<ServerRestoreManifest>(join(folder, RESTORE_MANIFEST))
+      const manifest = await readJsonIfThere<ServerRestoreManifest>(join(folder, RESTORE_MANIFEST))
       if (!manifest) throw new Error(`it has no ${RESTORE_MANIFEST}: take the folder "restore" that "mycel-backup server-restore" made, as it is`)
       await verify(folder, manifest)
     } catch (error) {
@@ -82,22 +66,22 @@ export async function applyRestore(dataDir: string, now = Date.now()): Promise<b
   }
 
   const aside = join(dataDir, journal.aside)
-  await mkdir(aside, { recursive: true })
+  await makeFolder(aside)
   for (const top of SERVER_STATE) {
     const place = join(dataDir, top)
     const restored = join(folder, top)
     // Named by the journal and no longer in the folder: it is in its place already.
     if (journal.tops.includes(top) && !(await exists(restored))) continue
-    if (await exists(place)) await rename(place, join(aside, top))
-    if (journal.tops.includes(top)) await rename(restored, place)
+    if (await exists(place)) await replace(place, join(aside, top))
+    if (journal.tops.includes(top)) await replace(restored, place)
   }
   await syncDir(aside)
   await syncDir(dataDir)
   // The manifest before the journal: a folder that cannot be removed must not be taken for a state to restore again.
-  await rm(join(folder, RESTORE_MANIFEST), { force: true })
-  await unlink(journalFile)
+  await removeFile(join(folder, RESTORE_MANIFEST))
+  await removeFile(journalFile)
   await syncDir(dataDir)
-  await rm(folder, { recursive: true, force: true }).catch((error: unknown) => console.warn(`[mycel] ${folder} could not be removed; remove it by hand`, error))
+  await removeTree(folder).catch((error: unknown) => console.warn(`[mycel] ${folder} could not be removed; remove it by hand`, error))
   print(`[mycel] the state from the backup is in place; what the server had before lies in ${aside} - delete it once everything is as it should be`)
   return true
 }

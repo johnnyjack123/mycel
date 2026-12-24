@@ -1,9 +1,9 @@
 # Progress
 
-_Last updated: 2026-12-24 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
+_Last updated: 2026-12-25 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
 1.0.0 was released on 2026-12-05, 1.0.1 for the community directory's review. 0.9 - hardening and the security audits -
 was built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found
-from now on are fixed as they come (the user). Current version: **1.1.10**; released: **1.1.1**, the
+from now on are fixed as they come (the user). Current version: **1.1.11**; released: **1.1.1**, the
 same day as 1.1.0, whose two errors in the directory's review had taken the plugin out of it. A release is made from a
 minor version alone (the user, 2026-12-06; 1.1.1 their exception): the next is 1.2.0, after its audit (`audit-11..HEAD`)
 and the directory's preview scan of its branch._
@@ -12,7 +12,7 @@ and the directory's preview scan of its branch._
 
 Monorepo (`npm` workspaces): `packages/shared`, `packages/server`, `packages/plugin`,
 `packages/backup`, `packages/web`. **Read `CLAUDE.md` first.** It has:
-- 37 invariants, each from a real bug or a risk the user named;
+- 38 invariants, each from a real bug or a risk the user named;
 - the architecture;
 - the roadmap;
 - the conventions: a branch per milestone, push after every commit, a version for every change
@@ -90,6 +90,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.9 | 12-10 | Found by the user on an iPad (1.0.1), the cause confirmed with them: the system closed the device's databases while the joining window waited two days, and the device never joined. A lost database is noticed, the sync started anew or a window says to restart Obsidian; a choice carried on keeps its moved pairs; a failed start names its reason. |
 | 1.1.8 | 12-20 | A file Android reports as empty is no edit (invariant 37): every write checked in the gate and a file left empty written again, a file someone else wrote new that reads as empty held until it reads whole, or the person says it is meant to be; every suite meets the fault. A phone holds 50 notes open, not 500. |
 | 1.1.9 | 12-24 | The settings drawn by Obsidian: an overview with a page per former tab, its cards, navigation and search. Needs Obsidian 1.13.1. |
+| 1.1.11 | 12-25 | Both servers touch files only through fsguard, one layer (`shared/node/files.ts`) and each folder opened for no more than it needs; the plugin unchanged. |
 | 1.1.10 | 12-24 | Every device holds 20 notes open, the setting for it gone; a note something works with is not let go; the recovery code in a card of its own. |
 | 1.1.7 | 12-20 | Found setting up an Android phone: the copy before connecting writes a file again that Android reports empty right after it was made; the joining window counts what the moves said; the setup guide's fields and the buttons for all moves fit a phone. A reader meeting two writers' merges of a shared canvas one after the other merges instead of keeping two files. |
 | 1.1.6 | 12-19 | A canvas of a shared note or folder merged too, against the version both were made from; the merge goes back into the list from whoever may write. Writes to a share's list lost to one made at the same moment are made again. |
@@ -190,6 +191,8 @@ What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newes
 The user tries 1.0.6 to 1.0.8 on a temporary server of the newest image (`edge`) first, never their productive one
 (2026-12-09). Their productive devices run only the release from the community directory (2026-12-10): 1.0.9 and the
 stages of 1.1 are tried together, before the audit before 1.1.0, so 1.1.0 brings the fixes out soon.
+- **1.1.11:** nothing on a device. The servers on Linux: the images' start and both command lines (CI's smoke runs), then the
+  test servers.
 - **1.1.10:** with 20 notes held open: whether opening a note not opened for long is felt, on a phone above all; the
   recovery code's card.
 - **1.1.9:** the settings on a phone - on a computer the user found them good (2026-12-24): the overview and its

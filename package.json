@@ -1,6 +1,6 @@
 {
   "name": "mycel",
-  "version": "1.1.10",
+  "version": "1.1.11",
   "private": true,
   "type": "module",
   "description": "End-to-end encrypted CRDT (Yjs) synchronization and live collaboration for Obsidian vaults.",
@@ -11,6 +11,7 @@
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint:thenables": "npm run lint:thenables -w @mycel/plugin",
+    "lint:files": "node scripts/obsidian-review/node_modules/eslint/bin/eslint.js -c scripts/obsidian-review/files.eslint.config.mjs packages/server/src packages/server/bin packages/backup/src packages/backup/bin packages/shared/src packages/shared/node packages/web/src",
     "lint:obsidian": "node scripts/obsidian-review/run.mjs",
     "dev:plugin": "npm run dev -w @mycel/plugin",
     "build:plugin": "npm run build -w @mycel/plugin",
@@ -20,6 +21,7 @@
     "cli": "npm run cli -w @mycel/server --",
     "test:merge": "npm run test:merge -w @mycel/plugin",
     "test:load": "npm run test:load -w @mycel/plugin",
+    "test:files": "npm run test:files -w @mycel/server",
     "test:rooms": "npm run test:rooms -w @mycel/server",
     "test:security": "npm run test:security -w @mycel/server && npm run test:security -w @mycel/plugin",
     "test:audit2": "node scripts/test-audit.mjs 2",

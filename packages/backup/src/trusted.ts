@@ -1,9 +1,7 @@
 import { createHash } from 'node:crypto'
-import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdir, readFile, readdir, rename, rmdir, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve, sep } from 'node:path'
-import { finished } from 'node:stream/promises'
 import { pathPart } from '@mycel/shared'
+import { lookAt, makeFolder, namesIn, openFile, piecesOf, readJsonIfThere, removeEmptyFolder, removeFile, replace, writeWhole } from '@mycel/shared/files'
 import type { Cache } from './cache.js'
 import { chunksOf, hashOf } from './content.js'
 import type { VaultKeys } from './keys.js'
@@ -59,7 +57,7 @@ export interface CopyVerify {
 /** SHA-256 of a file on the disk, hex, read in pieces. */
 async function hashOnDisk(path: string): Promise<string> {
   const hash = createHash('sha256')
-  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer)
+  for await (const piece of piecesOf(path)) hash.update(piece)
   return hash.digest('hex')
 }
 
@@ -73,13 +71,8 @@ function inside(folder: string, path: string): string {
   return target
 }
 
-async function readManifest(folder: string): Promise<Manifest | null> {
-  try {
-    return JSON.parse(await readFile(join(folder, MANIFEST), 'utf8')) as Manifest
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-    throw error
-  }
+function readManifest(folder: string): Promise<Manifest | null> {
+  return readJsonIfThere(join(folder, MANIFEST))
 }
 
 /**
@@ -88,25 +81,9 @@ async function readManifest(folder: string): Promise<Manifest | null> {
  */
 export async function copyOf(where: string): Promise<string | null> {
   const folder = resolve(where)
-  let present: string[]
-  try {
-    present = await readdir(folder)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-    throw error
-  }
-  if (present.length === 0) return null
+  if ((await namesIn(folder)).length === 0) return null
   const manifest = await readManifest(folder).catch(() => null)
   return manifest?.vaultId ?? ''
-}
-
-async function sizeOnDisk(path: string): Promise<number | null> {
-  try {
-    return (await stat(path)).size
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-    throw error
-  }
 }
 
 /** Removes folders the deletions left empty, up to the copy's own folder. */
@@ -114,8 +91,7 @@ async function pruneEmpty(folder: string, from: string): Promise<void> {
   let dir = dirname(from)
   while (dir.startsWith(folder) && dir !== folder) {
     try {
-      if ((await readdir(dir)).length > 0) return
-      await rmdir(dir)
+      await removeEmptyFolder(dir)
     } catch {
       return
     }
@@ -141,10 +117,10 @@ export async function alignTrusted(
   const files = backedUp.map((file) => ({ ...file, path: copyPath(file.path, vault) }))
   const keep = new Set(Array.from(incomplete, (path) => copyPath(path, vault)))
   const folder = resolve(where)
-  await mkdir(folder, { recursive: true })
+  await makeFolder(folder)
   const manifest = await readManifest(folder)
   if (!manifest) {
-    const present = (await readdir(folder)).filter((name) => name !== MANIFEST)
+    const present = (await namesIn(folder)).filter((name) => name !== MANIFEST)
     if (present.length > 0) throw new TrustedRefused('the folder for the trusted copy is not empty, and not one this backup server wrote')
   } else if (manifest.vaultId !== vaultId) {
     throw new TrustedRefused('the folder for the trusted copy belongs to another vault')
@@ -152,10 +128,7 @@ export async function alignTrusted(
   const known = { ...(manifest?.files ?? {}) }
   const next: Manifest = { vaultId, files: {} }
   const result: TrustedResult = { written: 0, deleted: 0, kept: 0, files: 0, checked: 0, damaged: 0, missing: 0 }
-  const save = async (manifest: Manifest): Promise<void> => {
-    await writeFile(join(folder, `${MANIFEST}.tmp`), JSON.stringify(manifest))
-    await rename(join(folder, `${MANIFEST}.tmp`), join(folder, MANIFEST))
-  }
+  const save = (manifest: Manifest): Promise<void> => writeWhole(join(folder, MANIFEST), JSON.stringify(manifest))
 
   // Deletions first: a file that went may stand where a folder has to go now.
   const wanted = new Set(files.map((file) => file.path))
@@ -167,9 +140,7 @@ export async function alignTrusted(
       continue
     }
     const target = inside(folder, path)
-    await unlink(target).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== 'ENOENT') throw error
-    })
+    await removeFile(target)
     await pruneEmpty(folder, target)
     delete known[path]
     result.deleted += 1
@@ -186,7 +157,7 @@ export async function alignTrusted(
     }
     const hash = hashOf(file)
     if (was && was.hash === hash) {
-      const size = await sizeOnDisk(target)
+      const size = (await lookAt(target))?.size ?? null
       if (size === null) result.missing += 1
       else if (size !== was.size) result.damaged += 1
       else if (verify && pathPart(createHash('sha256').update(file.path).digest('hex'), verify.parts) === verify.part) {
@@ -201,30 +172,29 @@ export async function alignTrusted(
         continue
       }
     }
-    await mkdir(dirname(target), { recursive: true })
+    await makeFolder(dirname(target))
     const temp = `${target}.mycel.tmp`
-    const out = createWriteStream(temp)
+    const out = await openFile(temp, 'w')
     const written = createHash('sha256')
     let size = 0
     try {
       for await (const chunk of chunksOf(file, cache, keys)) {
         size += chunk.length
         written.update(chunk)
-        if (!out.write(chunk)) await new Promise<void>((resolve) => out.once('drain', () => resolve()))
+        await out.appendFile(chunk)
       }
-      out.end()
-      await finished(out)
       // What the vault's index names for it, or the hash of the note's text: decrypted from the cache, a damaged
       // piece no check of the cache caught would otherwise stand in the copy as the file.
       if (written.digest('hex') !== hash) throw new Error(`${file.path} decrypted to other content than the vault names for it`)
+      const seconds = file.mtime / 1000
+      await out.utimes(seconds, seconds).catch(() => undefined)
+      await out.close()
     } catch (error) {
-      out.destroy()
-      await unlink(temp).catch(() => undefined)
+      await out.close().catch(() => undefined)
+      await removeFile(temp).catch(() => undefined)
       throw error
     }
-    await rename(temp, target)
-    const seconds = file.mtime / 1000
-    await utimes(target, seconds, seconds).catch(() => undefined)
+    await replace(temp, target)
     next.files[file.path] = { hash, size }
     result.written += 1
     // Written as it goes, with what it wrote before: a run breaking off

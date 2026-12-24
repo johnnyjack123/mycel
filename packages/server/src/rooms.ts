@@ -1,5 +1,4 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { readdir, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout, clearTimeout } from 'node:timers'
 import {
@@ -56,6 +55,7 @@ import {
   type VaultLockRequest,
   type VaultLockTaken
 } from '@mycel/shared'
+import { entriesOf, lookAt, removeTree } from '@mycel/shared/files'
 import { isAccountId, type AccountStore } from './accounts.js'
 import type { ContactStore } from './contacts.js'
 import type { FolderKept, ForkStore } from './forks.js'
@@ -409,9 +409,8 @@ export class RoomHub {
       if (meta.owner !== account) continue
       total += ROOM_CHARGE
       const dir = roomDir(this.options.dataDir, meta)
-      for (const name of await readdir(dir).catch(() => [] as string[])) {
-        total += (await stat(join(dir, name)).catch(() => null))?.size ?? 0
-      }
+      // Counted as well as it can be: a room that cannot be read must not keep the account from writing.
+      for (const { path } of await entriesOf(dir).catch(() => [])) total += (await lookAt(path).catch(() => null))?.size ?? 0
     }
     return total
   }
@@ -535,7 +534,7 @@ export class RoomHub {
     return creating
   }
 
-  private async require(room: string): Promise<OpenRoom> {
+  private async roomOf(room: string): Promise<OpenRoom> {
     const open = await this.load(room)
     if (!open) throw new HubError(404, 'no such room')
     return open
@@ -1038,7 +1037,7 @@ export class RoomHub {
   // --- sharing -----------------------------------------------------------------
 
   private async owned(owner: string, docId: unknown): Promise<OpenRoom> {
-    const open = await this.require(docRoomOf(docId))
+    const open = await this.roomOf(docRoomOf(docId))
     if (open.log.meta.owner !== owner) throw new HubError(403, 'only the owner can do that')
     return open
   }
@@ -1081,7 +1080,7 @@ export class RoomHub {
   private async ownedRoom(owner: string, room: string): Promise<OpenRoom> {
     const kind = roomKind(room)
     if ((kind !== 'doc' && kind !== 'fld') || !isHexId(roomSubject(room))) throw new HubError(400, 'only notes and folders are shared')
-    const open = await this.require(room)
+    const open = await this.roomOf(room)
     if (open.log.meta.owner !== owner) throw new HubError(403, 'only the owner can do that')
     return open
   }
@@ -1377,7 +1376,7 @@ export class RoomHub {
   }
 
   async leave(account: string, docId: unknown): Promise<void> {
-    const open = await this.require(docRoomOf(docId))
+    const open = await this.roomOf(docRoomOf(docId))
     const meta = open.log.meta
     if (meta.owner === account) throw new HubError(400, 'the owner cannot leave their own note')
     if (!meta.members[account]) return
@@ -1403,7 +1402,7 @@ export class RoomHub {
   }
 
   async accept(account: string, docId: unknown, vaultId: unknown): Promise<void> {
-    const open = await this.require(docRoomOf(docId))
+    const open = await this.roomOf(docRoomOf(docId))
     const member = open.log.meta.members[account]
     if (!member) throw new HubError(404, 'not shared with you')
     if (typeof vaultId !== 'string' || !isHexId(vaultId)) throw new HubError(400, 'not a vault id')
@@ -1430,7 +1429,7 @@ export class RoomHub {
   }
 
   async members(account: string, docId: unknown): Promise<ShareMembersResponse> {
-    const open = await this.require(docRoomOf(docId))
+    const open = await this.roomOf(docRoomOf(docId))
     const meta = open.log.meta
     if (!this.access(meta, account) || this.access(meta, account) === 'revoked') throw new HubError(403, 'no access')
     const response: ShareMembersResponse = {
@@ -1716,7 +1715,7 @@ export class RoomHub {
   private async ownedFolder(owner: string, folderId: unknown): Promise<OpenRoom> {
     const meta = this.folderOf(folderId)
     if (meta.owner !== owner) throw new HubError(403, 'only the owner can do that')
-    return this.require(meta.room)
+    return this.roomOf(meta.room)
   }
 
   /** The notes in a folder, as the server knows them now. */
@@ -1856,7 +1855,7 @@ export class RoomHub {
   }
 
   async folderState(account: string, folderId: unknown): Promise<FolderStateResponse> {
-    const open = await this.require(this.folderOf(folderId).room)
+    const open = await this.roomOf(this.folderOf(folderId).room)
     const meta = open.log.meta
     const access = this.access(meta, account)
     if (!access || access === 'revoked') throw new HubError(403, 'no access')
@@ -1991,7 +1990,7 @@ export class RoomHub {
   async startSnapshot(owner: string, room: string, request: StartSnapshotRequest): Promise<void> {
     const kind = roomKind(room)
     if ((kind !== 'doc' && kind !== 'fld') || !isHexId(roomSubject(room))) throw new HubError(400, 'only notes and folders have starting points')
-    const open = await this.require(room)
+    const open = await this.roomOf(room)
     const meta = open.log.meta
     if (meta.owner !== owner) throw new HubError(403, 'only the owner can do that')
     if (kind === 'doc' && !meta.folder) throw new HubError(400, 'the note is not in a shared folder')
@@ -2200,7 +2199,7 @@ export class RoomHub {
 
   private async readable(account: string, room: string): Promise<{ open: OpenRoom; access: Access }> {
     if (!roomKind(room) || !isHexId(roomSubject(room))) throw new HubError(400, 'unknown room')
-    const open = await this.require(room)
+    const open = await this.roomOf(room)
     const access = this.access(open.log.meta, account)
     if (access === 'revoked') throw new HubError(410, 'access was revoked')
     if (!access) throw new HubError(403, 'no access')
@@ -2410,12 +2409,7 @@ export class RoomHub {
     const rooms: BackupRoom[] = []
     for (const meta of Array.from(this.metas.values())) {
       if (!this.belongsTo(meta, account, vault)) continue
-      let bytes = 0
-      try {
-        bytes = (await stat(join(roomDir(this.options.dataDir, meta), 'log.bin'))).size
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      }
+      const bytes = (await lookAt(join(roomDir(this.options.dataDir, meta), 'log.bin')))?.size ?? 0
       const snapshotHead = meta.snapshots.reduce((max, snapshot) => Math.max(max, snapshot.uptoSeq), 0)
       const entry: BackupRoom = {
         room: meta.room,
@@ -2520,7 +2514,7 @@ export class RoomHub {
   }
 
   private async wholeLogNow(account: string, room: string): Promise<WholeLogResponse> {
-    const open = await this.require(room)
+    const open = await this.roomOf(room)
     const meta = open.log.meta
     if (meta.owner !== account) throw new HubError(403, 'only the owner can do that')
     await open.log.flush()
@@ -2558,7 +2552,7 @@ export class RoomHub {
    * under a key from before is answered with `rekey` from then on.
    */
   async rewrite(account: string, room: string, request: RewriteRequest): Promise<void> {
-    const open = await this.require(room)
+    const open = await this.roomOf(room)
     const meta = open.log.meta
     if (meta.owner !== account) throw new HubError(403, 'only the owner can do that')
     const replacing = (await this.accounts.get(account))?.replacing
@@ -2663,12 +2657,8 @@ export class RoomHub {
       const loaded = this.rooms.get(meta.room)?.log.frames.at(-1)?.ts
       let at = loaded ?? 0
       if (loaded === undefined) {
-        try {
-          at = (await stat(join(roomDir(this.options.dataDir, meta), 'log.bin'))).mtimeMs
-        } catch (error) {
-          // No frames ever, or all folded into a snapshot that holds no change.
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-        }
+        // Without one: no frames ever, or all folded into a snapshot that holds no change.
+        at = (await lookAt(join(roomDir(this.options.dataDir, meta), 'log.bin')))?.modified.getTime() ?? 0
       }
       if (at >= since) rooms.push(meta.room)
     }
@@ -2694,12 +2684,8 @@ export class RoomHub {
       if (!access || access === 'revoked') continue
       let frames: Array<{ seq: number; ts: number }> | undefined = this.rooms.get(meta.room)?.log.frames
       if (!frames) {
-        try {
-          if ((await stat(join(roomDir(this.options.dataDir, meta), 'log.bin'))).mtimeMs < since) continue
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-          continue
-        }
+        const log = await lookAt(join(roomDir(this.options.dataDir, meta), 'log.bin'))
+        if (!log || log.modified.getTime() < since) continue
         frames = await frameTimesOf(this.options.dataDir, meta)
       }
       const minutes = new Set<number>()
@@ -2798,7 +2784,7 @@ export class RoomHub {
     }
     this.breakLock(account, vaultId)
     await this.forks.flush()
-    await rm(join(this.options.dataDir, 'users', account, vaultId), { recursive: true, force: true })
+    await removeTree(join(this.options.dataDir, 'users', account, vaultId))
   }
 
   private async clearAccount(account: string, now: number): Promise<void> {
@@ -2825,7 +2811,7 @@ export class RoomHub {
     await this.contacts.forget(account)
     await this.forks.flush()
     this.forks.forget(account)
-    await rm(join(this.options.dataDir, 'users', account), { recursive: true, force: true })
+    await removeTree(join(this.options.dataDir, 'users', account))
   }
 
   /** A room whose owner's account, or vault, was removed: its participants keep their part, then it goes. */

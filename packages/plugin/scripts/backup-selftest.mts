@@ -32,6 +32,7 @@ const { readStatus } = await import('../../backup/src/status.js')
 /** The operator's command, as the image has it. */
 const BACKUP_BIN = fileURLToPath(new URL('../../backup/bin/mycel-backup.mjs', import.meta.url))
 const { listVaults } = await import('../../backup/src/service.js')
+const { OWN_FOLDER, openFolder } = await import('@mycel/shared/files')
 const { backupRouteKeys, encodeBackupInvite, fromBase64, newBackupSecret, openSession } = await import('@mycel/shared/crypto')
 const { backupSettingsText, docRoom, scheduleHours, socketProtocols } = await import('@mycel/shared')
 type BackupConnected = import('@mycel/shared').BackupConnected
@@ -151,6 +152,7 @@ function untar(archive: string, into: string): boolean {
 
   const foreign = join(root, 'foreign')
   mkdirSync(foreign)
+  openFolder(foreign, OWN_FOLDER)
   writeFileSync(join(foreign, 'mine.txt'), 'not yours')
   const refused = await alignTrusted(foreign, 'v', 'Vault', [], new Set(), null as never, null as never).then(
     () => null,
@@ -353,6 +355,8 @@ const options = {
   restic: new Restic(RESTIC, join(root, 'restic-cache'), 'mycel-backup'),
   samples: 3
 }
+// What the backup server opens for itself; here its runner is called without one.
+for (const own of [options.dataDir, options.workDir, trustedDir]) openFolder(own, OWN_FOLDER)
 const folder = vaultFolder(VAULT)
 
 /** The runner's options with every call of restic noted in `calls`, by the method that made it. */
@@ -518,6 +522,7 @@ try {
       }
     })
     const checksDir = join(root, 'trusted-checks')
+    openFolder(checksDir, OWN_FOLDER)
     const checksRepo = join(root, 'repo-checks')
     const checksJob = (percent: number) => ({
       id: 'job-checks',

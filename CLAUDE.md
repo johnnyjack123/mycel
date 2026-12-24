@@ -14,7 +14,7 @@ blob per version, named in the vault index (`docs/PHASE4.md`).
 
 ```
 packages/
-  shared/   protocol, types, text diff and three-way merge; `shared/crypto` for E2E
+  shared/   protocol, types, text diff and three-way merge; `shared/crypto` for E2E; `shared/node` the servers' files (fsguard)
   server/   Fastify + accounts + an encrypted log per room + JWT + admin CLI
   plugin/   the Obsidian plugin
   backup/   the backup server (0.7): reads a vault with a backup key, decrypts it in memory, hands it to restic
@@ -455,6 +455,15 @@ someone's notes. Treat them as rules, not preferences.
     again and differs from where file and note last agreed is merged without a base (invariant 3): it may be another
     app's file, never an edit of the note. Every suite meets the fault (`ANDROID_FAULTS` in the harness): with it and
     without the gate's check, `test:vault` failed in 19 places.
+38. **The servers touch files only through `packages/shared/node/files.ts`** (1.1.11), a layer over fsguard, never through
+    `node:fs`: a path that leaves the folders opened, by `..` or a link, is refused. A folder is opened where a program
+    starts (`openDataFolder`, `backup/src/folders.ts`), for no more than it is used for - the repositories to be read and
+    made only, so no mistake here can cost a backup. A test that uses a store without its server opens the folder itself.
+    Errors carry the guard's code, never `ENOENT`: ask `isMissing`, `isTaken`. A file is refused when it is replaced
+    between the guard's check and the act, which is ordinary here; `steady` makes the call again, so a new operation goes
+    into the layer, not around it. A path handed to restic is checked first (`checkHandedOver`). What it has no call for
+    (syncing a folder, its rights, a disk's free space) stands in that file with `fsguard: allow(<reason>)`; CI runs
+    fsguard's lint and scan. The plugin's own gate (invariant 31) stays: it has Obsidian's API, no `node:fs`.
 
 ## Architecture
 
@@ -1266,9 +1275,11 @@ Nothing that touches Obsidian's API can be tested headlessly. Everything else is
 covered, and all of it must stay green.
 
 ```bash
+npm run lint:files     # the servers' code uses no file call but the guard's (invariant 38); the same tools
 npm run lint:obsidian  # Obsidian's community directory review, as its scanner runs it (tools: npm ci --prefix scripts/obsidian-review)
 npm run test:merge     # merge/reconcile/identity and the crypto — no server, no DOM
 npm run test:load      # the built bundle imports, onload/start/unload run, a disconnect carried on at the start, a deleted vault's kept session at the start, Obsidian stubbed; current and versioned
+npm run test:files     # both servers' files: nothing outside the folders opened is read, written or deleted, a repository is restic's alone (invariant 38)
 npm run test:rooms     # accounts, access, epochs, sharing, compaction, restart, a vault deleted and cleared — in-process
 npm run test:sync      # the editor binding in real CodeMirror, jsdom, in-process relay; the merge window in jsdom, lines dragged in it too; the moves window, both versions side by side, the joining window's moved pairs; the link page's live preview and reading view, its brackets pairing; the settings' Shared tab
 npm run test:recovery  # a server that lost its data, one restored from a backup, cleaning up blobs — in-process server

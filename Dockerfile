@@ -43,6 +43,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY packages/shared/package.json packages/shared/
 COPY packages/shared/src packages/shared/src
+COPY packages/shared/node packages/shared/node
 COPY packages/server/package.json packages/server/
 COPY packages/server/src packages/server/src
 COPY packages/server/bin packages/server/bin

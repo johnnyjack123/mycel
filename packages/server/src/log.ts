@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
-import { readFile, readdir, rm, stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isHexId, isServerBackupRoomFile, roomKind, roomSubject, type FolderTie, type ShareRole } from '@mycel/shared'
+import { namesIn, readBytes, readIfThere, removeFile, removeTree, stateOf } from '@mycel/shared/files'
 import { appendDurable, ensureDir, truncateDurable, writeDurable } from './durable.js'
 
 // One room on disk: `meta.json` with who may do what, `log.bin` with the
@@ -142,15 +142,6 @@ export function decodeFrames(buffer: Buffer): { frames: Frame[]; bytes: number }
   return { frames, bytes: offset }
 }
 
-async function readOptional(path: string): Promise<Buffer | null> {
-  try {
-    return await readFile(path)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-    throw error
-  }
-}
-
 const USERS = 'users'
 const NOTES = 'notes'
 const FOLDERS = 'folders'
@@ -193,32 +184,23 @@ export async function flushAllWrites(): Promise<void> {
   while (writeQueues.size > 0) await Promise.all(Array.from(writeQueues.values()))
 }
 
-async function list(dir: string): Promise<string[]> {
-  try {
-    return await readdir(dir)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
-    throw error
-  }
-}
-
 /** Every room's metadata, for questions that span rooms: incoming shares, compaction. */
 export async function loadAllMeta(dataDir: string): Promise<RoomMeta[]> {
   const metas: RoomMeta[] = []
   const read = async (dir: string): Promise<void> => {
-    const raw = await readOptional(join(dir, 'meta.json'))
+    const raw = await readIfThere(join(dir, 'meta.json'))
     if (raw) metas.push(JSON.parse(raw.toString('utf8')) as RoomMeta)
   }
-  for (const owner of await list(join(dataDir, USERS))) {
+  for (const owner of await namesIn(join(dataDir, USERS))) {
     if (!isHexId(owner)) continue
     // Next to the vaults sits `forks/`, which holds no rooms.
-    for (const vault of await list(join(dataDir, USERS, owner))) {
+    for (const vault of await namesIn(join(dataDir, USERS, owner))) {
       if (!isHexId(vault)) continue
       const base = join(dataDir, USERS, owner, vault)
       await read(join(base, 'index'))
       await read(join(base, 'settings'))
-      for (const docId of await list(join(base, NOTES))) await read(join(base, NOTES, docId))
-      for (const folderId of await list(join(base, FOLDERS))) await read(join(base, FOLDERS, folderId))
+      for (const docId of await namesIn(join(base, NOTES))) await read(join(base, NOTES, docId))
+      for (const folderId of await namesIn(join(base, FOLDERS))) await read(join(base, FOLDERS, folderId))
     }
   }
   return metas
@@ -227,9 +209,9 @@ export async function loadAllMeta(dataDir: string): Promise<RoomMeta[]> {
 /** A room's files now: what its tag is made of. None without its metadata - no room. */
 async function roomFiles(dir: string): Promise<Array<{ name: string; size: number; mtime: number; ino: number }>> {
   const found: Array<{ name: string; size: number; mtime: number; ino: number }> = []
-  for (const name of (await list(dir)).filter(isServerBackupRoomFile).sort()) {
-    const info = await stat(join(dir, name)).catch(() => null)
-    if (info?.isFile()) found.push({ name, size: info.size, mtime: info.mtimeMs, ino: info.ino })
+  for (const name of (await namesIn(dir)).filter(isServerBackupRoomFile).sort()) {
+    const info = await stateOf(join(dir, name))
+    if (info) found.push({ name, size: info.size, mtime: info.mtimeMs, ino: info.ino })
   }
   return found.some((file) => file.name === 'meta.json') ? found : []
 }
@@ -255,7 +237,7 @@ export async function readRoomFiles(dataDir: string, dir: string): Promise<{ tag
   return queueWrite(path, dir, async () => {
     const files = await roomFiles(path)
     if (files.length === 0) return null
-    return { tag: tagOf(files), files: await Promise.all(files.map(async ({ name }) => ({ name, data: await readFile(join(path, name)) }))) }
+    return { tag: tagOf(files), files: await Promise.all(files.map(async ({ name }) => ({ name, data: await readBytes(join(path, name)) }))) }
   })
 }
 
@@ -295,7 +277,7 @@ export function headOfLog(log: { writtenSeq: number; frames: Frame[] }): LogHead
 }
 
 export async function headOf(dataDir: string, meta: RoomMeta): Promise<LogHead> {
-  const raw = await readOptional(join(roomDir(dataDir, meta), 'log.bin'))
+  const raw = await readIfThere(join(roomDir(dataDir, meta), 'log.bin'))
   let last = 0
   let data: Uint8Array | null = null
   let offset = 0
@@ -316,7 +298,7 @@ export async function headOf(dataDir: string, meta: RoomMeta): Promise<LogHead> 
  * and without loading the room. Frames a snapshot folded in are left out.
  */
 export async function frameTimesOf(dataDir: string, meta: RoomMeta): Promise<Array<{ seq: number; ts: number }>> {
-  const raw = await readOptional(join(roomDir(dataDir, meta), 'log.bin'))
+  const raw = await readIfThere(join(roomDir(dataDir, meta), 'log.bin'))
   const times: Array<{ seq: number; ts: number }> = []
   let offset = 0
   while (raw && offset + HEADER_BYTES <= raw.length) {
@@ -361,7 +343,7 @@ export class RoomLog {
     // A room let go a moment ago may still be writing: read what it wrote, not
     // what was there before - or the next frame here takes a seq it already used.
     while (writeQueues.has(dir)) await writeQueues.get(dir)
-    const raw = await readOptional(file)
+    const raw = await readIfThere(file)
     const { frames, bytes } = raw ? decodeFrames(raw) : { frames: [], bytes: 0 }
     if (raw && bytes < raw.length) {
       console.warn(`[mycel] ${meta.room}: ${raw.length - bytes} byte(s) at the end of its log are no whole frame; cut off`)
@@ -472,7 +454,7 @@ export class RoomLog {
   }
 
   readSnapshot(info: SnapshotInfo): Promise<Buffer | null> {
-    return readOptional(this.snapshotFile(info.uptoSeq))
+    return readIfThere(this.snapshotFile(info.uptoSeq))
   }
 
   /** A member's starting point: the note at `uptoSeq`, under the epoch they start in. */
@@ -514,7 +496,7 @@ export class RoomLog {
       this.frames.splice(0, this.frames.length, ...kept)
 
       for (const snapshot of superseded) {
-        await unlink(this.snapshotFile(snapshot.uptoSeq)).catch(() => undefined)
+        await removeFile(this.snapshotFile(snapshot.uptoSeq)).catch(() => undefined)
       }
     })
   }
@@ -565,6 +547,6 @@ export class RoomLog {
 
   /** Deletes the room from disk, once everything queued has been written. */
   remove(): Promise<void> {
-    return this.queue(() => rm(this.dir, { recursive: true, force: true }))
+    return this.queue(() => removeTree(this.dir))
   }
 }

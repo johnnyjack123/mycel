@@ -156,6 +156,11 @@ given the password it had.
 With a whole sync server connected, the folder also holds a copy of that server's data folder, as large as it is
 (`servers/`): only what changed travels then. Lost, it is fetched again.
 
+**What it touches** (1.1.11): only its four folders, and a link in one of them that leads out is not followed. In
+`encrypted/` the backup server itself can only read and make folders; restic alone changes or deletes what is in a
+repository. The folders are recognised by their inode numbers, so a network share has to keep those the
+same; one that does not is refused.
+
 ### Keeping it out of your network
 
 Whoever takes the container over - through a flaw in the backup server, restic, rclone

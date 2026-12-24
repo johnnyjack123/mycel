@@ -1,5 +1,4 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createDurable, ensureDir, withFileLock, writeDurable } from './durable.js'
 import type {
@@ -13,6 +12,7 @@ import type {
   ReplaceKeysRequest,
   VaultRecord
 } from '@mycel/shared'
+import { readJsonIfThere, readText, stateOf } from '@mycel/shared/files'
 import { TOTP_SECRET_BYTES, totpMatch } from './totp.js'
 
 // Accounts live in one JSON file. The server and the CLI (`docker exec …
@@ -256,15 +256,11 @@ export class AccountStore {
   }
 
   private async load(): Promise<AccountFile> {
-    let mtimeMs: number
-    try {
-      mtimeMs = (await stat(this.file)).mtimeMs
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      return empty()
-    }
+    const found = await stateOf(this.file)
+    if (!found) return empty()
+    const { mtimeMs } = found
     if (this.cache && this.cache.mtimeMs === mtimeMs) return this.cache.data
-    const parsed = JSON.parse(await readFile(this.file, 'utf8')) as Partial<AccountFile>
+    const parsed = JSON.parse(await readText(this.file)) as Partial<AccountFile>
     const data = { ...empty(), ...parsed }
     this.cache = { mtimeMs, data }
     return data
@@ -273,7 +269,8 @@ export class AccountStore {
   private async save(data: AccountFile, json: string): Promise<void> {
     await ensureDir(this.dataDir)
     await writeDurable(this.file, json)
-    this.cache = { mtimeMs: (await stat(this.file)).mtimeMs, data }
+    const written = await stateOf(this.file)
+    this.cache = written && { mtimeMs: written.mtimeMs, data }
   }
 
   /**
@@ -314,17 +311,13 @@ export class AccountStore {
   serverId(): Promise<string> {
     this.serverIdOnce ??= (async () => {
       const file = join(this.dataDir, 'server.json')
-      try {
-        const stored = JSON.parse(await readFile(file, 'utf8')) as { serverId?: unknown }
-        if (typeof stored.serverId === 'string' && HEX_ID.test(stored.serverId)) return stored.serverId
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      }
+      const stored = await readJsonIfThere<{ serverId?: unknown }>(file)
+      if (typeof stored?.serverId === 'string' && HEX_ID.test(stored.serverId)) return stored.serverId
       const serverId = randomBytes(16).toString('hex')
       await ensureDir(this.dataDir)
       // Whole or not at all; another process that made it first counts.
       await createDurable(file, JSON.stringify({ serverId }, null, 2))
-      const kept = JSON.parse(await readFile(file, 'utf8')) as { serverId: string }
+      const kept = JSON.parse(await readText(file)) as { serverId: string }
       return kept.serverId
     })()
     return this.serverIdOnce

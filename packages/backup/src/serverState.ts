@@ -1,6 +1,6 @@
-import { readFile, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { BLOB_CHUNK_BYTES, BLOB_CHUNK_OVERHEAD, isServerBackupRoom } from '@mycel/shared'
+import { entriesOf, exists, lookAt, namesIn, readIfThere } from '@mycel/shared/files'
 
 // What can be told of a sync server's data without a key to any of it (`docs/SERVERBACKUP.md`, "Checks"): every room's
 // log is whole frames numbered without a gap, its metadata reads and names only snapshots that are there, every file's
@@ -22,15 +22,6 @@ export interface StateChecked {
   rooms: number
   files: number
   findings: StateFinding[]
-}
-
-async function readOptional(path: string): Promise<Buffer | null> {
-  try {
-    return await readFile(path)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-    throw error
-  }
 }
 
 function parsed(raw: Buffer): unknown {
@@ -66,19 +57,19 @@ function readLog(raw: Buffer): { first: number | null; last: number | null; prob
 /** One room's folder, `dir` below the state's root. */
 async function checkRoom(root: string, dir: string, findings: StateFinding[]): Promise<void> {
   const at = join(root, ...dir.split('/'))
-  const metaRaw = await readOptional(join(at, 'meta.json'))
+  const metaRaw = await readIfThere(join(at, 'meta.json'))
   const meta = metaRaw ? (parsed(metaRaw) as { room?: unknown; compactedUpTo?: unknown; snapshots?: unknown } | undefined) : undefined
   if (!meta || typeof meta !== 'object' || typeof meta.room !== 'string' || typeof meta.compactedUpTo !== 'number' || !Array.isArray(meta.snapshots)) {
     findings.push({ level: 'error', path: `${dir}/meta.json`, what: metaRaw ? 'does not read as a room' : 'is missing' })
     return
   }
-  const names = new Set(await readdir(at))
+  const names = new Set(await namesIn(at))
   for (const snapshot of meta.snapshots as Array<{ uptoSeq?: unknown }>) {
     if (typeof snapshot?.uptoSeq !== 'number' || !names.has(`snap-${snapshot.uptoSeq}.bin`)) {
       findings.push({ level: 'error', path: `${dir}/snap-${String(snapshot?.uptoSeq)}.bin`, what: 'is named by the room and missing' })
     }
   }
-  const raw = await readOptional(join(at, 'log.bin'))
+  const raw = await readIfThere(join(at, 'log.bin'))
   if (!raw) return
   const log = readLog(raw)
   if (log.problem) findings.push({ level: log.problem, path: `${dir}/log.bin`, what: log.what })
@@ -91,7 +82,7 @@ async function checkRoom(root: string, dir: string, findings: StateFinding[]): P
 
 /** A blob's content against its record: as long as it says, in as many chunks. */
 async function checkBlob(root: string, path: string, findings: StateFinding[]): Promise<void> {
-  const record = await readOptional(join(root, ...`${path}.json`.split('/')))
+  const record = await readIfThere(join(root, ...`${path}.json`.split('/')))
   const meta = record ? (parsed(record) as { size?: unknown; count?: unknown } | undefined) : undefined
   if (!record) {
     findings.push({ level: 'warn', path, what: 'has no record beside it: an upload the server had not finished' })
@@ -101,7 +92,7 @@ async function checkBlob(root: string, path: string, findings: StateFinding[]): 
     findings.push({ level: 'error', path: `${path}.json`, what: 'does not read as a file record' })
     return
   }
-  const size = (await stat(join(root, ...path.split('/'))).catch(() => null))?.size
+  const size = (await lookAt(join(root, ...path.split('/'))))?.size
   const lastChunk = meta.size - (meta.count - 1) * CHUNK_CIPHER
   if (size !== meta.size || meta.count < 1 || lastChunk < BLOB_CHUNK_OVERHEAD || lastChunk > CHUNK_CIPHER) {
     findings.push({ level: 'error', path, what: `is ${String(size)} bytes, its record says ${meta.size} in ${meta.count} chunk(s)` })
@@ -109,16 +100,9 @@ async function checkBlob(root: string, path: string, findings: StateFinding[]): 
 }
 
 async function walk(root: string, folder: string, found: string[]): Promise<void> {
-  let entries
-  try {
-    entries = await readdir(join(root, ...folder.split('/').filter(Boolean)), { withFileTypes: true })
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
-    throw error
-  }
-  for (const entry of entries) {
+  for (const entry of await entriesOf(join(root, ...folder.split('/').filter(Boolean)))) {
     const path = folder ? `${folder}/${entry.name}` : entry.name
-    if (entry.isDirectory()) await walk(root, path, found)
+    if (entry.kind === 'dir') await walk(root, path, found)
     else found.push(path)
   }
 }
@@ -152,14 +136,14 @@ export async function checkServerState(root: string, only?: { rooms: Iterable<st
     files += 1
     if (/\/blobs\/[0-9a-f]{32}$/.test(path)) await checkBlob(root, path, findings)
     else if (/\/blobs\/[0-9a-f]{32}\.json$/.test(path)) {
-      if ((await stat(join(root, ...path.slice(0, -5).split('/'))).catch(() => null)) === null) findings.push({ level: 'warn', path, what: 'names content that is not there: a file the server was clearing away' })
+      if (!(await exists(join(root, ...path.slice(0, -5).split('/'))))) findings.push({ level: 'warn', path, what: 'names content that is not there: a file the server was clearing away' })
     } else if (path.endsWith('.json')) {
-      const raw = await readOptional(join(root, ...path.split('/')))
+      const raw = await readIfThere(join(root, ...path.split('/')))
       if (raw && parsed(raw) === undefined) findings.push({ level: 'error', path, what: 'does not read as JSON' })
     }
   }
   for (const own of ['accounts.json', 'server.json']) {
-    const raw = await readOptional(join(root, own))
+    const raw = await readIfThere(join(root, own))
     if (!raw || typeof parsed(raw) !== 'object') findings.push({ level: 'error', path: own, what: raw ? 'does not read' : 'is missing' })
   }
   return { rooms: rooms.length, files, findings }

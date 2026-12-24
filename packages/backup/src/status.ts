@@ -1,5 +1,5 @@
-import { readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { readJsonIfThere, writeWhole } from '@mycel/shared/files'
 
 // What the running backup server writes into its data folder for the command
 // line, which runs as a process of its own: whether it reaches the sync
@@ -32,14 +32,12 @@ const FILE = 'status.json'
 export const STATUS_EVERY_MS = 60_000
 
 export async function writeStatus(dataDir: string, status: ServerStatus): Promise<void> {
-  const path = join(dataDir, FILE)
-  await writeFile(`${path}.tmp`, JSON.stringify(status, null, 2))
-  await rename(`${path}.tmp`, path)
+  await writeWhole(join(dataDir, FILE), JSON.stringify(status, null, 2))
 }
 
 export async function readStatus(dataDir: string): Promise<ServerStatus | null> {
   try {
-    return JSON.parse(await readFile(join(dataDir, FILE), 'utf8')) as ServerStatus
+    return await readJsonIfThere<ServerStatus>(join(dataDir, FILE))
   } catch {
     return null
   }

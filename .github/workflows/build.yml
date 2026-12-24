@@ -47,6 +47,17 @@ jobs:
           npm ci --prefix scripts/obsidian-review
           npm run lint:obsidian
 
+      # The two servers touch files only through fsguard: its rules, and its scan, which sees what a linter cannot - the
+      # scanner at the commit the dependency is pinned to, which Renovate moves along (renovate.json).
+      - name: Every file through the guard
+        env:
+          FSGUARD_REF: e87a538a2387a3b1158b54f274f3964a7fe098e9 # v1.0.0
+        run: |
+          set -euo pipefail
+          npm run lint:files
+          curl -fsSL --proto '=https' -o "$RUNNER_TEMP/bypass_scan.py" "https://raw.githubusercontent.com/johnnyjack123/fsguard/$FSGUARD_REF/tools/bypass_scan.py"
+          python3 "$RUNNER_TEMP/bypass_scan.py" packages/server/src packages/server/bin packages/backup/src packages/backup/bin packages/shared/src packages/shared/node packages/web/src --format github
+
       - run: npm run build:plugin
 
       # Pure logic, no server: the merge is the only code path able to delete a
@@ -149,6 +160,7 @@ jobs:
             suites: test:audit3 test:audit4 test:audit5 test:audit6 test:audit7 test:audit10
 
           # Everything else.
+          # - files: nothing outside the folders the servers opened is read, written or deleted.
           # - rooms: accounts, access, epochs, sharing, compaction, and all of it surviving a restart.
           # - security: every attack of the first audit, against a running server, the plugin's paths and the
           #   backup server's task.
@@ -166,7 +178,7 @@ jobs:
           #   doubled text; a shared folder's owner, writer and reader.
           - group: suites
             suites: >-
-              test:rooms test:security test:sync test:recovery test:account test:rollback test:timemachine
+              test:files test:rooms test:security test:sync test:recovery test:account test:rollback test:timemachine
               test:replace test:join test:moves test:link test:socket test:vault test:folders
 
     env:

@@ -105,6 +105,10 @@ other file is written whole under another name and renamed. Beside the data:
 - `locks.json` - the vaults locked by the Time Machine on a device: a lock outlives a
   restart of the server for as long as its lease, two minutes, unless its device renews it.
 
+The server leaves everything outside this folder alone (1.1.11): a link in it that leads somewhere else is refused, not
+followed. To keep the data on another disk, mount that disk or make `data` itself the link, never a folder inside it. A
+file in it with a second name (a hard link, as `cp -l` makes) is not written over either; copy the folder for real.
+
 ## Backing up the whole server
 
 A backup server (`docs/BACKUP.md`) can back up this whole server as it lies in its data folder (1.1.2): ciphertext, which

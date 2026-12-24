@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // `mycel-backup [run | invite | status | check | invites | revoke | vaults | disconnect | server-…]`.
 // Runs the TypeScript entry through tsx, the same way the image starts it.
-import { spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process' // fsguard: allow(starts this program's own TypeScript entry, nothing else)
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 

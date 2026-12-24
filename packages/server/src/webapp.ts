@@ -1,7 +1,7 @@
-import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { LINK_PAGE } from '@mycel/shared'
+import { openFolder, readBytes } from '@mycel/shared/files'
 
 // The web app a link opens (1.1, docs/PHASE9.md): the files `packages/web` builds,
 // served from a fixed list - no path of a request ever names a file. The secret
@@ -51,10 +51,14 @@ function headers(request: FastifyRequest): Record<string, string> {
 
 /** Registers the web app's routes; returns their patterns, which take no token. */
 export function registerWebApp(app: FastifyInstance, webDir: string): string[] {
+  // Opened with the first page asked for: not built is no reason not to start.
+  let opened = false
   async function send(request: FastifyRequest, reply: FastifyReply, name: string, type: string): Promise<FastifyReply> {
     let body: Buffer
     try {
-      body = await readFile(join(webDir, name))
+      if (!opened) openFolder(webDir, 'read-only')
+      opened = true
+      body = await readBytes(join(webDir, name))
     } catch {
       app.log.warn(`the web app is not built in ${webDir}: npm run build -w @mycel/web`)
       return reply.code(503).headers(headers(request)).type('text/plain; charset=utf-8').send('The web app is not available on this server.')

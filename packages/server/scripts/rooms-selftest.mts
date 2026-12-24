@@ -19,7 +19,7 @@ import { createHttpApp } from '../src/http.js'
 import { ForkStore } from '../src/forks.js'
 import { AddressGuard, paced } from '../src/throttle.js'
 import { totpCode } from '../src/totp.js'
-import { takeServerLock, withFileLock } from '../src/durable.js'
+import { openDataFolder, takeServerLock, withFileLock } from '../src/durable.js'
 import { decodeFrames, frameFingerprint, type Frame } from '../src/log.js'
 import { Relay } from '../src/relay.js'
 import { HubError, RoomHub, type RoomClient } from '../src/rooms.js'
@@ -152,6 +152,7 @@ try {
   // --- accounts --------------------------------------------------------------
   // The server knows no names: accounts are random ids, found by the hash of a
   // login key the device derived from name and password together.
+  openDataFolder(dataDir)
   const accounts = new AccountStore(dataDir)
   const keyMaterial = () => ({
     loginKey: b64(32),
@@ -1245,6 +1246,7 @@ try {
     // One server per data folder.
     {
       const folder = mkdtempSync(join(tmpdir(), 'oc-server-lock-'))
+      openDataFolder(folder)
       try {
         const first = await takeServerLock(folder, 20, 200)
         check((await status(() => takeServerLock(folder, 20, 200))) !== 200, 'a second server on the same data folder does not start')
