@@ -897,8 +897,12 @@ them. Only paths `isServerBackupPath` knows are given out or written, `jwt-secre
   too, once, after a restart as well (0.8.15) - a closure would not survive one. A second
   tab lists the account's rollbacks and restores, never cleared, each with *Undo…*, which
   opens the Time Machine at the moment before it (0.8.16).
-- **The settings are in tabs** - Account, Contacts, Shared, Backups, This device, All
-  devices; signed out only Account and This device. *Shared* (1.0.18, `share/Overview.ts`) lists everything shared
+- **The settings are Obsidian's** (1.1.9, `getSettingDefinitions`): an overview with an entry per page - Account, Contacts,
+  Shared, Backups, This device, All devices; signed out only Account and This device. The last two are declared row by row
+  (the search finds them; Obsidian tells rows apart by their names, so no two alike), the others drawn into a
+  `SettingPage` of ours (`PartPage`). `update()` redraws the overview and declared pages, never one of ours: `redraw` does
+  both. What a declared row adds besides name and controls it takes off again (`below`): Obsidian keeps rows and draws
+  into them again. *Shared* (1.0.18, `share/Overview.ts`) lists everything shared
   in the vault, from the index: this account's notes and folders with who has them - people and links, asked of the
   server once while the settings are open -, then what others share with it; a note in a shared folder is the folder's.
   *Access…* opens the access window of each. What concerns the whole vault - its id,
@@ -1606,8 +1610,9 @@ between two snapshots, never a merge.
   whose stricter rules the directory still applied to 1.1.0 (1.1.1) -, and CI fails on any error and any warning its `run.mjs` does not
   accept with a reason. Comments turning a rule off are refused by the scanner itself (`no-restricted-disable`): fix the
   code. Never a `<style>` element - rules made at run time go through `RuleSheet` -, no style set to a fixed value from
-  code (a class, or `setCssProps`), no API newer than `minAppVersion` (1.8.7, for `app.loadLocalStorage`; each API's
-  `@since` is in `obsidian.d.ts`) unless behind `requireApiVersion` (`destructive` in `buttons.ts` for a button that
+  code (a class, or `setCssProps`), no API newer than `minAppVersion` (1.13.1 since 1.1.9, the plugin's own
+  manifest's; `obsidian` is pinned to those typings, and each API's `@since` is in `obsidian.d.ts`) unless behind
+  `requireApiVersion` (`destructive` in `buttons.ts` for a button that
   deletes or overwrites, never `setWarning`), no `fetch` in `src/` (the tests' client is `scripts/fetch-http.mts`),
   `window.setTimeout` and the like in the plugin, Node's timers imported from `node:timers` in the servers, and `print`
   for a server's output, not `console.log`.

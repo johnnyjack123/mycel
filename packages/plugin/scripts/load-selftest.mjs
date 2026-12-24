@@ -32,7 +32,7 @@ const chainable = () => {
 }
 
 // What onload registered, so the test can check it without Obsidian.
-const registered = { commands: [], editorExtensions: [], layoutReady: [], views: [], documentListeners: [] }
+const registered = { commands: [], editorExtensions: [], layoutReady: [], views: [], documentListeners: [], settings: [] }
 const localStorageStub = new Map()
 
 const adapterFiles = new Map()
@@ -81,7 +81,8 @@ const obsidian = {
       return { setText: fn, addClass: fn, removeClass: fn, toggleClass: fn, addEventListener: fn, empty: fn, hide: fn, show: fn, setAttribute: fn, removeAttribute: fn }
     }
     registerView = (type) => registered.views.push(type)
-    addSettingTab = fn
+    // Obsidian asks a tab for its definitions the moment it is added, for its search: signed out, nothing synced yet.
+    addSettingTab = (tab) => registered.settings.push(tab.getSettingDefinitions())
     // Obsidian hands back the icon's element; the notification center puts its count on it.
     addRibbonIcon = () => ({ addClass: fn, createSpan: () => ({ setText: fn, toggleClass: fn }) })
     addCommand = (command) => registered.commands.push(command.id)
@@ -96,7 +97,15 @@ const obsidian = {
     loadData = async () => ({ serverUrl: 'ws://127.0.0.1:9', syncTimeoutMs: 200 })
     saveData = async () => undefined
   },
-  PluginSettingTab: Stub,
+  PluginSettingTab: class extends Stub {
+    constructor(app, plugin) {
+      super()
+      this.app = app
+      this.plugin = plugin
+    }
+  },
+  SettingPage: Stub,
+  SettingGroup: Stub,
   Modal: class extends Stub {
     constructor() {
       super()
@@ -289,6 +298,11 @@ if (exported) {
       registered.views.includes('mycel-notifications') && registered.commands.includes('notifications'),
       'and the notification center, with its command',
       { views: registered.views, commands: registered.commands }
+    )
+    check(
+      registered.settings.length === 1 && registered.settings[0].length > 1,
+      'the settings name their pages the moment the plugin loads, signed out and before anything syncs',
+      registered.settings
     )
     check(registered.commands.includes('setup'), "and the setup wizard's command", registered.commands)
     // By itself only on a device never connected, and once: a device set up, or

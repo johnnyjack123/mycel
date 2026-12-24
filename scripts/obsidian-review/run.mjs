@@ -10,7 +10,7 @@
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(here, '../..')
@@ -43,12 +43,6 @@ const ACCEPTED = [
     reason: "the link page's print stylesheet hides what is drawn with inline styles - carets, selections - which only !important outweighs"
   },
   {
-    rule: 'obsidianmd/settings-tab/prefer-setting-definitions',
-    files: /^packages\/plugin\/src\/settings\.ts$/,
-    reason:
-      "Obsidian's declarative settings need 1.13 (minAppVersion is 1.8.7) and would take the place of the settings' tabs - not decided yet"
-  },
-  {
     rule: 'plugin/no-unsupported-browser-features',
     files: /\.css$/,
     message: /"text-decoration"/,
@@ -60,6 +54,17 @@ const ACCEPTED = [
 if (!fs.existsSync(path.join(here, 'node_modules'))) {
   console.error('The review\'s tools are not installed: npm ci --prefix scripts/obsidian-review')
   process.exit(2)
+}
+
+// The next release is reviewed with the plugin's manifest, which the root's becomes for it; until then the root's names
+// the version released last, and the oldest Obsidian that one ran on. The rules read `manifest.json` where they run,
+// once, and keep it.
+const pluginFolder = path.join(root, 'packages/plugin')
+const manifest = JSON.parse(fs.readFileSync(path.join(pluginFolder, 'manifest.json'), 'utf8'))
+process.chdir(pluginFolder)
+for (const rules of ['eslint-plugin-obsidianmd', 'eslint-plugin-obsidianmd-strict']) {
+  const { getManifest } = await import(pathToFileURL(path.join(here, 'node_modules', rules, 'dist/lib/manifest.js')).href)
+  if (getManifest()?.minAppVersion !== manifest.minAppVersion) throw new Error(`${rules} did not read the plugin's manifest`)
 }
 process.chdir(root)
 
@@ -99,7 +104,6 @@ for (const config of ['eslint.config.mjs', 'eslint.strict.config.mjs']) {
 
 const stylelint = (await import('stylelint')).default
 const { stylelintConfig } = await import('./scanner.mjs')
-const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'))
 const css = await stylelint.lint({
   files: styles,
   cwd: root,
