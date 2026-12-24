@@ -1433,6 +1433,8 @@ try {
         await delay(500)
         const holdA = holdPushes(A, 'doc:')
         const holdC = holdPushes(C, 'doc:')
+        // A's other device too, as with the picture above: its push of A's version reached C first (CI, 1.1.11).
+        const holdB = holdPushes(B, 'doc:')
         const byA = canvasFile([canvasCard('n0', 'Ideas\nfrom A', 0), canvasCard('n1', 'Plans', 300), canvasCard('a1', 'A adds', 900)])
         const byC = canvasFile([canvasCard('n0', 'Ideas', 0), canvasCard('n1', 'Plans', 600), canvasCard('c1', 'C adds', 1200)])
         await A.vault.userWriteBinary(MAP, byA)
@@ -1444,6 +1446,7 @@ try {
         )
         holdA()
         holdC()
+        holdB()
         const both = 'a1:A adds@900 | c1:C adds@1200 | n0:Ideas\nfrom A@0 | n1:Plans@600'
         check(
           await eventually(() => {
