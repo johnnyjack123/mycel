@@ -12,12 +12,13 @@
 //   mycel vault remove <vaultId>
 //   mycel vault restore <vaultId>
 //   mycel backup …                  the whole server backed up (backupCli.ts)
-import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { VAULT_DELETE_GRACE_MS, isHexId } from '@mycel/shared'
+import { entriesOf, lookAt } from '@mycel/shared/files'
 import { AccountError, AccountStore, isAccountId } from './accounts.js'
 import { backup } from './backupCli.js'
 import { loadConfig, loadEnvFile } from './config.js'
+import { openDataFolder } from './durable.js'
 import { print } from './print.js'
 
 const USAGE = `usage:
@@ -41,26 +42,21 @@ function size(bytes: number): string {
 
 /** What a vault's folder holds: its size, and when anything in it last changed. */
 async function folderStats(dir: string): Promise<{ bytes: number; changed: number } | null> {
-  let entries
-  try {
-    entries = await readdir(dir, { withFileTypes: true })
-  } catch {
-    return null
-  }
+  if ((await lookAt(dir))?.kind !== 'dir') return null
   let bytes = 0
   let changed = 0
-  for (const entry of entries) {
-    const path = join(dir, entry.name)
-    if (entry.isDirectory()) {
+  for (const { path, kind } of await entriesOf(dir)) {
+    if (kind === 'dir') {
       const inner = await folderStats(path)
       if (inner) {
         bytes += inner.bytes
         changed = Math.max(changed, inner.changed)
       }
-    } else if (entry.isFile()) {
-      const info = await stat(path)
+    } else if (kind === 'file') {
+      const info = await lookAt(path)
+      if (!info) continue
       bytes += info.size
-      changed = Math.max(changed, info.mtimeMs)
+      changed = Math.max(changed, info.modified.getTime())
     }
   }
   return { bytes, changed }
@@ -73,6 +69,7 @@ async function main(argv: string[]): Promise<number> {
   // The same settings as the server, or it would write to another data directory.
   loadEnvFile()
   const config = loadConfig()
+  openDataFolder(config.dataDir)
   const accounts = new AccountStore(config.dataDir)
 
   if (scope === 'invite') {

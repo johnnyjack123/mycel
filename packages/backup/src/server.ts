@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { setTimeout, setInterval, clearInterval } from 'node:timers'
 import { backupRouteKeys, fromBase64, toBase64 } from '@mycel/shared/crypto'
+import { openAllFolders } from './folders.js'
 import { Invites } from './invites.js'
 import { log } from './log.js'
 import { RelayLink } from './relay.js'
@@ -51,6 +52,7 @@ const REGISTER_WAIT_MS = 10_000
 export const RESTIC_HOST = 'mycel-backup'
 
 export async function startBackupServer(options: BackupServerOptions): Promise<RunningBackupServer> {
+  openAllFolders(options)
   const restic = new Restic(options.resticBinary, join(options.dataDir, 'restic-cache'), RESTIC_HOST, options.allowHosts)
   const invites = new Invites(options.dataDir)
   const service = await BackupService.open({

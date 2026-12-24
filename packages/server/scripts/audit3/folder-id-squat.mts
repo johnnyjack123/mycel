@@ -14,6 +14,7 @@ import { join } from 'node:path'
 import type { FolderTie, Notice, NotifyKind } from '@mycel/shared'
 import { AccountStore } from '../../src/accounts.js'
 import { ContactStore } from '../../src/contacts.js'
+import { openDataFolder } from '../../src/durable.js'
 import { ForkStore } from '../../src/forks.js'
 import type { Frame } from '../../src/log.js'
 import { RoomHub, type RoomClient } from '../../src/rooms.js'
@@ -70,6 +71,7 @@ class Client implements RoomClient {
 }
 
 const dataDir = mkdtempSync(join(tmpdir(), 'audit3-folder-squat-'))
+openDataFolder(dataDir)
 const accounts = new AccountStore(dataDir)
 const contacts = new ContactStore(dataDir)
 const hub = new RoomHub({ dataDir, idleCloseMs: 50 }, accounts, contacts, new ForkStore(dataDir))

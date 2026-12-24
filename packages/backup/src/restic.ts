@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { spawn } from 'node:child_process' // fsguard: allow(starts restic alone; the folders it is handed are checked where they are named)
 import type { Writable } from 'node:stream'
 import { setTimeout, clearTimeout } from 'node:timers'
 import type { KeepPolicy } from '@mycel/shared'

@@ -12,6 +12,7 @@ import { check, delay, Device, eventually, failures, finish, useServer } from '.
 const { loadConfig } = await import('../../server/src/config.js')
 const { startServer } = await import('../../server/src/server.js')
 const { RoomLog, decodeFrames, readRoomFiles, roomDir } = await import('../../server/src/log.js')
+const { openDataFolder } = await import('../../server/src/durable.js')
 const { applyRestore } = await import('../../server/src/serverRestore.js')
 const { askWithInvite } = await import('../../server/src/backupLink.js')
 const { startBackupServer } = await import('../../backup/src/server.js')
@@ -68,7 +69,8 @@ function filesBelow(dir: string): Map<string, Buffer> {
   const found = new Map<string, Buffer>()
   if (!existsSync(dir)) return found
   for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile()) continue
+    // One being written that moment: Windows lets nobody else read it, and it is nobody's state yet.
+    if (!entry.isFile() || entry.name.endsWith('.tmp')) continue
     const path = join(entry.parentPath, entry.name)
     found.set(relative(dir, path).split('\\').join('/'), readFileSync(path))
   }
@@ -147,6 +149,7 @@ const failed = async (task: () => Promise<unknown>): Promise<string> =>
     oldestFrameTs: null
   } as unknown as RoomMeta
   const dir = join(root, 'one-room')
+  openDataFolder(dir)
   const room = await RoomLog.create(dir, meta)
   const folder = relative(dir, roomDir(dir, meta)).split('\\').join('/')
   let writing = true
@@ -202,6 +205,7 @@ const failed = async (task: () => Promise<unknown>): Promise<string> =>
   const prepare = (name: string): string => {
     const dir = join(root, name)
     write(dir, old)
+    openDataFolder(dir)
     writeFileSync(join(dir, 'jwt-secret'), 'kept')
     write(join(dir, 'restore'), restored)
     const files = Array.from(restored, ([path, text]) => ({ path, size: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex') }))
@@ -449,6 +453,7 @@ try {
       }
       return client
     }
+    for (const own of ['restless', 'escaping']) openDataFolder(join(root, own))
     const twice = restless(3)
     await new ServerMirror(join(root, 'restless'), twice).pull()
     check(twice.asked === 4, 'accounts that changed during a pass mean another one: keys and rooms belong together', twice.asked)

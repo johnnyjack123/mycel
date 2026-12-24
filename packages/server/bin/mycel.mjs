@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // `mycel user add <name>` and friends. Runs the TypeScript CLI
 // through tsx, the same way the server itself runs.
-import { spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process' // fsguard: allow(starts this program's own TypeScript entry, nothing else)
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 

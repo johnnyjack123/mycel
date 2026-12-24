@@ -8,6 +8,23 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.11** (2026-12-25, branch `feat/fsguard`) - **The two servers touch files through a guard** (the user: fsguard,
+  their own library, in place of Node's file calls). A path built wrong - from an id, a name in a vault, a setting left
+  empty - fails now instead of reading, writing or deleting somewhere else on the machine. The plugin is the same as
+  1.1.10's: it has no file access of its own, only Obsidian's behind its gate (`guard.ts`).
+  - **One layer for both** (`packages/shared/node/files.ts`), and in it every folder opened for no more than it is used
+    for: the server's data folder; the page's files to be read; in the backup server its data folder without rclone's
+    remotes, the decrypted copies, the RAM disk - and the **repositories to be read and made only**: what is in one, restic
+    alone changes or deletes. `.git`, `.env`, `*.key` and `*.pem` are nobody's in the data folders.
+  - **What changes for an operator**: a link inside a data folder that leads out of it is no longer followed, and a file
+    there with a second name (a hard link) is not written over (`docs/SERVER.md`, `docs/BACKUP.md`).
+  - Private files of the backup server are private from their first byte on, and a new folder for a vault's keys too.
+  - A file operation costs about 0.3 to 2 ms more than Node's own (measured on a laptop: an append with its sync 0.65 ms
+    instead of 0.34, a file read 1.1 instead of 0.24).
+  - **Checked by** `test:files` (new: outside the folders, through `..` and through a link leading out, read-only folders,
+    a repository, an account's folder deleted with a link in it, a file replaced 200 times while it is read), every other
+    suite and audit, fsguard's lint rules (`npm run lint:files`) and its scan in CI. Pinned to fsguard 1.0.0;
+    Renovate proposes the next one, and a weekly check fails when a newer one is a security fix.
 - **1.1.10** (2026-12-24, branch `fix/twenty-open-notes`) - **Every device holds 20 notes open** (the user), a phone as a
   computer, instead of 500 and 50 (`NOTES_HELD_OPEN`). Every note syncs whether it is open or not (0.9.2); an open one only
   saves opening it when it changes. The setting *Documents kept in memory* is gone, and the number a device stored with it.

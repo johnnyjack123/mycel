@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setInterval, clearInterval } from 'node:timers'
 import type { Notice, VaultLockInfo, VaultLockKind, VaultLockRequest, VaultLockTaken } from '@mycel/shared'
+import { readJsonIfThere } from '@mycel/shared/files'
 import { writeDurable } from './durable.js'
 import { HubError } from './hubError.js'
 import type { RoomClient } from './rooms.js'
@@ -53,14 +53,14 @@ export class VaultLocks {
 
   /** The locks the server held when it stopped, as long as their leases last. */
   async load(): Promise<void> {
-    let stored: Record<string, { id: string; info: VaultLockInfo }>
+    let stored: Record<string, { id: string; info: VaultLockInfo }> | null
     try {
-      stored = JSON.parse(await readFile(this.file, 'utf8')) as typeof stored
+      stored = await readJsonIfThere(this.file)
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
       console.error('[mycel] the vault locks kept before the restart could not be read; none is held', error)
       return
     }
+    if (stored === null) return
     const now = Date.now()
     for (const [key, lock] of Object.entries(stored)) {
       if (this.locks.has(key) || typeof lock?.id !== 'string' || !(lock.info?.expiresAt > now)) continue

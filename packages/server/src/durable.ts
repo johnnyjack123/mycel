@@ -1,7 +1,14 @@
-import { link, mkdir, open, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { setTimeout, setInterval, clearInterval } from 'node:timers'
+import { NEVER, OWN_FOLDER, isTaken, lookAt, makeFolder, moveIfFree, openFile, openFolder, removeFile, syncFolder as syncDir, writeBeside, writeWhole } from '@mycel/shared/files'
 import { print } from './print.js'
+
+export { syncDir }
+
+/** The data folder, the server's own whole - all the server and its command line ever write into. */
+export function openDataFolder(dataDir: string): void {
+  openFolder(dataDir, OWN_FOLDER, NEVER)
+}
 
 // Writes that survive a power cut. A write the server answered for - a frame it
 // acknowledged, an account it registered - is on the disk, not in the
@@ -9,54 +16,9 @@ import { print } from './print.js'
 // seconds, and an acknowledged frame lost there was already dropped from the
 // device's outbox.
 
-/**
- * Makes a file's name in its folder durable: a created or renamed file is in
- * its folder only once the folder is synced. Windows cannot open a folder to
- * sync it, and needs nothing of the kind.
- */
-export async function syncDir(dir: string): Promise<void> {
-  if (process.platform === 'win32') return
-  const handle = await open(dir, 'r')
-  try {
-    await handle.sync()
-  } finally {
-    await handle.close()
-  }
-}
-
 /** Creates a folder and whatever above it is missing, each one's name made durable in its parent. */
 export async function ensureDir(dir: string): Promise<void> {
-  const created = await mkdir(dir, { recursive: true })
-  if (created === undefined || process.platform === 'win32') return
-  const made: string[] = []
-  for (let current = dir; ; current = dirname(current)) {
-    made.push(current)
-    if (current === created || dirname(current) === current) break
-  }
-  for (const folder of made.reverse()) await syncDir(dirname(folder))
-}
-
-let temps = 0
-
-/** How long Windows may refuse to replace a file before that is an error. */
-const REPLACE_WAIT_MS = 2_000
-
-/**
- * A rename over a file that is there. Windows refuses it while anything has the file open, if only to read it - the
- * admin CLI, or a request asking whose key it was given - and lets it through a moment later.
- */
-async function replace(from: string, to: string): Promise<void> {
-  const deadline = Date.now() + REPLACE_WAIT_MS
-  for (;;) {
-    try {
-      await rename(from, to)
-      return
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code
-      if (process.platform !== 'win32' || (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY') || Date.now() > deadline) throw error
-      await new Promise((resolve) => setTimeout(resolve, 5 + Math.random() * 20))
-    }
-  }
+  for (const made of await makeFolder(dir)) await syncDir(dirname(made))
 }
 
 /**
@@ -65,21 +27,7 @@ async function replace(from: string, to: string): Promise<void> {
  * file or the new one, never a part of either.
  */
 export async function writeDurable(path: string, data: string | Uint8Array): Promise<void> {
-  temps += 1
-  const temp = `${path}.${process.pid}.${temps}.tmp`
-  try {
-    const handle = await open(temp, 'w')
-    try {
-      await handle.writeFile(data)
-      await handle.sync()
-    } finally {
-      await handle.close()
-    }
-    await replace(temp, path)
-  } catch (error) {
-    await unlink(temp).catch(() => undefined)
-    throw error
-  }
+  await writeWhole(path, data, { sync: true })
   await syncDir(dirname(path))
 }
 
@@ -89,31 +37,18 @@ export async function writeDurable(path: string, data: string | Uint8Array): Pro
  * that never parsed again. False when it existed.
  */
 export async function createDurable(path: string, data: string | Uint8Array, mode?: number): Promise<boolean> {
-  temps += 1
-  const temp = `${path}.${process.pid}.${temps}.tmp`
-  const handle = await open(temp, 'w', mode)
-  try {
-    await handle.writeFile(data)
-    await handle.sync()
-  } finally {
-    await handle.close()
-  }
-  try {
-    // A hard link fails when the name exists - an exclusive rename.
-    await link(temp, path)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
-    throw error
-  } finally {
-    await unlink(temp).catch(() => undefined)
-  }
-  await syncDir(dirname(path))
-  return true
+  const made = await writeBeside(path, data, { sync: true, mode }, async (temp) => {
+    if (await moveIfFree(temp, path)) return true
+    await removeFile(temp)
+    return false
+  })
+  if (made) await syncDir(dirname(path))
+  return made
 }
 
 /** Appends to a file and returns once it is on the disk. `created`: the file is new, so its folder is synced too. */
 export async function appendDurable(path: string, data: Uint8Array, created: boolean): Promise<void> {
-  const handle = await open(path, 'a')
+  const handle = await openFile(path, 'a')
   try {
     await handle.appendFile(data)
     await handle.datasync()
@@ -125,7 +60,7 @@ export async function appendDurable(path: string, data: Uint8Array, created: boo
 
 /** Cuts a file back to `length` bytes, durably. */
 export async function truncateDurable(path: string, length: number): Promise<void> {
-  const handle = await open(path, 'r+')
+  const handle = await openFile(path, 'r+')
   try {
     await handle.truncate(length)
     await handle.sync()
@@ -148,21 +83,34 @@ const LOCK_POLL_MS = 25
 /** Makes the file only if there is none; false while one is there - or, on Windows, still being deleted. */
 async function createExclusive(path: string): Promise<boolean> {
   try {
-    await writeFile(path, `${process.pid} ${new Date().toISOString()}\n`, { flag: 'wx' })
+    // One that appears between the guard's look and its making is looked at again, and is then there.
+    const handle = await openFile(path, 'x')
+    try {
+      await handle.writeFile(`${process.pid} ${new Date().toISOString()}\n`)
+    } finally {
+      await handle.close()
+    }
     return true
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
-    // Windows refuses to make a file another process is deleting that moment.
-    if (code === 'EEXIST' || (code === 'EPERM' && process.platform === 'win32')) return false
+    if (isTaken(error)) return false
     throw error
   }
 }
 
-function ageOf(path: string): Promise<number | null> {
-  return stat(path).then(
-    (found) => Date.now() - found.mtimeMs,
-    () => null
-  )
+async function ageOf(path: string): Promise<number | null> {
+  const found = await lookAt(path)
+  return found ? Date.now() - found.modified.getTime() : null
+}
+
+/** Sets a lock's time to now: its holder is still there. */
+async function touch(path: string): Promise<void> {
+  const handle = await openFile(path, 'r+')
+  try {
+    const now = new Date()
+    await handle.utimes(now, now)
+  } finally {
+    await handle.close()
+  }
 }
 
 /**
@@ -181,17 +129,17 @@ async function tryLock(path: string, staleMs: number, stopped: string): Promise<
   if (!(await createExclusive(takeover))) {
     // A process that crashed while taking over; nothing takes as long.
     const left = await ageOf(takeover)
-    if (left !== null && left > staleMs) await unlink(takeover).catch(() => undefined)
+    if (left !== null && left > staleMs) await removeFile(takeover).catch(() => undefined)
     return { taken: false, age }
   }
   try {
     const again = await ageOf(path)
     if (again !== null && again > staleMs) {
       console.warn(`[mycel] ${path} was left by ${stopped}; taken over`)
-      await unlink(path).catch(() => undefined)
+      await removeFile(path).catch(() => undefined)
     }
   } finally {
-    await unlink(takeover).catch(() => undefined)
+    await removeFile(takeover).catch(() => undefined)
   }
   return (await createExclusive(path)) ? { taken: true } : { taken: false, age: null }
 }
@@ -215,7 +163,7 @@ export async function withFileLock<T>(path: string, task: () => Promise<T>, opti
   try {
     return await task()
   } finally {
-    await unlink(path).catch(() => undefined)
+    await removeFile(path).catch(() => undefined)
   }
 }
 
@@ -247,14 +195,13 @@ export async function takeServerLock(dataDir: string, beatMs = SERVER_LOCK_BEAT_
     await new Promise((resolve) => setTimeout(resolve, Math.min(1_000, staleMs)))
   }
   const beat = setInterval(() => {
-    const now = new Date()
-    void utimes(path, now, now).catch((error: unknown) => console.error(`[mycel] keeping ${path} fresh failed`, error))
+    void touch(path).catch((error: unknown) => console.error(`[mycel] keeping ${path} fresh failed`, error))
   }, beatMs)
   beat.unref()
   return {
     async release() {
       clearInterval(beat)
-      await unlink(path).catch(() => undefined)
+      await removeFile(path).catch(() => undefined)
     }
   }
 }

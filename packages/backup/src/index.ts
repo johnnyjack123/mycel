@@ -11,14 +11,14 @@
 //   mycel-backup server-…            a whole sync server: its backups and checks, restoring one (docs/SERVERBACKUP.md)
 //
 // Settings come from the environment; see docs/BACKUP.md.
-import { rm, writeFile } from 'node:fs/promises'
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout } from 'node:timers'
 import { isHexId } from '@mycel/shared'
 import pkg from '../package.json' with { type: 'json' }
 import { backupRouteKeys } from '@mycel/shared/crypto'
-import { writable } from './config.js'
+import { OWN_FOLDER, removeTree, writableFolder, writeWhole } from '@mycel/shared/files'
+import { NEVER_IN_DATA, REPOSITORIES, openDataFolder, openRepositories } from './folders.js'
 import { Invites } from './invites.js'
 import { log, print } from './log.js'
 import { allowedHosts } from './network.js'
@@ -111,6 +111,7 @@ async function wholeServer(command: string, args: string[]): Promise<number> {
   const server = servers.find((candidate) => candidate.serverId === named) ?? servers[0]
   const encryptedRoot = env.MYCEL_BACKUP_ENCRYPTED ?? '/encrypted'
   const restic = new Restic(env.MYCEL_RESTIC ?? 'restic', join(dataDir, 'restic-cache'), RESTIC_HOST)
+  if (command === 'server-restore' || command === 'server-check') openRepositories(encryptedRoot)
   switch (command) {
     case 'server-backups': {
       for (const line of describeServer(server)) print(line)
@@ -141,7 +142,7 @@ async function wholeServer(command: string, args: string[]): Promise<number> {
       return checked.ok ? 0 : 1
     }
     case 'server-confirm':
-      await writeFile(join(dataDir, 'servers', server.serverId, 'confirmed'), '')
+      await writeWhole(join(dataDir, 'servers', server.serverId, 'confirmed'), '')
       print('Confirmed: from its next backup on, earlier ones are let go of as the schedule says.')
       return 0
     default: {
@@ -174,6 +175,8 @@ function diagnose(status: ServerStatus | null): string[] {
 
 async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv
+  // The backup server itself opens its folders below, where one that cannot be written is explained.
+  if (command && !['run', 'help', '--help'].includes(command)) openDataFolder(dataDir)
   const invites = new Invites(dataDir)
   switch (command) {
     case 'invite': {
@@ -260,7 +263,7 @@ async function main(argv: string[]): Promise<number> {
         return 1
       }
       // The running backup server notices its folder gone within seconds.
-      await rm(join(dataDir, 'vaults', vaultId), { recursive: true, force: true })
+      await removeTree(join(dataDir, 'vaults', vaultId))
       print(`${vaultId} is disconnected: its keys and cache are gone, its repository and decrypted copy stay.`)
       return 0
     }
@@ -288,7 +291,7 @@ async function main(argv: string[]): Promise<number> {
     return 1
   }
   // The image's entrypoint hands the folder over; started as another user, nobody did.
-  const unwritable = await writable(dataDir)
+  const unwritable = await writableFolder(dataDir, OWN_FOLDER, NEVER_IN_DATA)
   if (unwritable) {
     console.error(
       `${unwritable}. The image hands ${dataDir} to PUID:PGID by itself - unless it is started as another user ("user:" in compose): then give the folder to that user (chown -R <uid>:<gid> <folder>), or leave "user:" out.`
@@ -298,11 +301,11 @@ async function main(argv: string[]): Promise<number> {
   const encryptedRoot = env.MYCEL_BACKUP_ENCRYPTED ?? '/encrypted'
   const decryptedRoot = env.MYCEL_BACKUP_DECRYPTED ?? '/decrypted'
   // Not fatal: a vault backing up to a cloud needs neither, and a device setting up a task hears the same.
-  for (const [folder, what] of [
-    [encryptedRoot, 'repositories on this backup server'],
-    [decryptedRoot, 'decrypted copies']
+  for (const [folder, perms, what] of [
+    [encryptedRoot, REPOSITORIES, 'repositories on this backup server'],
+    [decryptedRoot, OWN_FOLDER, 'decrypted copies']
   ] as const) {
-    const problem = await writable(folder)
+    const problem = await writableFolder(folder, perms)
     if (problem) log.warn(`${problem} - no ${what} until it can`)
   }
   const running = await startBackupServer({

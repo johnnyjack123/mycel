@@ -1,4 +1,3 @@
-import { access, mkdir, readFile, readdir, rename, rm, statfs, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   isHexId,
@@ -11,7 +10,9 @@ import {
   type BackupVaultStatus
 } from '@mycel/shared'
 import { backupRouteKeys, newBackupSecret, toBase64 } from '@mycel/shared/crypto'
-import { fetchSettings, readConfig, repositoryOf, writable, type VaultConfig, type VaultFolders } from './config.js'
+import { OWN_FOLDER, exists, freeBytes, makePrivateFolder, namesIn, readText, removeTree, writableFolder, writeWhole } from '@mycel/shared/files'
+import { fetchSettings, readConfig, repositoryOf, type VaultConfig, type VaultFolders } from './config.js'
+import { REPOSITORIES } from './folders.js'
 import { VaultKeys } from './keys.js'
 import { log } from './log.js'
 import { snapshotId, type Restic } from './restic.js'
@@ -90,16 +91,8 @@ function vaultDir(dataDir: string, vaultId: string): string {
   return join(dataDir, 'vaults', vaultId)
 }
 
-async function writeJson(path: string, value: unknown, mode?: number): Promise<void> {
-  await writeFile(`${path}.tmp`, JSON.stringify(value, null, 2), mode === undefined ? undefined : { mode })
-  await rename(`${path}.tmp`, path)
-}
-
-async function exists(path: string): Promise<boolean> {
-  return access(path).then(
-    () => true,
-    () => false
-  )
+function writeJson(path: string, value: unknown, mode?: number): Promise<void> {
+  return writeWhole(path, JSON.stringify(value, null, 2), { mode })
 }
 
 function statusOf(report: RunReport): BackupRunStatus {
@@ -128,18 +121,12 @@ function shownFolders(vaultId: string, pairing: Pairing): { encrypted: string; d
 /** What the operator sees of every paired vault, read straight from the data folder. */
 export async function listVaults(dataDir: string): Promise<PairedVault[]> {
   const found: PairedVault[] = []
-  let names: string[] = []
-  try {
-    names = await readdir(join(dataDir, 'vaults'))
-  } catch {
-    return found
-  }
-  for (const vaultId of names.filter(isHexId)) {
+  for (const vaultId of (await namesIn(join(dataDir, 'vaults'))).filter(isHexId)) {
     try {
       const dir = vaultDir(dataDir, vaultId)
-      const pairing = JSON.parse(await readFile(join(dir, 'pairing.json'), 'utf8')) as Pairing
-      const grant = JSON.parse(await readFile(join(dir, 'grant.json'), 'utf8')) as BackupGrant
-      const runs = await readFile(join(dir, 'runs.json'), 'utf8').then(
+      const pairing = JSON.parse(await readText(join(dir, 'pairing.json'))) as Pairing
+      const grant = JSON.parse(await readText(join(dir, 'grant.json'))) as BackupGrant
+      const runs = await readText(join(dir, 'runs.json')).then(
         (raw) => JSON.parse(raw) as RunReport[],
         () => []
       )
@@ -181,19 +168,13 @@ export class BackupService {
   static async open(options: ServiceOptions): Promise<BackupService> {
     const service = new BackupService(options)
     const dir = join(options.dataDir, 'vaults')
-    let names: string[] = []
-    try {
-      names = await readdir(dir)
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    }
-    for (const vaultId of names.filter(isHexId)) {
+    for (const vaultId of (await namesIn(dir)).filter(isHexId)) {
       try {
-        const grant = JSON.parse(await readFile(join(dir, vaultId, 'grant.json'), 'utf8')) as BackupGrant
-        const pairing = JSON.parse(await readFile(join(dir, vaultId, 'pairing.json'), 'utf8')) as Pairing
+        const grant = JSON.parse(await readText(join(dir, vaultId, 'grant.json'))) as BackupGrant
+        const pairing = JSON.parse(await readText(join(dir, vaultId, 'pairing.json'))) as Pairing
         // Paired before folders were picked per vault: a name that cannot be another's.
         if (typeof pairing.decryptedFolder !== 'string' || pairing.decryptedFolder === '') pairing.decryptedFolder = `${pairing.accountId}/${vaultId}`
-        const runs = await readFile(join(dir, vaultId, 'runs.json'), 'utf8').then(
+        const runs = await readText(join(dir, vaultId, 'runs.json')).then(
           (raw) => JSON.parse(raw) as RunReport[],
           () => []
         )
@@ -238,8 +219,7 @@ export class BackupService {
   async info(): Promise<BackupServerInfo> {
     let free: number | undefined
     try {
-      const stats = await statfs(this.options.encryptedRoot)
-      free = stats.bavail * stats.bsize
+      free = await freeBytes(this.options.encryptedRoot)
     } catch {
       // not every system says
     }
@@ -315,7 +295,7 @@ export class BackupService {
       decryptedFolder: existing?.pairing.decryptedFolder ?? (await this.decryptedFolderFor(grant, label))
     }
     const dir = vaultDir(this.options.dataDir, grant.vaultId)
-    await mkdir(dir, { recursive: true })
+    await makePrivateFolder(dir)
     await writeJson(join(dir, 'grant.json'), grant, 0o600)
     await writeJson(join(dir, 'pairing.json'), pairing, 0o600)
     if (existing) {
@@ -376,7 +356,7 @@ export class BackupService {
     // out again every tick, and one worked out in between dropped it - and with
     // no route left, the relay connection - before the answer was out.
     if (vault && !announce) this.leaving.set(vaultId, vault.pairing)
-    await rm(vaultDir(this.options.dataDir, vaultId), { recursive: true, force: true })
+    await removeTree(vaultDir(this.options.dataDir, vaultId))
     log.info(`vault ${vaultId} disconnected`)
     if (announce) this.routesChanged()
   }
@@ -399,7 +379,7 @@ export class BackupService {
       if (this.vaults.get(vaultId)?.running) continue
       this.vaults.delete(vaultId)
       // A run that was under way may have written its cache again meanwhile; it goes too.
-      await rm(dir, { recursive: true, force: true })
+      await removeTree(dir)
       log.info(`vault ${vaultId} was disconnected on the command line`)
       changed = true
     }
@@ -473,11 +453,11 @@ export class BackupService {
     const destination = repositoryOf(task, folders)
     if ('error' in destination) return { ok: false, error: destination.error }
     if (task.where === 'local') {
-      const problem = await writable(folders.encrypted)
+      const problem = await writableFolder(this.options.encryptedRoot, REPOSITORIES, [], folders.encrypted)
       if (problem) return { ok: false, error: problem }
     }
     if (task.decrypted === true) {
-      const problem = await writable(folders.decrypted)
+      const problem = await writableFolder(this.options.decryptedRoot, OWN_FOLDER, [], folders.decrypted)
       if (problem) return { ok: false, error: problem }
       const owner = await copyOf(folders.decrypted)
       if (owner !== null && owner !== vaultId) return { ok: false, error: `${shown.decrypted} on the backup server holds something else already` }

@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import {
   BACKUP_GUARD_DEFAULT,
@@ -13,6 +12,7 @@ import {
   type KeepPolicy,
   type RepositoryChecks
 } from '@mycel/shared'
+import { makeFolder, openFile, readJsonIfThere, removeTree, writeWhole } from '@mycel/shared/files'
 import { Cache } from './cache.js'
 import { bytesOf, chunksOf, hashOf, sizeOf } from './content.js'
 import { fetchBlobs, fetchRooms } from './fetch.js'
@@ -206,18 +206,12 @@ const COUNTS_KEPT = 500
 const TAG = 'mycel'
 
 async function readState(path: string): Promise<JobState> {
-  try {
-    return JSON.parse(await readFile(path, 'utf8')) as JobState
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { destinations: {} }
-    throw error
-  }
+  return (await readJsonIfThere<JobState>(path)) ?? { destinations: {} }
 }
 
 async function writeState(path: string, state: JobState): Promise<void> {
-  await mkdir(dirname(path), { recursive: true })
-  await writeFile(`${path}.tmp`, JSON.stringify(state, null, 2))
-  await rename(`${path}.tmp`, path)
+  await makeFolder(dirname(path))
+  await writeWhole(path, JSON.stringify(state, null, 2))
 }
 
 function message(error: unknown): string {
@@ -431,14 +425,19 @@ function failureText(error: unknown): string {
 }
 
 async function writeNotes(root: string, folder: string, files: readonly OutFile[], cache: Cache, keys: VaultKeys): Promise<void> {
-  await rm(root, { recursive: true, force: true })
-  await mkdir(join(root, folder), { recursive: true })
+  await removeTree(root)
+  await makeFolder(join(root, folder))
   for (const file of files) {
     const target = join(root, ...file.path.split('/'))
-    await mkdir(dirname(target), { recursive: true })
-    await writeFile(target, await bytesOf(file, cache, keys))
-    const seconds = file.mtime / 1000
-    await utimes(target, seconds, seconds)
+    await makeFolder(dirname(target))
+    const handle = await openFile(target, 'x')
+    try {
+      await handle.writeFile(await bytesOf(file, cache, keys))
+      const seconds = file.mtime / 1000
+      await handle.utimes(seconds, seconds)
+    } finally {
+      await handle.close()
+    }
   }
 }
 
@@ -554,7 +553,7 @@ export async function runBackup(job: Job, options: RunnerOptions, control: RunCo
     report.error = message(error)
     log.error(`backup of ${grant.vaultId} failed`, error)
   } finally {
-    await rm(workRoot, { recursive: true, force: true })
+    await removeTree(workRoot)
   }
 
   const counted: Counted = { at: now(), ...live }

@@ -1,7 +1,7 @@
-import { open, readFile, readdir, rename, rm, stat, truncate, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { BLOB_CHUNK_BYTES, BLOB_CHUNK_OVERHEAD, blobChunkCount, isHexId, type BlobInfo, type BlobListResponse } from '@mycel/shared'
-import { appendDurable, ensureDir, syncDir, writeDurable } from './durable.js'
+import { lookAt, namesIn, openFile, readJsonIfThere, removeFile, replace } from '@mycel/shared/files'
+import { appendDurable, ensureDir, syncDir, truncateDurable, writeDurable } from './durable.js'
 
 // The encrypted contents of a vault's files. The server cannot read them: it
 // keeps them, says whether it has them, and lets go of them when their owner
@@ -57,31 +57,8 @@ export interface BlobLimits {
   purgeGraceMs: number
 }
 
-async function readJson<T>(path: string): Promise<T | null> {
-  try {
-    return JSON.parse(await readFile(path, 'utf8')) as T
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-    throw error
-  }
-}
-
 async function sizeOf(path: string): Promise<number | null> {
-  try {
-    return (await stat(path)).size
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-    throw error
-  }
-}
-
-async function list(dir: string): Promise<string[]> {
-  try {
-    return await readdir(dir)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
-    throw error
-  }
+  return (await lookAt(path))?.size ?? null
 }
 
 function blobIdOf(value: unknown): string {
@@ -129,13 +106,13 @@ export class BlobStore {
   }
 
   private meta(account: string, vault: string, blobId: string): Promise<BlobMeta | null> {
-    return readJson<BlobMeta>(join(this.dir(account, vault), `${blobId}.json`))
+    return readJsonIfThere<BlobMeta>(join(this.dir(account, vault), `${blobId}.json`))
   }
 
   /** Whole chunks of an upload under way, or null if there is none. */
   private async upload(account: string, vault: string, blobId: string): Promise<{ count: number; received: number } | null> {
     const dir = join(this.dir(account, vault), UPLOADS)
-    const meta = await readJson<UploadMeta>(join(dir, `${blobId}.json`))
+    const meta = await readJsonIfThere<UploadMeta>(join(dir, `${blobId}.json`))
     if (!meta) return null
     const size = (await sizeOf(join(dir, blobId))) ?? 0
     return { count: meta.count, received: Math.floor(size / CHUNK_CIPHER) }
@@ -197,7 +174,7 @@ export class BlobStore {
         if (index !== 0) throw new BlobError(409, 'the upload has to start over')
         if ((await this.openUploads(uploads)) >= UPLOADS_MAX) throw new BlobError(429, 'too many uploads under way')
         await ensureDir(uploads)
-        await writeFile(partPath, new Uint8Array(0))
+        await (await openFile(partPath, 'w')).close()
         await writeDurable(metaPath, JSON.stringify({ count, startedAt: Date.now() } satisfies UploadMeta))
         pending = { count, received: 0 }
       }
@@ -216,16 +193,16 @@ export class BlobStore {
       }
 
       // A crash in the middle of an append leaves a torn chunk; it goes.
-      if (((await sizeOf(partPath)) ?? 0) !== stored) await truncate(partPath, stored)
+      if (((await sizeOf(partPath)) ?? 0) !== stored) await truncateDurable(partPath, stored)
       // On the disk before it is acknowledged: the device does not send an acknowledged chunk again.
       await appendDurable(partPath, data, false)
       if (!last) return { complete: false, count, received: index + 1, size }
 
-      await rename(partPath, join(dir, id))
+      await replace(partPath, join(dir, id))
       await syncDir(dir)
       const now = Date.now()
       await writeDurable(join(dir, `${id}.json`), JSON.stringify({ size, count, createdAt: now, touchedAt: now } satisfies BlobMeta))
-      await unlink(metaPath).catch(() => undefined)
+      await removeFile(metaPath).catch(() => undefined)
       await this.addUsage(account, size)
       return { complete: true, count, received: count, size }
     })
@@ -234,7 +211,7 @@ export class BlobStore {
   /** Uploads under way in a folder, those untouched for a day let go of first. */
   private async openUploads(uploads: string): Promise<number> {
     let open = 0
-    for (const name of await list(uploads)) {
+    for (const name of await namesIn(uploads)) {
       const id = name.slice(0, -'.json'.length)
       if (!name.endsWith('.json') || !isHexId(id)) continue
       const touchedAt = await this.uploadTouched(uploads, id)
@@ -245,8 +222,8 @@ export class BlobStore {
   }
 
   private async dropUpload(uploads: string, id: string): Promise<void> {
-    await unlink(join(uploads, `${id}.json`)).catch(() => undefined)
-    await unlink(join(uploads, id)).catch(() => undefined)
+    await removeFile(join(uploads, `${id}.json`)).catch(() => undefined)
+    await removeFile(join(uploads, id)).catch(() => undefined)
   }
 
   async readChunk(account: string, vault: string, blobId: string, index: number): Promise<Buffer> {
@@ -256,7 +233,7 @@ export class BlobStore {
     if (!Number.isInteger(index) || index < 0 || index >= meta.count) throw new BlobError(400, 'no such chunk')
     const offset = index * CHUNK_CIPHER
     const length = Math.min(CHUNK_CIPHER, meta.size - offset)
-    const handle = await open(join(this.dir(account, vault), id), 'r')
+    const handle = await openFile(join(this.dir(account, vault), id))
     try {
       const buffer = Buffer.alloc(length)
       const { bytesRead } = await handle.read(buffer, 0, length, offset)
@@ -275,14 +252,14 @@ export class BlobStore {
   async list(account: string, vault: string): Promise<BlobListResponse> {
     const dir = this.dir(account, vault)
     const blobs: BlobListResponse['blobs'] = []
-    for (const name of await list(dir)) {
+    for (const name of await namesIn(dir)) {
       const id = name.slice(0, -'.json'.length)
       if (!name.endsWith('.json') || !isHexId(id)) continue
-      const meta = await readJson<BlobMeta>(join(dir, name))
+      const meta = await readJsonIfThere<BlobMeta>(join(dir, name))
       if (meta) blobs.push({ id, size: meta.size, touchedAt: meta.touchedAt ?? meta.createdAt })
     }
     const uploads: BlobListResponse['uploads'] = []
-    for (const name of await list(join(dir, UPLOADS))) {
+    for (const name of await namesIn(join(dir, UPLOADS))) {
       const id = name.slice(0, -'.json'.length)
       if (!name.endsWith('.json') || !isHexId(id)) continue
       const touchedAt = await this.uploadTouched(join(dir, UPLOADS), id)
@@ -293,10 +270,10 @@ export class BlobStore {
 
   /** When an upload under way last took a chunk - its start, before the first. */
   private async uploadTouched(uploads: string, id: string): Promise<number | null> {
-    const meta = await readJson<UploadMeta>(join(uploads, `${id}.json`))
+    const meta = await readJsonIfThere<UploadMeta>(join(uploads, `${id}.json`))
     if (!meta) return null
     try {
-      return Math.max(meta.startedAt, (await stat(join(uploads, id))).mtimeMs)
+      return Math.max(meta.startedAt, (await lookAt(join(uploads, id)))?.modified.getTime() ?? 0)
     } catch {
       return meta.startedAt
     }
@@ -354,8 +331,8 @@ export class BlobStore {
         // Someone else may still fetch it through a note shared with them.
         if (this.attached(account, vault, value)) return 'kept'
         // The record first: from then on the blob does not exist for anyone.
-        await unlink(join(dir, `${value}.json`))
-        await rm(join(dir, value), { force: true })
+        await removeFile(join(dir, `${value}.json`))
+        await removeFile(join(dir, value))
         await this.addUsage(account, -meta.size)
         return 'purged'
       })
@@ -378,14 +355,14 @@ export class BlobStore {
 
   private async count(account: string): Promise<number> {
     let total = 0
-    for (const vault of await list(join(this.dataDir, 'users', account))) {
+    for (const vault of await namesIn(join(this.dataDir, 'users', account))) {
       if (!isHexId(vault)) continue
-      for (const name of await list(this.dir(account, vault))) {
+      for (const name of await namesIn(this.dir(account, vault))) {
         if (!name.endsWith('.json')) continue
-        const meta = await readJson<BlobMeta>(join(this.dir(account, vault), name))
+        const meta = await readJsonIfThere<BlobMeta>(join(this.dir(account, vault), name))
         total += meta?.size ?? 0
       }
-      for (const name of await list(join(this.dir(account, vault), UPLOADS))) {
+      for (const name of await namesIn(join(this.dir(account, vault), UPLOADS))) {
         if (isHexId(name)) total += (await sizeOf(join(this.dir(account, vault), UPLOADS, name))) ?? 0
       }
     }

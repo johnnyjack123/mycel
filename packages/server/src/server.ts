@@ -1,5 +1,4 @@
 import { randomBytes } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import type { IncomingMessage } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -8,11 +7,12 @@ import { setInterval, clearInterval } from 'node:timers'
 import proxyAddr from '@fastify/proxy-addr'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { CLOSE_LINK_ENDED, CLOSE_SIGNED_OUT, CLOSE_VAULT_DELETED, LINK_SOCKET, WS_PROTOCOL, isHexId, tokenFromProtocols } from '@mycel/shared'
+import { exists, readText } from '@mycel/shared/files'
 import { AccountStore, sessionOf } from './accounts.js'
 import { TokenService, type TokenSession } from './auth.js'
 import { BlobStore } from './blobs.js'
 import { ContactStore } from './contacts.js'
-import { createDurable, ensureDir, takeServerLock } from './durable.js'
+import { createDurable, openDataFolder, takeServerLock } from './durable.js'
 import { ForkStore } from './forks.js'
 import { MIN_JWT_SECRET_LENGTH, type ServerConfig } from './config.js'
 import { createHttpApp } from './http.js'
@@ -96,14 +96,8 @@ async function tokenSecret(config: ServerConfig): Promise<{ secret: string; made
     return { secret: config.jwtSecret, made: false }
   }
   const file = join(config.dataDir, SECRET_FILE)
-  let made = false
-  try {
-    await readFile(file, 'utf8')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    made = await createDurable(file, randomBytes(48).toString('base64'), 0o600)
-  }
-  const secret = (await readFile(file, 'utf8')).trim()
+  const made = !(await exists(file)) && (await createDurable(file, randomBytes(48).toString('base64'), 0o600))
+  const secret = (await readText(file)).trim()
   // Never replaced on its own: that would sign every device out, and a damaged
   // file is something to look at.
   if (secret.length < MIN_JWT_SECRET_LENGTH) throw new Error(`${file} holds no usable token secret; delete it to make a new one (every device signs in again)`)
@@ -117,7 +111,7 @@ function clientAddress(request: IncomingMessage, trust: ((address: string, hop: 
 }
 
 export async function startServer(config: ServerConfig, options: StartOptions = {}): Promise<RunningServer> {
-  await ensureDir(config.dataDir)
+  openDataFolder(config.dataDir)
   const serverLock = await takeServerLock(config.dataDir, options.serverLock?.beatMs, options.serverLock?.staleMs)
   let secret: { secret: string; made: boolean }
   try {

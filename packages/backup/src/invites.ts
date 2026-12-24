@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
-import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { encodeBackupInvite, fromBase64, newBackupSecret, toBase64 } from '@mycel/shared/crypto'
+import { readJsonIfThere, stateOf, writeWhole } from '@mycel/shared/files'
 
 // The operator's invitations: each lets one person connect one vault, once,
 // within a week. The command line writes them into the data volume and the
@@ -33,13 +33,7 @@ export class Invites {
   }
 
   private async read(): Promise<InviteFile> {
-    try {
-      const parsed = JSON.parse(await readFile(this.file, 'utf8')) as Partial<InviteFile>
-      return { invites: parsed.invites ?? {} }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { invites: {} }
-      throw error
-    }
+    return { invites: (await readJsonIfThere<Partial<InviteFile>>(this.file))?.invites ?? {} }
   }
 
   /** Read, change, write - one at a time here; the command line and the server rarely meet. */
@@ -47,9 +41,7 @@ export class Invites {
     const run = this.writes.then(async () => {
       const data = await this.read()
       const result = change(data)
-      await mkdir(this.dataDir, { recursive: true })
-      await writeFile(`${this.file}.tmp`, JSON.stringify(data, null, 2), { mode: 0o600 })
-      await rename(`${this.file}.tmp`, this.file)
+      await writeWhole(this.file, JSON.stringify(data, null, 2), { mode: 0o600 })
       return result
     })
     this.writes = run.catch(() => undefined)
@@ -59,7 +51,7 @@ export class Invites {
   /** When the file last changed, for noticing an invitation the command line made. */
   async changedAt(): Promise<number> {
     try {
-      return (await stat(this.file)).mtimeMs
+      return (await stateOf(this.file))?.mtimeMs ?? 0
     } catch {
       return 0
     }

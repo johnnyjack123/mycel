@@ -1,6 +1,6 @@
-import { readFile, readdir, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isHexId, type ForkResponse, type ForkSummary, type LogResponse } from '@mycel/shared'
+import { namesIn, readText, removeFile } from '@mycel/shared/files'
 import { ensureDir, writeDurable } from './durable.js'
 
 // What a participant could read of a note when its share ended, kept until
@@ -29,15 +29,6 @@ interface ForkRecord extends ForkSummary {
   held: boolean
 }
 
-async function list(dir: string): Promise<string[]> {
-  try {
-    return await readdir(dir)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
-    throw error
-  }
-}
-
 export class ForkStore {
   /** account -> docId -> record. The histories stay on disk until asked for. */
   private readonly records = new Map<string, Map<string, ForkRecord>>()
@@ -61,13 +52,13 @@ export class ForkStore {
   }
 
   private async loadAll(): Promise<void> {
-    for (const account of await list(join(this.dataDir, 'users'))) {
+    for (const account of await namesIn(join(this.dataDir, 'users'))) {
       if (!isHexId(account)) continue
-      for (const name of await list(this.dir(account))) {
+      for (const name of await namesIn(this.dir(account))) {
         const match = /^([0-9a-f]{32})\.json$/.exec(name)
         if (!match) continue
         try {
-          const record = JSON.parse(await readFile(join(this.dir(account), name), 'utf8')) as ForkRecord
+          const record = JSON.parse(await readText(join(this.dir(account), name))) as ForkRecord
           this.of(account).set(match[1], record)
         } catch (error) {
           console.error(`[mycel] a fork record of ${account} could not be read`, error)
@@ -126,7 +117,7 @@ export class ForkStore {
     let log: LogResponse | null = null
     if (record.held) {
       try {
-        log = JSON.parse(await readFile(this.logFile(account, docId), 'utf8')) as LogResponse
+        log = JSON.parse(await readText(this.logFile(account, docId))) as LogResponse
       } catch (error) {
         console.error(`[mycel] the kept history of ${docId} could not be read`, error)
       }
@@ -176,7 +167,7 @@ export class ForkStore {
     record.keys = {}
     delete record.folder
     await this.saveRecord(account, record)
-    await unlink(this.logFile(account, record.docId)).catch(() => undefined)
+    await removeFile(this.logFile(account, record.docId)).catch(() => undefined)
   }
 
   /** The owner's account is gone: from now on, their notes wait 90 days for their participants. */

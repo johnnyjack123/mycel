@@ -1,6 +1,4 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { createReadStream } from 'node:fs'
-import { access, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   RESTORE_FOLDER,
@@ -21,7 +19,9 @@ import {
   type ServerGrant,
   type ServerRestoreManifest
 } from '@mycel/shared'
-import { keepOf, writable } from './config.js'
+import { OWN_FOLDER, checkHandedOver, entriesOf, exists, lookAt, makePrivateFolder, namesIn, openFolder, piecesOf, readJsonIfThere, removeFile, removeTree, writableFolder, writeWhole } from '@mycel/shared/files'
+import { keepOf } from './config.js'
+import { REPOSITORIES } from './folders.js'
 import { log } from './log.js'
 import { ResticError, type Restic, type ResticRepo, type SnapshotInfo } from './restic.js'
 import { followedAt, guardReference, shrunk, type Counted } from './run.js'
@@ -123,25 +123,9 @@ const serversDir = (dataDir: string): string => join(dataDir, 'servers')
 const serverDir = (dataDir: string, serverId: string): string => join(serversDir(dataDir), serverId)
 const repositoryName = (serverId: string): string => `server-${serverId}`
 
-async function readJson<T>(path: string): Promise<T | null> {
-  try {
-    return JSON.parse(await readFile(path, 'utf8')) as T
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-    throw error
-  }
+function writeJson(path: string, value: unknown): Promise<void> {
+  return writeWhole(path, JSON.stringify(value, null, 2), { mode: 0o600 })
 }
-
-async function writeJson(path: string, value: unknown): Promise<void> {
-  await writeFile(`${path}.tmp`, JSON.stringify(value, null, 2), { mode: 0o600 })
-  await rename(`${path}.tmp`, path)
-}
-
-const exists = (path: string): Promise<boolean> =>
-  access(path).then(
-    () => true,
-    () => false
-  )
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
@@ -184,11 +168,11 @@ export interface ListedServer {
 
 export async function listServers(dataDir: string): Promise<ListedServer[]> {
   const found: ListedServer[] = []
-  for (const serverId of (await readdir(serversDir(dataDir)).catch(() => [])).filter(isHexId)) {
-    const connection = await readJson<Connection>(join(serverDir(dataDir, serverId), 'connection.json')).catch(() => null)
+  for (const serverId of (await namesIn(serversDir(dataDir))).filter(isHexId)) {
+    const connection = await readJsonIfThere<Connection>(join(serverDir(dataDir, serverId), 'connection.json')).catch(() => null)
     if (!connection) continue
-    const job = (await readJson<Job>(join(serverDir(dataDir, serverId), 'job.json')).catch(() => null)) ?? {}
-    const full = await readJson<FullCheck>(join(serverDir(dataDir, serverId), 'full-check.json')).catch(() => null)
+    const job = (await readJsonIfThere<Job>(join(serverDir(dataDir, serverId), 'job.json')).catch(() => null)) ?? {}
+    const full = await readJsonIfThere<FullCheck>(join(serverDir(dataDir, serverId), 'full-check.json')).catch(() => null)
     found.push({
       serverId,
       label: connection.label,
@@ -207,25 +191,35 @@ export async function listServers(dataDir: string): Promise<ListedServer[]> {
 
 /** The states of a server that can be restored, oldest first. */
 export async function serverStates(restic: Restic, dataDir: string, encryptedRoot: string, serverId: string): Promise<SnapshotInfo[]> {
-  const connection = await readJson<Connection>(join(serverDir(dataDir, serverId), 'connection.json'))
+  const connection = await readJsonIfThere<Connection>(join(serverDir(dataDir, serverId), 'connection.json'))
   if (!connection) throw new Error(`no server ${serverId} is connected`)
   return (await restic.snapshots(repoOf(encryptedRoot, connection), TAG)).sort((a, b) => Date.parse(a.time) - Date.parse(b.time))
 }
 
 /** Forgets a server: its key and its copy go, its repository stays - with the password, which only this knew. */
 export async function disconnectServer(dataDir: string, serverId: string): Promise<string> {
-  const connection = await readJson<Connection>(join(serverDir(dataDir, serverId), 'connection.json'))
+  const connection = await readJsonIfThere<Connection>(join(serverDir(dataDir, serverId), 'connection.json'))
   if (!connection) throw new Error(`no server ${serverId} is connected`)
   // The running backup server notices it gone within a minute, also in the middle of a run.
-  await rm(join(serverDir(dataDir, serverId), 'connection.json'), { force: true })
-  await rm(serverDir(dataDir, serverId), { recursive: true, force: true })
+  await removeFile(join(serverDir(dataDir, serverId), 'connection.json'))
+  await removeTree(serverDir(dataDir, serverId))
   return connection.password
 }
 
 async function hashOf(path: string): Promise<string> {
   const hash = createHash('sha256')
-  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer)
+  for await (const piece of piecesOf(path)) hash.update(piece)
   return hash.digest('hex')
+}
+
+/** Every file below a folder, by its whole path. */
+async function filesBelow(folder: string): Promise<string[]> {
+  const found: string[] = []
+  for (const { path, kind } of await entriesOf(folder)) {
+    if (kind === 'dir') found.push(...(await filesBelow(path)))
+    else if (kind === 'file') found.push(path)
+  }
+  return found
 }
 
 /** Lays a state out for the sync server's operator to take over; the folder that goes into its data folder. */
@@ -233,17 +227,20 @@ export async function restoreServer(restic: Restic, dataDir: string, encryptedRo
   const states = await serverStates(restic, dataDir, encryptedRoot, serverId)
   const matching = states.filter((state) => /^[0-9a-f]{4,64}$/.test(snapshot) && state.id.startsWith(snapshot))
   if (matching.length !== 1) throw new Error(matching.length === 0 ? `no backup ${snapshot}` : `${snapshot} begins more than one backup; give more of it`)
-  const connection = (await readJson<Connection>(join(serverDir(dataDir, serverId), 'connection.json'))) as Connection
-  const folder = join(encryptedRoot, 'restored', new Date(now).toISOString().slice(0, 19).replace(/[:T]/g, '-'), RESTORE_FOLDER)
-  await mkdir(folder, { recursive: true, mode: 0o700 })
+  const connection = (await readJsonIfThere<Connection>(join(serverDir(dataDir, serverId), 'connection.json'))) as Connection
+  const restored = join(encryptedRoot, 'restored')
+  await makePrivateFolder(restored)
+  // The one place among the repositories this writes into itself.
+  openFolder(restored, OWN_FOLDER)
+  const folder = join(restored, new Date(now).toISOString().slice(0, 19).replace(/[:T]/g, '-'), RESTORE_FOLDER)
+  await makePrivateFolder(folder)
+  checkHandedOver(folder)
   await restic.restore(repoOf(encryptedRoot, connection), matching[0].id, '/state', folder)
   const manifest: ServerRestoreManifest = { format: 1, serverId, takenAt: Date.parse(matching[0].time), files: [] }
-  for (const entry of await readdir(folder, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile()) continue
-    const path = join(entry.parentPath, entry.name)
+  for (const path of await filesBelow(folder)) {
     const relative = path.slice(folder.length + 1).split('\\').join('/')
     if (!isServerBackupPath(relative)) throw new Error(`the backup holds ${relative}, which is no file of a server`)
-    manifest.files.push({ path: relative, size: (await stat(path)).size, sha256: await hashOf(path) })
+    manifest.files.push({ path: relative, size: (await lookAt(path))?.size ?? 0, sha256: await hashOf(path) })
   }
   await writeJson(join(folder, RESTORE_MANIFEST), manifest)
   return { folder, files: manifest.files.length, takenAt: manifest.takenAt }
@@ -258,7 +255,7 @@ const CHECK_WAIT_MINUTES = 120
  * listed by its hash. Kept for the reports, and written to the server's log.
  */
 export async function checkServerWhole(restic: Restic, dataDir: string, encryptedRoot: string, serverId: string, now: () => number = Date.now): Promise<FullCheck & { findings: StateFinding[] }> {
-  const connection = await readJson<Connection>(join(serverDir(dataDir, serverId), 'connection.json'))
+  const connection = await readJsonIfThere<Connection>(join(serverDir(dataDir, serverId), 'connection.json'))
   if (!connection) throw new Error(`no server ${serverId} is connected`)
   const repo = repoOf(encryptedRoot, connection)
   const runLog = RunLog.forServer(dataDir, serverId, now)
@@ -271,7 +268,8 @@ export async function checkServerWhole(restic: Restic, dataDir: string, encrypte
     await runLog.info('full check: every piece of the repository read and its hash right')
     const newest = (await serverStates(restic, dataDir, encryptedRoot, serverId)).at(-1)
     if (!newest) throw new Error('the repository holds no backup yet')
-    await rm(target, { recursive: true, force: true })
+    await removeTree(target)
+    checkHandedOver(target)
     await restic.restore(repo, newest.id, '/state', target, CHECK_WAIT_MINUTES)
     const state = await checkServerState(target)
     await logFindings(runLog, state.findings)
@@ -283,7 +281,7 @@ export async function checkServerWhole(restic: Restic, dataDir: string, encrypte
     result = { at, ok: false, error: reasonOf(error), findings: [] }
     await runLog.error(`full check failed: ${failureLines(error)}`)
   } finally {
-    await rm(target, { recursive: true, force: true }).catch(() => undefined)
+    await removeTree(target).catch(() => undefined)
   }
   const { findings, ...kept } = result
   void findings
@@ -303,7 +301,7 @@ export class ServerBackups {
   static async open(options: ServersOptions): Promise<ServerBackups> {
     const backups = new ServerBackups(options)
     for (const { serverId } of await listServers(options.dataDir)) {
-      const connection = await readJson<Connection>(join(serverDir(options.dataDir, serverId), 'connection.json'))
+      const connection = await readJsonIfThere<Connection>(join(serverDir(options.dataDir, serverId), 'connection.json'))
       if (connection) backups.servers.set(serverId, connection)
     }
     return backups
@@ -337,7 +335,7 @@ export class ServerBackups {
       throw error
     }
     if (said !== serverId) throw new Error('the sync server this backup server uses is another one')
-    const unwritable = await writable(this.options.encryptedRoot)
+    const unwritable = await writableFolder(this.options.encryptedRoot, REPOSITORIES)
     if (unwritable) throw new Error(unwritable)
 
     const before = this.servers.get(serverId)
@@ -350,7 +348,7 @@ export class ServerBackups {
       if (!/password is wrong/.test(reasonOf(error))) throw error
       throw new Error(`encrypted/${repositoryName(serverId)} here holds a repository of this server from before, under another password. Give that one: mycel backup connect <invitation> <password> - or have the folder moved away`)
     }
-    await mkdir(this.dir(serverId), { recursive: true, mode: 0o700 })
+    await makePrivateFolder(this.dir(serverId))
     await writeJson(join(this.dir(serverId), 'connection.json'), connection)
     this.servers.set(serverId, connection)
     this.said.delete(serverId)
@@ -362,7 +360,7 @@ export class ServerBackups {
   }
 
   private async job(serverId: string): Promise<Job> {
-    return (await readJson<Job>(join(this.dir(serverId), 'job.json')).catch(() => null)) ?? {}
+    return (await readJsonIfThere<Job>(join(this.dir(serverId), 'job.json')).catch(() => null)) ?? {}
   }
 
   private saveJob(serverId: string, job: Job): Promise<void> {
@@ -465,7 +463,7 @@ export class ServerBackups {
         if (await exists(join(this.dir(serverId), 'connection.json'))) {
           await this.saveJob(serverId, job)
           await this.tell(serverId, client, job)
-        } else await rm(this.dir(serverId), { recursive: true, force: true })
+        } else await removeTree(this.dir(serverId))
         return report
       })
     } finally {
@@ -479,7 +477,7 @@ export class ServerBackups {
 
   /** What the checks are at, for the report: the run's own, and the last `server-check` the command line made. */
   private async checksOf(serverId: string, task: ServerBackupTask, job: Job): Promise<ServerBackupChecks> {
-    const full = await readJson<FullCheck>(join(this.dir(serverId), 'full-check.json')).catch(() => null)
+    const full = await readJsonIfThere<FullCheck>(join(this.dir(serverId), 'full-check.json')).catch(() => null)
     return { percent: checkPercent(task.checkPercent), ...job.checks, ...(full ? { full } : {}) }
   }
 
@@ -533,7 +531,7 @@ export class ServerBackups {
     const held = job.held === undefined ? {} : { held: job.held }
     if (!structureDue && job.digest === now.digest && job.snapshot && (job.keep === policy || job.held)) {
       job.goodAt = this.now
-      if (confirmed) await rm(join(dir, 'confirmed'), { force: true })
+      if (confirmed) await removeFile(join(dir, 'confirmed'))
       return { ok: true, unchanged: true, snapshot: job.snapshot, bytes: now.bytes, ...held }
     }
 
@@ -568,7 +566,7 @@ export class ServerBackups {
         throw error
       }
     }
-    if (confirmed) await rm(join(dir, 'confirmed'), { force: true })
+    if (confirmed) await removeFile(join(dir, 'confirmed'))
     log.info(`the sync server ${serverId} is backed up: ${now.notes} note(s), ${now.blobs} file(s), ${now.fetched} fetched, ${summary.dataAdded} bytes added`)
     return { ok: true, snapshot: summary.snapshotId, bytes: now.bytes, added: summary.dataAdded, ...held }
   }

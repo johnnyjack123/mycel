@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { InboxItem } from '@mycel/shared'
+import { readText, stateOf } from '@mycel/shared/files'
 import { AccountError, isAccountId } from './accounts.js'
 import { ensureDir, writeDurable } from './durable.js'
 
@@ -66,15 +66,11 @@ export class ContactStore {
   }
 
   private async load(): Promise<ContactFile> {
-    let mtimeMs: number
-    try {
-      mtimeMs = (await stat(this.file)).mtimeMs
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      return empty()
-    }
+    const found = await stateOf(this.file)
+    if (!found) return empty()
+    const { mtimeMs } = found
     if (this.cache && this.cache.mtimeMs === mtimeMs) return this.cache.data
-    const data = { ...empty(), ...(JSON.parse(await readFile(this.file, 'utf8')) as Partial<ContactFile>) }
+    const data = { ...empty(), ...(JSON.parse(await readText(this.file)) as Partial<ContactFile>) }
     this.cache = { mtimeMs, data }
     return data
   }
@@ -91,7 +87,8 @@ export class ContactStore {
       if (after === before) return result
       await ensureDir(this.dataDir)
       await writeDurable(this.file, after)
-      this.cache = { mtimeMs: (await stat(this.file)).mtimeMs, data }
+      const written = await stateOf(this.file)
+      this.cache = written && { mtimeMs: written.mtimeMs, data }
       return result
     })
     this.writes = run.catch(() => undefined)

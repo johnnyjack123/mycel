@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { basename, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
 import type { RegistrationMode } from '@mycel/shared'
+import { readTextBeside } from '@mycel/shared/files'
 
 const BYTE_ORDER_MARK = 0xfeff
 
@@ -13,13 +13,8 @@ const BYTE_ORDER_MARK = 0xfeff
  * image has no such file; compose hands the container its variables itself.
  */
 export function loadEnvFile(path = fileURLToPath(new URL('../../../.env', import.meta.url))): string | null {
-  let raw: string
-  try {
-    raw = readFileSync(path, 'utf8')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-    throw error
-  }
+  const raw = readTextBeside(dirname(path), basename(path))
+  if (raw === null) return null
   // Windows PowerShell 5.1 writes UTF-8 with a byte order mark, and Node's
   // parser keeps it as part of the first name: that setting silently vanished.
   // Compared by code: written as a character it is invisible in the source.

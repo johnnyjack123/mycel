@@ -1,6 +1,6 @@
 {
   "name": "@mycel/server",
-  "version": "1.1.10",
+  "version": "1.1.11",
   "private": true,
   "type": "module",
   "main": "src/index.ts",
@@ -13,6 +13,7 @@
     "cli": "tsx src/cli.ts",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json",
+    "test:files": "tsx scripts/files-selftest.mts",
     "test:rooms": "tsx scripts/rooms-selftest.mts",
     "test:security": "tsx scripts/security-selftest.mts"
   },

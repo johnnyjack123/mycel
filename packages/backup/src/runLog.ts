@@ -1,5 +1,5 @@
-import { appendFile, mkdir, rename, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { lookAt, makePrivateFolder, openFile, replace } from '@mycel/shared/files'
 
 // What became of each backup and check, a line each, in a file per vault and per sync server in the data folder's
 // `logs/` (`vault-<id>.log`, `server-<id>.log`): kept when the container's own log is gone, and searched with grep -
@@ -56,9 +56,15 @@ export class RunLog {
   }
 
   private async append(lines: string): Promise<void> {
-    await mkdir(this.dir, { recursive: true, mode: 0o700 })
-    const size = (await stat(this.path).catch(() => null))?.size ?? 0
-    if (size > MAX_BYTES) await rename(this.path, `${this.path}.1`)
-    await appendFile(this.path, lines, { mode: 0o600 })
+    await makePrivateFolder(this.dir)
+    const size = (await lookAt(this.path))?.size ?? 0
+    if (size > MAX_BYTES) await replace(this.path, `${this.path}.1`)
+    const handle = await openFile(this.path, 'a')
+    try {
+      await handle.chmod(0o600)
+      await handle.appendFile(lines)
+    } finally {
+      await handle.close()
+    }
   }
 }

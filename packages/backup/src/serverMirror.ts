@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto'
-import { mkdir, open, readFile, readdir, rename, rmdir, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { setTimeout } from 'node:timers'
 import {
@@ -13,6 +12,7 @@ import {
   type ServerBackupReported,
   type ServerBackupRoom
 } from '@mycel/shared'
+import { entriesOf, lookAt, makePrivateFolder, openFile, readJsonIfThere, removeEmptyFolder, removeFile, replace, writeWhole } from '@mycel/shared/files'
 import { AccessEnded, SyncError, httpBase } from './sync.js'
 
 // The whole sync server's state, copied here (`docs/SERVERBACKUP.md`): its files as they lie there, only what changed
@@ -97,11 +97,12 @@ export class ServerClient {
     if (!response) return null
     const expected = Number(response.headers.get('content-length'))
     let size = 0
-    const handle = await open(target, 'w', 0o600)
+    const handle = await openFile(target, 'w')
     try {
+      await handle.chmod(0o600)
       if (response.body) {
         for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-          await handle.write(chunk)
+          await handle.appendFile(chunk)
           size += chunk.length
         }
       }
@@ -187,7 +188,7 @@ export class ServerMirror {
    * a room names it, and accounts that changed meanwhile mean another pass - the keys in them have to fit the rooms.
    */
   async pull(): Promise<Mirrored> {
-    await mkdir(join(this.dir, 'state'), { recursive: true, mode: 0o700 })
+    await makePrivateFolder(join(this.dir, 'state'))
     await this.load()
     let fetched = 0
     try {
@@ -214,23 +215,21 @@ export class ServerMirror {
 
   private async load(): Promise<void> {
     try {
-      this.index = JSON.parse(await readFile(join(this.dir, 'index.json'), 'utf8')) as Index
+      this.index = (await readJsonIfThere<Index>(join(this.dir, 'index.json'))) ?? { rooms: {}, files: {} }
     } catch {
       // None yet, or damaged: everything is fetched.
       this.index = { rooms: {}, files: {} }
     }
     // The copy as it is, not as it was written down: a file lost or cut short here would go into every backup so.
-    const holds = async (path: string, size: number): Promise<boolean> => (await stat(this.at(path)).catch(() => null))?.size === size
+    const holds = async (path: string, size: number): Promise<boolean> => (await lookAt(this.at(path)))?.size === size
     for (const [dir, room] of Object.entries(this.index.rooms)) {
       for (const [name, size] of Object.entries(room.files)) if (!(await holds(`${dir}/${name}`, size))) delete this.index.rooms[dir]
     }
     for (const [path, { size }] of Object.entries(this.index.files)) if (!(await holds(path, size))) delete this.index.files[path]
   }
 
-  private async save(): Promise<void> {
-    const file = join(this.dir, 'index.json')
-    await writeFile(`${file}.tmp`, JSON.stringify(this.index), { mode: 0o600 })
-    await rename(`${file}.tmp`, file)
+  private save(): Promise<void> {
+    return writeWhole(join(this.dir, 'index.json'), JSON.stringify(this.index), { mode: 0o600 })
   }
 
   private temp(): string {
@@ -252,18 +251,10 @@ export class ServerMirror {
           return
         }
         delete this.index.rooms[dir]
-        await mkdir(this.at(dir), { recursive: true, mode: 0o700 })
+        await makePrivateFolder(this.at(dir))
         const files: Record<string, number> = {}
         for (const { name, data } of room.files) {
-          const temp = this.temp()
-          const handle = await open(temp, 'w', 0o600)
-          try {
-            await handle.writeFile(data)
-            await handle.sync()
-          } finally {
-            await handle.close()
-          }
-          await rename(temp, this.at(`${dir}/${name}`))
+          await writeWhole(this.at(`${dir}/${name}`), data, { sync: true, mode: 0o600 })
           files[name] = data.length
         }
         this.index.rooms[dir] = { tag: room.tag, files }
@@ -287,8 +278,8 @@ export class ServerMirror {
         there.delete(path)
         return
       }
-      await mkdir(dirname(this.at(path)), { recursive: true, mode: 0o700 })
-      await rename(temp, this.at(path))
+      await makePrivateFolder(dirname(this.at(path)))
+      await replace(temp, this.at(path))
       this.index.files[path] = got
       this.changedFiles.add(path)
       fetched += 1
@@ -312,13 +303,13 @@ export class ServerMirror {
    */
   private async clearStrays(folder: string, listed: ReadonlySet<string>): Promise<boolean> {
     let left = 0
-    for (const entry of await readdir(folder ? this.at(folder) : join(this.dir, 'state'), { withFileTypes: true })) {
+    for (const entry of await entriesOf(folder ? this.at(folder) : join(this.dir, 'state'))) {
       const path = folder ? `${folder}/${entry.name}` : entry.name
-      if (entry.isDirectory()) {
+      if (entry.kind === 'dir') {
         if (!(await this.clearStrays(path, listed))) left += 1
-        else await rmdir(this.at(path)).catch(() => undefined)
+        else await removeEmptyFolder(this.at(path)).catch(() => undefined)
       } else if (listed.has(path)) left += 1
-      else await unlink(this.at(path))
+      else await removeFile(this.at(path))
     }
     return left === 0
   }
