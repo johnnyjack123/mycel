@@ -1146,17 +1146,48 @@ check(
     backupsOf: () => null,
     openIncoming: () => undefined,
     manageShare: () => undefined,
-    openSharedNote: () => undefined
+    openSharedNote: () => undefined,
+    statusLine: () => 'Connected',
+    contactsOpen: () => true,
+    contactList: () => [{ accountId: 'acc-pia' }],
+    contactUnconfirmed: () => 'theirs',
+    vaultLockState: () => null,
+    filesKeptHere: () => [{ path: 'Film.mp4', size: 200 * 1024 * 1024 }],
+    fileLimit: () => 100 * 1024 * 1024,
+    filesExcluded: () => [],
+    sharedSettings: () => ({ excludeGlobs: [], sharedFolder: '', historyRetentionDays: 30, backupRetentionDays: 7 }),
+    ids: () => ({ account: 'acc-olga', vault: 'v1' })
   }
   const settingsTab = new MycelSettingTab({} as never, plugin as never)
-  ;(settingsTab as unknown as { tab: string }).tab = 'shares'
-  settingsTab.display()
+  // As Obsidian asks for them: the overview's entries, and a page made anew each time one is opened.
+  type Entry = { type?: string; name?: string; items?: Entry[]; page?: () => { containerEl: HTMLElement; display(): void; hide(): void }; status?: string }
+  const entries = (): Entry[] => (settingsTab.getSettingDefinitions() as Entry[]).flatMap((entry) => (entry.type === 'group' ? (entry.items ?? []) : [entry]))
+  const names = entries().map((entry) => entry.name)
+  check(names.join() === 'Signed in as olga,Account,Contacts,Shared,Backups,This device,All devices', 'the settings open on an entry per page', names)
+  check(entries().find((entry) => entry.name === 'Contacts')?.status === 'warning', 'a page where something needs a look says so on its entry')
+  for (const page of ['This device', 'All devices']) {
+    const inside = (entries().find((entry) => entry.name === page)?.items ?? []).flatMap((entry) => (entry.type === 'group' ? (entry.items ?? []) : [entry]))
+    const all = inside.map((entry) => entry.name)
+    check(all.length > 5 && new Set(all).size === all.length, `the rows of ${page} have names of their own: Obsidian tells them apart by those when it draws again`, all)
+  }
+  const page = entries().find((entry) => entry.name === 'Shared')?.page?.()
+  if (!page) throw new Error('no page for what is shared')
+  page.display()
   for (let round = 0; round < 5; round += 1) await new Promise((resolve) => setTimeout(resolve, 0))
-  const rows = Array.from(settingsTab.containerEl.querySelectorAll<HTMLElement>('.setting-item'))
+  const rows = Array.from(page.containerEl.querySelectorAll<HTMLElement>('.setting-item'))
   const desc = (name: string): string | undefined => rows.find((row) => row.dataset.name === name)?.dataset.desc
   check(resolvedWith === 0, 'no row of the Shared tab reaches a promise: Obsidian would spin on it for good', resolvedWith)
   check(desc('Plan') === 'Pia can edit. A link to read, never ends.' && desc('Projects/X/') === 'Quinn can read.', 'each share says who has it once the server answered', rows.map((row) => row.dataset.desc))
   check(desc('Shared/Ref') === "Pia's - you can edit.", "someone else's share says whose it is")
+  const drawn = rows.length
+  ;(settingsTab as unknown as { shown: boolean }).shown = true
+  settingsTab.refresh()
+  const again = page.containerEl.querySelectorAll('.setting-item').length
+  check(again === drawn && drawn > 0, 'a change drawn into the open page replaces its rows, never adds to them', [drawn, again])
+  page.hide()
+  page.containerEl.replaceChildren()
+  settingsTab.refresh()
+  check(page.containerEl.childElementCount === 0, 'a page left is not drawn into any more')
   proto.then = chained
 }
 

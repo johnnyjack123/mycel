@@ -329,6 +329,31 @@ export class PluginSettingTab {
   ) {
     this.containerEl = document.createElement('div')
   }
+
+  /** What Obsidian asked for again since the settings opened: the overview's entries. */
+  update(): void {}
+}
+
+/** A page of the settings: its test draws it by calling `display`, as Obsidian does when its entry is opened. */
+export abstract class SettingPage {
+  readonly rootEl: HTMLElement = document.createElement('div')
+  readonly containerEl: HTMLElement = this.rootEl.appendChild(document.createElement('div'))
+  title = ''
+  abstract display(): void
+  hide(): void {}
+}
+
+export class SettingGroup {
+  readonly listEl: HTMLElement = document.createElement('div')
+
+  constructor(parent: HTMLElement) {
+    parent.appendChild(this.listEl)
+  }
+
+  setHeading(text: string): this {
+    this.listEl.setAttribute('data-heading', text)
+    return this
+  }
 }
 
 export function normalizePath(path: string): string {

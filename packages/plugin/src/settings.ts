@@ -1,4 +1,14 @@
-import { App, ButtonComponent, PluginSettingTab, Setting } from 'obsidian'
+import {
+  App,
+  ButtonComponent,
+  PluginSettingTab,
+  Setting,
+  SettingGroup,
+  SettingPage,
+  type SettingDefinitionItem,
+  type SettingDefinitionPage,
+  type SettingDefinitionRender
+} from 'obsidian'
 import { Notice } from './notices.js'
 import { generatePassword } from './account/password'
 import { describeProbe, type ServerProbe } from './account/probe'
@@ -193,22 +203,57 @@ export const MOBILE_LOADED_DOCUMENTS = 50
 /** Signed out, the account box leads to one of these forms, each a screen of its own. */
 type Screen = 'overview' | 'sign-in' | 'create' | 'recover'
 
-type Tab = 'account' | 'contacts' | 'shares' | 'backups' | 'device' | 'all'
+/** The pages whose content comes and goes with the account and the server: drawn here, in Obsidian's page and rows. */
+type Part = 'account' | 'contacts' | 'shares' | 'backups'
 
-/** `signedIn`: only there once signed in - the others mean nothing without an account. */
-const TABS: ReadonlyArray<{ id: Tab; label: string; signedIn: boolean }> = [
-  { id: 'account', label: 'Account', signedIn: false },
-  { id: 'contacts', label: 'Contacts', signedIn: true },
-  { id: 'shares', label: 'Shared', signedIn: true },
-  { id: 'backups', label: 'Backups', signedIn: true },
-  { id: 'device', label: 'This device', signedIn: false },
-  { id: 'all', label: 'All devices', signedIn: true }
-]
+/** One of them, opened by Obsidian from its entry; what it shows is the tab's to draw. */
+class PartPage extends SettingPage {
+  constructor(
+    private readonly tab: MycelSettingTab,
+    readonly part: Part
+  ) {
+    super()
+  }
 
+  display(): void {
+    this.tab.drawPage(this)
+  }
+
+  hide(): void {
+    this.tab.leavePage(this)
+  }
+}
+
+/** A row's own part below its name and controls, across its whole width; returns what stops it and takes it off again. */
+function below(row: Setting, build: (el: HTMLElement) => void, stop?: () => void): () => void {
+  row.settingEl.addClass('mycel-setting-below')
+  const el = row.settingEl.createDiv({ cls: 'mycel-setting-extra' })
+  build(el)
+  // Obsidian keeps the row and draws into it again: what it did not make would stay, once more each time.
+  return () => {
+    stop?.()
+    el.remove()
+    row.settingEl.removeClass('mycel-setting-below')
+  }
+}
+
+/** Obsidian's group: rows in one card, under a heading or none. Rows go into what it returns. */
+function group(containerEl: HTMLElement, heading?: string): HTMLElement {
+  const made = new SettingGroup(containerEl)
+  if (heading) made.setHeading(heading)
+  return made.listEl
+}
+
+/**
+ * The settings, drawn by Obsidian since 1.1.9 (its declarative settings, 1.13): an entry per page, its navigation, and the
+ * rows of This device and All devices, which its search finds. The four other pages are drawn here (`PartPage`).
+ */
 export class MycelSettingTab extends PluginSettingTab {
   private screen: Screen = 'overview'
-  /** Kept while the plugin runs: the tab opens where it was left. */
-  private tab: Tab = 'account'
+  /** The page of ours that is open; null on the overview, and on a page Obsidian draws. */
+  private page: PartPage | null = null
+  /** A row drawn last by Obsidian from our definitions: where the focus is asked about. */
+  private lastRow: HTMLElement | null = null
   private username = ''
   private password = ''
   private repeat = ''
@@ -229,16 +274,18 @@ export class MycelSettingTab extends PluginSettingTab {
   private readonly accessLoads = new Map<string, Promise<ShareAccess>>()
   /** The exclusions whose files are unfolded under This device, until the tab closes. */
   private readonly openExclusions = new Set<string>()
+  /** The log shown under This device follows what is written while its row is there; this stops it. */
+  private stopLogView: (() => void) | null = null
   private busy = false
   /** Between Obsidian opening the tab and closing it: only then is there anything to bring up to date. */
   private shown = false
   private refreshWaits = false
-  /** The log shown under This device follows what is written while the tab is open; this stops it. */
-  private stopLogView: (() => void) | null = null
 
   /** What the configured server answered; undefined while asking. */
   private probe: ServerProbe | undefined = undefined
+  /** The question to the server under way, 0 when none is; `probeRun` counts them, so a late answer is known as one. */
   private probing = 0
+  private probeRun = 0
   private probeTimer: number | null = null
   private serverStatus: Setting | null = null
   private useServerButton: ButtonComponent | null = null
@@ -252,15 +299,82 @@ export class MycelSettingTab extends PluginSettingTab {
     super(app, plugin)
   }
 
-  display(): void {
-    const { containerEl } = this
-    // Opened just now: what the account says may have changed on another
-    // device while this one was not listening.
-    if (!this.shown && this.plugin.settings.username) void this.plugin.refreshAccount()
-    if (!this.shown && this.plugin.settings.deletedVault) void this.plugin.checkDeleted()
-    this.shown = true
-    this.stopLogView?.()
-    this.stopLogView = null
+  /** Asked for by Obsidian when the plugin loads (for its search), whenever the settings open here, and by `update`. */
+  getSettingDefinitions(): SettingDefinitionItem[] {
+    const settings = this.plugin.settings
+    const signedIn = Boolean(settings.username)
+    const about: SettingDefinitionRender = {
+      name: signedIn ? `Signed in as ${settings.username}` : 'Not signed in',
+      desc: `${signedIn ? `${this.plugin.statusLine()} · ` : ''}Mycel ${this.plugin.manifest.version}`,
+      searchable: false,
+      render: (row) => {
+        this.lastRow = row.settingEl
+        // Obsidian draws this row when the settings open here, and after every page: only the first is an opening.
+        if (!this.shown) {
+          this.shown = true
+          window.setTimeout(() => this.opened(), 0)
+        }
+        if (!signedIn)
+          row.addButton((button) =>
+            button
+              .setButtonText('Set up step by step…')
+              .setCta()
+              .onClick(() => this.plugin.openSetup())
+          )
+      }
+    }
+    const items: SettingDefinitionItem[] = [{ type: 'group', items: [about] }]
+    const pages: SettingDefinitionPage[] = [
+      this.part('account', 'Account', 'The server, the vault on it, and your account.', settings.deletedVault ? 'Vault deleted on the server' : '')
+    ]
+    if (signedIn) {
+      const unconfirmed = this.plugin.contactsOpen() && this.plugin.contactList().some((contact) => this.plugin.contactUnconfirmed(contact.accountId))
+      const backups = this.plugin.backupsOf()
+      const held = backups?.servers().some((server) => backups.heldCopy(server.routeId)) ?? false
+      pages.push(
+        this.part('contacts', 'Contacts', 'The people you share notes with.', unconfirmed ? 'Not connected' : ''),
+        this.part('shares', 'Shared', 'What you share, with whom, and what others share with you.', ''),
+        this.part('backups', 'Backups', 'The Time Machine and your backup server.', held ? 'Waits for you' : '')
+      )
+    }
+    const locked = this.plugin.vaultLockState() !== null
+    pages.push({
+      type: 'page',
+      name: 'This device',
+      desc: 'Applies on this device only: syncing, attachments, the log.',
+      ...(locked ? { displayValue: 'Vault locked', status: 'warning' as const } : {}),
+      items: this.deviceItems()
+    })
+    if (signedIn) {
+      pages.push({
+        type: 'page',
+        name: 'All devices',
+        desc: 'Belongs to your account: exclusions, history, the trash.',
+        items: this.allDevicesItems()
+      })
+    }
+    items.push({ type: 'group', items: pages })
+    return items
+  }
+
+  /** The entry of a page of ours; `warns`: what needs a look there, in a word, or nothing. */
+  private part(part: Part, name: string, desc: string, warns: string): SettingDefinitionPage {
+    return { type: 'page', name, desc, page: () => new PartPage(this, part), ...(warns ? { displayValue: warns, status: 'warning' as const } : {}) }
+  }
+
+  /** The settings opened here: what the account says may have changed on another device while this one was not listening. */
+  private opened(): void {
+    if (!this.shown) return
+    if (this.plugin.settings.username) void this.plugin.refreshAccount()
+    if (this.plugin.settings.deletedVault) void this.plugin.checkDeleted()
+    this.watchBackups()
+  }
+
+  drawPage(page: PartPage): void {
+    this.page = page
+    const { containerEl, rootEl } = page
+    // Drawn again in place: whoever scrolled down stays there.
+    const scrolled = rootEl.scrollTop
     containerEl.empty()
     this.gated = []
     this.serverStatus = null
@@ -269,30 +383,37 @@ export class MycelSettingTab extends PluginSettingTab {
     this.reveal = new PasswordReveal(this.reveal.revealed)
     const signedIn = Boolean(this.plugin.settings.username)
     if (signedIn) this.screen = 'overview'
-    containerEl.createEl('p', { cls: 'setting-item-description', text: `Mycel ${this.plugin.manifest.version}` })
-
-    const tabs = TABS.filter((tab) => signedIn || !tab.signedIn)
-    // Signing in, creating an account and recovering are the account's.
-    if (this.screen !== 'overview' || !tabs.some((tab) => tab.id === this.tab)) this.tab = 'account'
-    const bar = containerEl.createDiv({ cls: 'mycel-tabs', attr: { role: 'tablist' } })
-    for (const tab of tabs) {
-      const active = tab.id === this.tab
-      const button = bar.createEl('button', { cls: 'mycel-tab', text: tab.label, attr: { role: 'tab', 'aria-selected': String(active) } })
-      if (active) button.addClass('is-active')
-      button.addEventListener('click', () => this.show(tab.id))
+    if (page.part === 'contacts') this.contactsSection(containerEl)
+    else if (page.part === 'shares') this.sharesSection(containerEl)
+    else if (page.part === 'backups') this.backupSection(containerEl)
+    else {
+      if (this.screen !== 'overview') this.accountForm(containerEl)
+      else this.account(containerEl)
+      if (!signedIn) {
+        if (this.probe === undefined && this.probing === 0) void this.checkServer()
+        else this.showProbe()
+      }
     }
+    rootEl.scrollTop = scrolled
+  }
 
-    if (this.screen !== 'overview') this.accountForm(containerEl)
-    else if (this.tab === 'account') this.account(containerEl)
-    else if (this.tab === 'contacts') this.contactsSection(containerEl)
-    else if (this.tab === 'shares') this.sharesSection(containerEl)
-    else if (this.tab === 'backups') this.backupSection(containerEl)
-    else if (this.tab === 'device') this.device(containerEl)
-    else this.shared(containerEl)
-    if (!signedIn) {
-      if (this.probe === undefined && this.probing === 0) void this.checkServer()
-      else this.showProbe()
-    }
+  /** Back to the overview, or the settings closed: a form half filled in is left, the passwords typed into it forgotten. */
+  leavePage(page: PartPage): void {
+    if (this.page !== page) return
+    this.page = null
+    this.screen = 'overview'
+    this.removing = null
+    this.disconnecting = null
+    this.passwordsShown.clear()
+    this.forgetPasswords()
+    this.stopProbe()
+  }
+
+  /** Draws what is open again. Obsidian's `update` does it for the overview and its own pages, never for one of ours. */
+  private redraw(): void {
+    if (!this.shown) return
+    this.update()
+    if (this.page) this.drawPage(this.page)
     this.watchBackups()
   }
 
@@ -315,15 +436,6 @@ export class MycelSettingTab extends PluginSettingTab {
     }
   }
 
-  /** Switches to a tab. A form half filled in on the account tab is left, as leaving the settings would. */
-  private show(tab: Tab): void {
-    if (tab === this.tab && this.screen === 'overview') return
-    this.tab = tab
-    // Leaving a form forgets the passwords typed into it.
-    if (this.screen !== 'overview') this.go('overview')
-    else this.display()
-  }
-
   /**
    * Shows what changed - on another device, or here outside the tab - if the
    * tab is open. Not while something typed here would be lost: rebuilding
@@ -332,8 +444,10 @@ export class MycelSettingTab extends PluginSettingTab {
    */
   refresh(): void {
     if (!this.shown || this.busy) return
-    const focused = this.containerEl.ownerDocument.activeElement
-    if (focused?.instanceOf(HTMLElement) && this.containerEl.contains(focused) && (focused.tagName === 'INPUT' || focused.tagName === 'TEXTAREA')) {
+    // An open page lies beside the tab's own element, not in it.
+    const open = this.page?.rootEl ?? this.lastRow?.closest('.vertical-tab-content') ?? this.containerEl
+    const focused = open.ownerDocument.activeElement
+    if (focused?.instanceOf(HTMLElement) && open.contains(focused) && (focused.tagName === 'INPUT' || focused.tagName === 'TEXTAREA')) {
       if (this.refreshWaits) return
       this.refreshWaits = true
       focused.addEventListener(
@@ -347,7 +461,7 @@ export class MycelSettingTab extends PluginSettingTab {
       )
       return
     }
-    this.display()
+    this.redraw()
   }
 
   /**
@@ -356,50 +470,49 @@ export class MycelSettingTab extends PluginSettingTab {
    */
   afterSetup(): void {
     if (!this.shown) return
-    if (this.probeTimer !== null) window.clearTimeout(this.probeTimer)
-    this.probeTimer = null
-    this.probing = 0
-    this.probe = undefined
+    this.stopProbe()
     this.refresh()
   }
 
-  /** Asked again every time the settings open: the server may have come up meanwhile. */
   hide(): void {
     this.shown = false
+    this.lastRow = null
     this.accessLoads.clear()
-    this.stopLogView?.()
-    this.stopLogView = null
+    this.backupsAsked.clear()
+    this.openExclusions.clear()
+    if (this.page) this.leavePage(this.page)
+  }
+
+  /** The server is asked again every time the account's page opens: it may have come up meanwhile. */
+  private stopProbe(): void {
     if (this.probeTimer !== null) window.clearTimeout(this.probeTimer)
     this.probeTimer = null
+    // An answer still on its way is not this page's any more.
+    this.probeRun += 1
     this.probing = 0
     this.probe = undefined
-    this.removing = null
-    this.disconnecting = null
-    this.backupsAsked.clear()
-    this.passwordsShown.clear()
-    this.openExclusions.clear()
-    this.forgetPasswords()
   }
 
   private async checkServer(): Promise<void> {
-    const run = ++this.probing
+    const run = ++this.probeRun
+    this.probing = run
     this.probe = undefined
     this.showProbe()
     const probe = await this.plugin.probeServer()
-    if (run !== this.probing) return
+    if (run !== this.probeRun) return
     this.probing = 0
     const inviteFieldChanges = this.screen === 'create' && this.inviteNeeded(probe) !== this.inviteNeeded()
     this.probe = probe
     // Rebuilding would take the focus from whatever is being typed; only the
     // invite field appearing or going away needs it.
-    if (inviteFieldChanges) this.display()
+    if (inviteFieldChanges) this.redraw()
     else this.showProbe()
   }
 
   private scheduleCheck(): void {
     if (this.probeTimer !== null) window.clearTimeout(this.probeTimer)
     this.probe = undefined
-    this.probing += 1
+    this.probing = ++this.probeRun
     this.showProbe()
     this.probeTimer = window.setTimeout(() => {
       this.probeTimer = null
@@ -433,14 +546,14 @@ export class MycelSettingTab extends PluginSettingTab {
       new Notice(`Mycel: ${error instanceof Error ? error.message : String(error)}`, 8_000)
     } finally {
       this.busy = false
-      this.display()
+      this.redraw()
     }
   }
 
   private go(screen: Screen): void {
     this.screen = screen
     this.forgetPasswords()
-    this.display()
+    this.redraw()
   }
 
   private serverStatusRow(containerEl: HTMLElement, name: string): void {
@@ -450,14 +563,13 @@ export class MycelSettingTab extends PluginSettingTab {
         // Shown only for a server whose id changed; the person decides, nothing is assumed.
         this.useServerButton = button
         button.buttonEl.classList.add('mycel-hidden')
-        destructive(button.setButtonText('Use this server'))
-          .onClick(
-            () =>
-              void busy(button, async () => {
-                this.plugin.useNewServer()
-                await this.checkServer()
-              })
-          )
+        destructive(button.setButtonText('Use this server')).onClick(
+          () =>
+            void busy(button, async () => {
+              this.plugin.useNewServer()
+              await this.checkServer()
+            })
+        )
       })
       .addButton((button) => button.setButtonText('Check again').onClick(() => void busy(button, () => this.checkServer())))
   }
@@ -504,13 +616,14 @@ export class MycelSettingTab extends PluginSettingTab {
   private account(containerEl: HTMLElement): void {
     const settings = this.plugin.settings
     this.deletedCard(containerEl)
+    const rows = group(containerEl)
     if (!settings.username) {
-      new Setting(containerEl)
+      new Setting(rows)
         .setName('Set up step by step')
         .setDesc('A short guide: how Mycel works, then this device connected to your server - the address, your account, the vault.')
         .addButton((button) => button.setButtonText('Open the guide…').onClick(() => this.plugin.openSetup()))
     }
-    new Setting(containerEl)
+    new Setting(rows)
       .setName('Server URL')
       .setDesc('WebSocket endpoint of your Mycel server, e.g. wss://notes.example.com')
       .addText((text) =>
@@ -525,7 +638,7 @@ export class MycelSettingTab extends PluginSettingTab {
           })
       )
 
-    const vaultName = new Setting(containerEl)
+    const vaultName = new Setting(rows)
       .setName('Vault on the server')
       .setDesc(
         `Devices that name the same vault sync with each other. Empty means "${this.app.vault.getName()}". Changing it switches this vault to another one.`
@@ -540,59 +653,53 @@ export class MycelSettingTab extends PluginSettingTab {
           })
       )
     if (settings.username) {
-      vaultName.addButton((button) =>
-        button.setButtonText('Switch').onClick(() => void this.run(() => this.plugin.restartSync(), button))
-      )
+      vaultName.addButton((button) => button.setButtonText('Switch').onClick(() => void this.run(() => this.plugin.restartSync(), button)))
     }
 
     if (settings.username) {
-      new Setting(containerEl)
+      const account = group(containerEl, 'Your account')
+      new Setting(account)
         .setName(`Signed in as ${settings.username}`)
         .setDesc(this.plugin.statusLine())
-        .addButton((button) =>
-          button.setButtonText('Change password').onClick(() => this.plugin.openPasswordChange())
-        )
-        .addButton((button) =>
-          destructive(button.setButtonText('Sign out'))
-            .onClick(() => void this.run(() => this.plugin.signOut(), button))
-        )
-      this.recoveryRow(containerEl)
-      this.totpRow(containerEl)
-      new Setting(containerEl)
+        .addButton((button) => button.setButtonText('Change password').onClick(() => this.plugin.openPasswordChange()))
+        .addButton((button) => destructive(button.setButtonText('Sign out')).onClick(() => void this.run(() => this.plugin.signOut(), button)))
+      this.recoveryRow(account)
+      this.totpRow(account)
+      new Setting(account)
         .setName('Replace all keys')
         .setDesc(
           'If someone may have your password or one of your devices: a new password and new keys for everything, and your vaults written anew under them on the server. Your contacts confirm you again with a new friend code.'
         )
-        .addButton((button) =>
-          destructive(button.setButtonText('Replace all keys…'))
-            .onClick(() => this.plugin.openReplaceKeys())
-        )
+        .addButton((button) => destructive(button.setButtonText('Replace all keys…')).onClick(() => this.plugin.openReplaceKeys()))
       const ids = this.plugin.ids()
       if (ids) {
         // The server knows no names; these are what it knows, and what the
         // admin's `mycel user list` shows.
-        new Setting(containerEl)
+        new Setting(account)
           .setName('Account ID')
           .setDesc(ids.account)
-          .addButton((button) =>
-            button.setButtonText('Copy').onClick(() => void navigator.clipboard.writeText(ids.account))
-          )
+          .addButton((button) => button.setButtonText('Copy').onClick(() => void navigator.clipboard.writeText(ids.account)))
       }
       return
     }
 
-    this.serverStatusRow(containerEl, 'Server')
-    new Setting(containerEl)
+    this.serverStatusRow(rows, 'Server')
+    new Setting(rows)
       .setName('Your account')
       .setDesc('Sign in with the name and password of an existing account, or create a new one on this server.')
-      .addButton((button) => button.setButtonText('Sign in…').setCta().onClick(() => this.go('sign-in')))
+      .addButton((button) =>
+        button
+          .setButtonText('Sign in…')
+          .setCta()
+          .onClick(() => this.go('sign-in'))
+      )
       .addButton((button) => button.setButtonText('Create account…').onClick(() => this.go('create')))
   }
 
   private recoveryRow(containerEl: HTMLElement): void {
     const recovery = this.plugin.recoveryState()
     if (!recovery) return
-    const row = new Setting(containerEl).setName('Recovery code')
+    const row = new Setting(containerEl).setName('Recovery code').setClass('mycel-wrap-buttons')
     if (recovery.state === 'none') {
       row
         .setDesc(
@@ -612,10 +719,7 @@ export class MycelSettingTab extends PluginSettingTab {
       )
       .addButton((button) => button.setButtonText('Check a code…').onClick(() => this.plugin.openCheckRecoveryCode()))
       .addButton((button) => button.setButtonText('Make a new one…').onClick(() => this.plugin.openMakeRecoveryCode()))
-      .addButton((button) =>
-        destructive(button.setButtonText('Delete…'))
-          .onClick(() => this.plugin.openDeleteRecoveryCode())
-      )
+      .addButton((button) => destructive(button.setButtonText('Delete…')).onClick(() => this.plugin.openDeleteRecoveryCode()))
   }
 
   private totpRow(containerEl: HTMLElement): void {
@@ -634,10 +738,7 @@ export class MycelSettingTab extends PluginSettingTab {
       .setDesc(
         'On. Signing in on a device asks for a code from your authenticator app. Lost your phone? On a device still signed in, your password turns it off; elsewhere, your recovery code gets you in without one.'
       )
-      .addButton((button) =>
-        destructive(button.setButtonText('Turn off…'))
-          .onClick(() => this.plugin.openTotpOff())
-      )
+      .addButton((button) => destructive(button.setButtonText('Turn off…')).onClick(() => this.plugin.openTotpOff()))
   }
 
   /** The screen for signing in, creating an account, or recovering one. */
@@ -656,17 +757,17 @@ export class MycelSettingTab extends PluginSettingTab {
           .setTooltip('Back')
           .onClick(() => this.go(this.screen === 'recover' ? 'sign-in' : 'overview'))
       )
-    this.serverStatusRow(containerEl, this.plugin.settings.serverUrl || 'Server')
-    if (this.screen === 'create') this.createForm(containerEl)
-    else if (this.screen === 'recover') this.recoverForm(containerEl)
-    else this.signInForm(containerEl)
+    const rows = group(containerEl)
+    this.serverStatusRow(rows, this.plugin.settings.serverUrl || 'Server')
+    if (this.screen === 'create') this.createForm(rows)
+    else if (this.screen === 'recover') this.recoverForm(rows)
+    else this.signInForm(rows)
   }
 
   private recoverForm(containerEl: HTMLElement): void {
-    containerEl.createEl('p', {
-      cls: 'setting-item-description',
-      text: 'Your recovery code opens your account on its own. Choose the name and password to sign in with from now on - your old name, or a new one. Your other devices sign in again with them.'
-    })
+    new Setting(containerEl).setDesc(
+      'Your recovery code opens your account on its own. Choose the name and password to sign in with from now on - your old name, or a new one. Your other devices sign in again with them.'
+    )
     new Setting(containerEl).setName('Recovery code').addText((text) => {
       text
         .setPlaceholder('XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX')
@@ -684,18 +785,16 @@ export class MycelSettingTab extends PluginSettingTab {
     this.passwordField(containerEl, 'New password again', '', this.repeat, (value) => {
       this.repeat = value
     })
-    new Setting(containerEl)
-      .setDesc('Or let this device make one: 20 random characters. Keep it in a password manager.')
-      .addButton((button) => {
-        button.setButtonText('Generate').onClick(() => {
-          const generated = generatePassword()
-          this.password = generated
-          this.repeat = generated
-          this.reveal.set(true)
-          this.display()
-        })
-        this.gated.push(button)
+    new Setting(containerEl).setDesc('Or let this device make one: 20 random characters. Keep it in a password manager.').addButton((button) => {
+      button.setButtonText('Generate').onClick(() => {
+        const generated = generatePassword()
+        this.password = generated
+        this.repeat = generated
+        this.reveal.set(true)
+        this.redraw()
       })
+      this.gated.push(button)
+    })
     new Setting(containerEl).addButton((button) => {
       button
         .setButtonText('Recover')
@@ -778,19 +877,17 @@ export class MycelSettingTab extends PluginSettingTab {
     this.passwordField(containerEl, 'Password again', '', this.repeat, (value) => {
       this.repeat = value
     })
-    new Setting(containerEl)
-      .setDesc('Or let this device make one: 20 random characters. Keep it in a password manager.')
-      .addButton((button) => {
-        button.setButtonText('Generate').onClick(() => {
-          const generated = generatePassword()
-          this.password = generated
-          this.repeat = generated
-          // Shown, so it can go into a password manager; the eye hides it again.
-          this.reveal.set(true)
-          this.display()
-        })
-        this.gated.push(button)
+    new Setting(containerEl).setDesc('Or let this device make one: 20 random characters. Keep it in a password manager.').addButton((button) => {
+      button.setButtonText('Generate').onClick(() => {
+        const generated = generatePassword()
+        this.password = generated
+        this.repeat = generated
+        // Shown, so it can go into a password manager; the eye hides it again.
+        this.reveal.set(true)
+        this.redraw()
       })
+      this.gated.push(button)
+    })
 
     if (this.inviteNeeded()) {
       new Setting(containerEl)
@@ -831,18 +928,17 @@ export class MycelSettingTab extends PluginSettingTab {
   private sharesSection(containerEl: HTMLElement): void {
     const overview = this.plugin.sharedOverview()
     if (!overview) {
-      containerEl.createEl('p', { cls: 'setting-item-description', text: 'Shares are shown while this vault syncs.' })
+      new Setting(group(containerEl)).setDesc('Shares are shown while this vault syncs.')
       return
     }
     const nameOf = (account: string): string => this.plugin.contactName(account)
-    new Setting(containerEl).setName('Shared by you').setHeading()
-    containerEl.createEl('p', {
-      cls: 'setting-item-description',
-      text: 'Your notes and folders that others have, through you sharing them with a contact or through a link. Access… changes what someone may do or removes them, and copies or revokes a link.'
-    })
-    if (overview.mine.length === 0) containerEl.createEl('p', { cls: 'setting-item-description', text: 'Nothing of yours is shared.' })
+    const mine = group(containerEl, 'Shared by you')
+    new Setting(mine).setDesc(
+      'Your notes and folders that others have, through you sharing them with a contact or through a link. Access… changes what someone may do or removes them, and copies or revokes a link.'
+    )
+    if (overview.mine.length === 0) new Setting(mine).setDesc('Nothing of yours is shared.')
     for (const item of overview.mine) {
-      const row = this.sharedRow(containerEl, item)
+      const row = this.sharedRow(mine, item)
       row.setDesc('Asking the server who has it…')
       // Never return the row from here: a Setting has a `then` of its own, so the promise took it for one and resolved
       // it with itself, forever - Obsidian froze (1.0.18; `npm run lint:thenables`).
@@ -857,10 +953,10 @@ export class MycelSettingTab extends PluginSettingTab {
       )
     }
 
-    new Setting(containerEl).setName('Shared with you').setHeading()
-    if (overview.theirs.length === 0) containerEl.createEl('p', { cls: 'setting-item-description', text: 'Nothing anyone shares with you is in this vault.' })
-    for (const item of overview.theirs) this.sharedRow(containerEl, item).setDesc(describeSharedWithMe(item, nameOf))
-    new Setting(containerEl)
+    const theirs = group(containerEl, 'Shared with you')
+    if (overview.theirs.length === 0) new Setting(theirs).setDesc('Nothing anyone shares with you is in this vault.')
+    for (const item of overview.theirs) this.sharedRow(theirs, item).setDesc(describeSharedWithMe(item, nameOf))
+    new Setting(theirs)
       .setName('Not added yet')
       .setDesc('Notes and folders shared with you that are in none of your vaults yet: with more than one vault, you choose where each goes.')
       .addButton((button) => button.setButtonText('Show…').onClick(() => this.plugin.openIncoming()))
@@ -898,15 +994,14 @@ export class MycelSettingTab extends PluginSettingTab {
     if (!this.plugin.settings.username) return
     // They live in the account's settings, which only a running sync holds: written meanwhile, a contact was lost.
     if (!this.plugin.contactsOpen()) {
-      containerEl.createEl('p', { cls: 'setting-item-description', text: 'Contacts are shown while this vault syncs.' })
+      new Setting(group(containerEl)).setDesc('Contacts are shown while this vault syncs.')
       return
     }
-    containerEl.createEl('p', {
-      cls: 'setting-item-description',
-      text: 'You share notes with contacts only. The server never learns their names: those travel encrypted between your devices and theirs.'
-    })
-
-    new Setting(containerEl)
+    const add = group(containerEl)
+    new Setting(add).setDesc(
+      'You share notes with contacts only. The server never learns their names: those travel encrypted between your devices and theirs.'
+    )
+    new Setting(add)
       .setName('Invite someone')
       .setDesc(
         'Creates a code for one person. Whoever enters it becomes your contact, without you having to confirm. A code works once, for seven days - send it any way but through this server.'
@@ -924,10 +1019,10 @@ export class MycelSettingTab extends PluginSettingTab {
               }, button)
           )
       )
-    const codes = containerEl.createDiv({ cls: 'mycel-open-codes' })
+    const codes = add.createDiv({ cls: 'mycel-open-codes' })
     void this.plugin.contactCodes().then((open) => this.renderCodes(codes, open))
 
-    new Setting(containerEl)
+    new Setting(add)
       .setName('Add a contact')
       .setDesc('Enter the code someone gave you.')
       .addText((text) =>
@@ -954,13 +1049,15 @@ export class MycelSettingTab extends PluginSettingTab {
         )
       )
 
-    for (const contact of this.plugin.contactList()) {
+    const contacts = this.plugin.contactList()
+    const list = contacts.length > 0 ? group(containerEl, 'Your contacts') : containerEl
+    for (const contact of contacts) {
       const confirming = this.removing === contact.accountId
       const own = contact.localName && contact.name && contact.localName !== contact.name ? ` · calls themselves ${contact.name}` : ''
       // Listed as ever, the contact looked connected while nothing between the two synced (the device run of 2026-12-04);
       // and the contact, why and what to do are one card: in rows of their own they read as two things (0.9.43).
       const unconfirmed = this.plugin.contactUnconfirmed(contact.accountId)
-      const parent = unconfirmed ? containerEl.createDiv({ cls: 'mycel-contact-card' }) : containerEl
+      const parent = unconfirmed ? list.createDiv({ cls: 'mycel-contact-card' }) : list
       new Setting(parent)
         .setName(contact.localName || contact.name || 'Waiting for their device to answer…')
         .setDesc(`${contact.accountId}${own}`)
@@ -971,17 +1068,16 @@ export class MycelSettingTab extends PluginSettingTab {
             .onChange((value) => this.plugin.renameContact(contact.accountId, value))
         )
         .addButton((button) =>
-          destructive(button.setButtonText(confirming ? 'Really remove?' : 'Remove'))
-            .onClick(() => {
-              if (!confirming) {
-                this.removing = contact.accountId
-                this.display()
-                return
-              }
-              this.removing = null
-              // Ends every share between the two first; each keeps what they have.
-              void this.run(() => this.plugin.removeContact(contact.accountId), button)
-            })
+          destructive(button.setButtonText(confirming ? 'Really remove?' : 'Remove')).onClick(() => {
+            if (!confirming) {
+              this.removing = contact.accountId
+              this.redraw()
+              return
+            }
+            this.removing = null
+            // Ends every share between the two first; each keeps what they have.
+            void this.run(() => this.plugin.removeContact(contact.accountId), button)
+          })
         )
       if (unconfirmed) this.reconnectRows(parent, contact, unconfirmed)
     }
@@ -997,7 +1093,7 @@ export class MycelSettingTab extends PluginSettingTab {
     const why = unconfirmed === 'theirs' ? `${Who} replaced all their keys.` : `You replaced all your keys, and ${who} still knows the ones before.`
     card.createEl('p', {
       cls: 'mycel-contact-warning',
-      text: `Not connected. ${why} Nothing you share with each other syncs - either way - until a new friend code goes between you. This entry stays, your name for them too.`,
+      text: `Not connected. ${why} Nothing you share with each other syncs - either way - until a new friend code goes between you. This entry stays, your name for them too.`
     })
     new Setting(card)
       .setName(`Send ${who} a code`)
@@ -1011,7 +1107,9 @@ export class MycelSettingTab extends PluginSettingTab {
               void this.run(async () => {
                 const code = await this.plugin.createContactCode(contact.accountId)
                 await navigator.clipboard.writeText(code).catch(() => undefined)
-                new Notice(`A code for ${who} is created and copied - send it to them. Once they enter it, you are connected again and everything you share syncs.`)
+                new Notice(
+                  `A code for ${who} is created and copied - send it to them. Once they enter it, you are connected again and everything you share syncs.`
+                )
               }, button)
           )
       )
@@ -1084,30 +1182,37 @@ export class MycelSettingTab extends PluginSettingTab {
 
   private backupSection(containerEl: HTMLElement): void {
     if (!this.plugin.settings.username) return
-    new Setting(containerEl)
+    new Setting(group(containerEl))
       .setName('Time Machine')
       .setDesc(
         'The vault as it was at any moment its history reaches (Keep history for, under All devices), and further back from the backups if you like - looked at first, taken over only when you apply it, after a fresh backup. A folder or a note alone: in its menu. Applying can be undone.'
       )
-      .addButton((button) => button.setButtonText('Open the Time Machine').setCta().onClick(() => void this.plugin.openTimeMachine({ kind: 'vault' })))
+      .addButton((button) =>
+        button
+          .setButtonText('Open the Time Machine')
+          .setCta()
+          .onClick(() => void this.plugin.openTimeMachine({ kind: 'vault' }))
+      )
     const backups = this.plugin.backupsOf()
     if (!backups) {
-      containerEl.createEl('p', { cls: 'setting-item-description', text: 'Backups are set up while this vault syncs.' })
+      new Setting(group(containerEl)).setDesc('Backups are set up while this vault syncs.')
       return
     }
-    containerEl.createEl('p', {
-      cls: 'setting-item-description',
-      text: 'A backup server of your own pulls this vault, decrypts it in its memory and keeps it in a restic repository - every backup, for as long as you choose. These settings apply on all your devices.'
-    })
     const servers = backups.servers()
-    for (const server of servers) this.backupServerRows(containerEl, backups, server.routeId)
+    for (const server of servers) this.backupServerRows(group(containerEl, 'Your backup server'), backups, server.routeId)
+    const connect = group(containerEl, servers.length === 0 ? 'Your backup server' : undefined)
+    new Setting(connect).setDesc(
+      'A backup server of your own pulls this vault, decrypts it in its memory and keeps it in a restic repository - every backup, for as long as you choose. These settings apply on all your devices.'
+    )
     if (servers.length === 0) {
-      new Setting(containerEl)
+      new Setting(connect)
         .setName('Connect a backup server')
-        .setDesc("With an invitation from its operator. It runs on a computer of yours or someone's you trust, with Docker - see the Mycel documentation.")
+        .setDesc(
+          "With an invitation from its operator. It runs on a computer of yours or someone's you trust, with Docker - see the Mycel documentation."
+        )
         .addButton((button) => button.setButtonText('Connect…').onClick(() => this.plugin.openBackupConnect()))
     } else {
-      new Setting(containerEl)
+      new Setting(connect)
         .setName('Another backup server')
         .setDesc('A vault has one backup server. Connecting another replaces this one; its backups stay where they are.')
         .addButton((button) => button.setButtonText('Replace…').onClick(() => this.plugin.openBackupConnect()))
@@ -1134,10 +1239,7 @@ export class MycelSettingTab extends PluginSettingTab {
       )
     }
     if (lost) {
-      head.addButton((button) =>
-        destructive(button.setButtonText('Remove'))
-          .onClick(() => void this.run(() => backups.forget(routeId), button))
-      )
+      head.addButton((button) => destructive(button.setButtonText('Remove')).onClick(() => void this.run(() => backups.forget(routeId), button)))
     }
     head
       .addButton((button) =>
@@ -1153,16 +1255,15 @@ export class MycelSettingTab extends PluginSettingTab {
           )
       )
       .addButton((button) =>
-        destructive(button.setButtonText(confirming ? 'Really disconnect?' : 'Disconnect'))
-          .onClick(() => {
-            if (!confirming) {
-              this.disconnecting = routeId
-              this.display()
-              return
-            }
-            this.disconnecting = null
-            void this.run(() => backups.disconnect(routeId), button)
-          })
+        destructive(button.setButtonText(confirming ? 'Really disconnect?' : 'Disconnect')).onClick(() => {
+          if (!confirming) {
+            this.disconnecting = routeId
+            this.redraw()
+            return
+          }
+          this.disconnecting = null
+          void this.run(() => backups.disconnect(routeId), button)
+        })
       )
       .settingEl.addClass('mycel-backup-server')
 
@@ -1191,7 +1292,7 @@ export class MycelSettingTab extends PluginSettingTab {
           .onClick(() => {
             if (shown) this.passwordsShown.delete(routeId)
             else this.passwordsShown.add(routeId)
-            this.display()
+            this.redraw()
           })
       )
       repository.addExtraButton((button) =>
@@ -1232,10 +1333,7 @@ export class MycelSettingTab extends PluginSettingTab {
         .setDesc(
           `${last?.trusted?.held ?? last?.retention?.held ?? ''}. If that was on purpose, ${copy ? 'let it follow' : 'confirm'}; if not, find out first - the server may have lost data.`
         )
-        .addButton((button) =>
-          destructive(button.setButtonText('Decide…'))
-            .onClick(() => this.plugin.openCopyWaits(routeId, true))
-        )
+        .addButton((button) => destructive(button.setButtonText('Decide…')).onClick(() => this.plugin.openCopyWaits(routeId, true)))
       row.settingEl.addClass('mycel-copy-waits')
     }
     for (const problem of status?.problems ?? []) {
@@ -1251,7 +1349,8 @@ export class MycelSettingTab extends PluginSettingTab {
    */
   private scheduleRow(containerEl: HTMLElement, backups: Backups, routeId: string, task: BackupTaskSetting, status: BackupVaultStatus | null): void {
     const choice = scheduleChoice(task)
-    const set = (schedule: { everyHours: number; at?: BackupAt }): void => void this.run(() => backups.setSchedule(routeId, schedule.everyHours, schedule.at))
+    const set = (schedule: { everyHours: number; at?: BackupAt }): void =>
+      void this.run(() => backups.setSchedule(routeId, schedule.everyHours, schedule.at))
     // A time of day; all seven days are every day, and need no list.
     const timed = (days: number[], minutes: number): { everyHours: number; at: BackupAt } => {
       const at: BackupAt = { minutes, zone: deviceZone() }
@@ -1362,269 +1461,336 @@ export class MycelSettingTab extends PluginSettingTab {
       })
   }
 
-  private device(containerEl: HTMLElement): void {
+  /** The rows of This device, for Obsidian to draw. Obsidian tells them apart by their names. */
+  private deviceItems(): SettingDefinitionItem[] {
     const settings = this.plugin.settings
-    containerEl.createEl('p', { cls: 'setting-item-description', text: 'These apply on this device only.' })
-
+    const items: SettingDefinitionRender[] = []
     // Another device's lock, liftable here too: a phone has no status bar, and its window may have been closed.
     const locked = this.plugin.vaultLockState()
     if (locked) {
-      new Setting(containerEl)
-        .setName('The vault is locked')
-        .setDesc(`${locked} Lift it only if that device hangs or is gone.`)
-        .addButton((button) =>
-          destructive(button.setButtonText('Unlock…'))
-            .onClick(() => this.plugin.openLockModal())
-        )
+      items.push({
+        name: 'The vault is locked',
+        desc: `${locked} Lift it only if that device hangs or is gone.`,
+        render: (row) => {
+          this.lastRow = row.settingEl
+          row.addButton((button) => destructive(button.setButtonText('Unlock…')).onClick(() => this.plugin.openLockModal()))
+        }
+      })
     }
-
-    new Setting(containerEl)
-      .setName('Name of this device')
-      .setDesc('What your other devices call this one: in "Compare versions", and while it locks the vault.')
-      .addText((text) =>
-        text
-          .setPlaceholder(this.plugin.deviceName())
-          .setValue(settings.deviceName)
-          .onChange(async (value) => {
-            settings.deviceName = value.trim()
-            await this.plugin.saveSettings()
-          })
-      )
-
-    new Setting(containerEl)
-      .setName('Sync this vault')
-      .setDesc('Notes, and every other file of the vault - images, PDFs. Turning this off stops all syncing on this device.')
-      .addToggle((toggle) =>
-        toggle.setValue(settings.syncEnabled).onChange(async (value) => {
-          settings.syncEnabled = value
-          await this.plugin.saveSettings()
-          await this.plugin.restartSync()
-        })
-      )
-
-    new Setting(containerEl)
-      .setName('Documents kept in memory')
-      .setDesc(
-        'Notes held open at once. Every note stays live whatever it says: one beyond it is watched, and opened for a moment when another device changes it. A phone starts at 50, to save memory.'
-      )
-      .addText((text) =>
-        text.setValue(String(settings.maxLoadedDocuments)).onChange(async (value) => {
-          const parsed = Number.parseInt(value, 10)
-          if (!Number.isFinite(parsed) || parsed < 1) return
-          settings.maxLoadedDocuments = parsed
-          await this.plugin.saveSettings()
-        })
-      )
-
-    new Setting(containerEl)
-      .setName('Download attachments up to')
-      .setDesc(
-        'MB. Larger images, PDFs and other files stay on the server until a note that embeds or links them is opened. Empty downloads everything; 0 downloads only what a note needs.'
-      )
-      .addText((text) =>
-        text
-          .setPlaceholder('everything')
-          .setValue(settings.attachmentDownloadLimitMb < 0 ? '' : String(settings.attachmentDownloadLimitMb))
-          .onChange(async (value) => {
-            const trimmed = value.trim()
-            const parsed = Number.parseFloat(trimmed)
-            if (trimmed !== '' && (!Number.isFinite(parsed) || parsed < 0)) return
-            settings.attachmentDownloadLimitMb = trimmed === '' ? -1 : parsed
-            await this.plugin.saveSettings()
-          })
-      )
-      .addButton((button) =>
-        button.setButtonText('Download everything now').onClick(
-          () =>
-            void busy(button, async () => {
-              const fetched = await this.plugin.downloadAllAttachments()
-              new Notice(fetched > 0 ? `Mycel: ${fetched} attachment(s) downloaded.` : 'Mycel: every attachment is already here.')
+    items.push(
+      {
+        name: 'Name of this device',
+        desc: 'What your other devices call this one: in "Compare versions", and while it locks the vault.',
+        render: (row) => {
+          this.lastRow = row.settingEl
+          row.addText((text) =>
+            text
+              .setPlaceholder(this.plugin.deviceName())
+              .setValue(settings.deviceName)
+              .onChange(async (value) => {
+                settings.deviceName = value.trim()
+                await this.plugin.saveSettings()
+              })
+          )
+        }
+      },
+      {
+        name: 'Sync this vault',
+        desc: 'Notes, and every other file of the vault - images, PDFs. Turning this off stops all syncing on this device.',
+        render: (row) => {
+          this.lastRow = row.settingEl
+          row.addToggle((toggle) =>
+            toggle.setValue(settings.syncEnabled).onChange(async (value) => {
+              settings.syncEnabled = value
+              await this.plugin.saveSettings()
+              await this.plugin.restartSync()
             })
-        )
-      )
-    this.keptHere(containerEl)
-
-    new Setting(containerEl)
-      .setName('Log')
-      .setDesc(
-        'Always on: what the plugin does is written to a log in its folder, a week of it - never the text of a note. Below, today and yesterday, the newest first and growing as it is written. "Copy log" puts them on the clipboard, errors and warnings first.'
-      )
-      .addButton((button) => button.setButtonText('Copy log').onClick(() => void busy(button, () => this.plugin.copyLog())))
-    this.logView(containerEl)
-    // A row of its own: next to "Log", the switch read as turning the log on and off.
-    new Setting(containerEl)
-      .setName('Detailed logging')
-      .setDesc(
-        'Adds every change sent and received, and who comes and goes in a shared note, to the log above. Makes it much longer; turn it on to follow a problem, and off again after.'
-      )
-      .addToggle((toggle) =>
-        toggle.setValue(settings.verboseLog).onChange(async (value) => {
-          settings.verboseLog = value
-          await this.plugin.saveSettings()
-        })
-      )
-
-    new Setting(containerEl)
-      .setName('Disconnect this vault')
-      .setDesc(
-        settings.username
-          ? "Signs out and removes everything Mycel keeps on this device for syncing - its copies of the notes, what it agreed on with the server, its log and settings. The notes and files of this vault, the server and your other devices are not touched. Signed in again, this device meets the vault as a new one: it compares and asks first."
-          : "Removes everything Mycel still keeps on this device for syncing - its copies of the notes, what it agreed on with the server, its log and settings. The notes and files of this vault are not touched. Signed in again, this device meets the vault as a new one."
-      )
-      .addButton((button) =>
-        destructive(button.setButtonText('Disconnect…'))
-          .onClick(() => void this.run(() => this.plugin.disconnectVault(), button))
-      )
+          )
+        }
+      },
+      {
+        name: 'Documents kept in memory',
+        desc: 'Notes held open at once. Every note stays live whatever it says: one beyond it is watched, and opened for a moment when another device changes it. A phone starts at 50, to save memory.',
+        render: (row) => {
+          this.lastRow = row.settingEl
+          row.addText((text) =>
+            text.setValue(String(settings.maxLoadedDocuments)).onChange(async (value) => {
+              const parsed = Number.parseInt(value, 10)
+              if (!Number.isFinite(parsed) || parsed < 1) return
+              settings.maxLoadedDocuments = parsed
+              await this.plugin.saveSettings()
+            })
+          )
+        }
+      },
+      {
+        name: 'Download attachments up to',
+        desc: 'MB. Larger images, PDFs and other files stay on the server until a note that embeds or links them is opened. Empty downloads everything; 0 downloads only what a note needs.',
+        render: (row) => {
+          this.lastRow = row.settingEl
+          row
+            .addText((text) =>
+              text
+                .setPlaceholder('everything')
+                .setValue(settings.attachmentDownloadLimitMb < 0 ? '' : String(settings.attachmentDownloadLimitMb))
+                .onChange(async (value) => {
+                  const trimmed = value.trim()
+                  const parsed = Number.parseFloat(trimmed)
+                  if (trimmed !== '' && (!Number.isFinite(parsed) || parsed < 0)) return
+                  settings.attachmentDownloadLimitMb = trimmed === '' ? -1 : parsed
+                  await this.plugin.saveSettings()
+                })
+            )
+            .addButton((button) =>
+              button.setButtonText('Download everything now').onClick(
+                () =>
+                  void busy(button, async () => {
+                    const fetched = await this.plugin.downloadAllAttachments()
+                    new Notice(fetched > 0 ? `Mycel: ${fetched} attachment(s) downloaded.` : 'Mycel: every attachment is already here.')
+                  })
+              )
+            )
+        }
+      }
+    )
+    const kept = this.keptHere()
+    if (kept) items.push(kept)
+    const log: SettingDefinitionRender[] = [
+      {
+        name: 'What Mycel did',
+        desc: 'Always on: what the plugin does is written to a log in its folder, a week of it - never the text of a note. Below, today and yesterday, the newest first and growing as it is written. "Copy log" puts them on the clipboard, errors and warnings first.',
+        render: (row) => {
+          this.lastRow = row.settingEl
+          row.addButton((button) => button.setButtonText('Copy log').onClick(() => void busy(button, () => this.plugin.copyLog())))
+          return below(
+            row,
+            (el) => this.logView(el),
+            () => {
+              this.stopLogView?.()
+              this.stopLogView = null
+            }
+          )
+        }
+      },
+      // A row of its own: next to "Log", the switch read as turning the log on and off.
+      {
+        name: 'Detailed logging',
+        desc: 'Adds every change sent and received, and who comes and goes in a shared note, to the log above. Makes it much longer; turn it on to follow a problem, and off again after.',
+        render: (row) => {
+          this.lastRow = row.settingEl
+          row.addToggle((toggle) =>
+            toggle.setValue(settings.verboseLog).onChange(async (value) => {
+              settings.verboseLog = value
+              await this.plugin.saveSettings()
+            })
+          )
+        }
+      }
+    ]
+    return [
+      { type: 'group', items },
+      { type: 'group', heading: 'Log', items: log },
+      {
+        type: 'group',
+        items: [
+          {
+            name: 'Disconnect this vault',
+            desc: settings.username
+              ? 'Signs out and removes everything Mycel keeps on this device for syncing - its copies of the notes, what it agreed on with the server, its log and settings. The notes and files of this vault, the server and your other devices are not touched. Signed in again, this device meets the vault as a new one: it compares and asks first.'
+              : 'Removes everything Mycel still keeps on this device for syncing - its copies of the notes, what it agreed on with the server, its log and settings. The notes and files of this vault are not touched. Signed in again, this device meets the vault as a new one.',
+            render: (row) => {
+              this.lastRow = row.settingEl
+              row.addButton((button) =>
+                destructive(button.setButtonText('Disconnect…')).onClick(() => void this.run(() => this.plugin.disconnectVault(), button))
+              )
+            }
+          }
+        ]
+      }
+    ]
   }
 
   /**
    * What reaches none of the other devices, and why: files too large for the server (1.0.6), notes and files the
    * account's exclusions keep off the sync (1.0.8). Before, only the log and a file's cloud told.
    */
-  private keptHere(containerEl: HTMLElement): void {
+  private keptHere(): SettingDefinitionRender | null {
     const kept = this.plugin.filesKeptHere()
     const limit = this.plugin.fileLimit()
     const excluded = this.plugin.filesExcluded() ?? []
     const tooLarge = limit === null ? null : kept
-    if (tooLarge === null && excluded.length === 0) return
+    if (tooLarge === null && excluded.length === 0) return null
     const mb = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)} MB`
     const most = limit === null ? '' : `${Math.round(limit / 1024 / 1024)} MB`
     const hidden = 'Hidden ones (a name starting with a dot) are no part of the vault in Obsidian: they never sync and are not listed.'
-    new Setting(containerEl)
-      .setName('Files that stay on this device')
-      .setDesc(
+    return {
+      name: 'Files that stay on this device',
+      desc:
         excluded.length === 0 && tooLarge?.length === 0
           ? `None: nothing is excluded, and every file is ${most} or smaller, the most the server takes. ${hidden}`
-          : `They reach none of your other devices. ${hidden}`
-      )
-    if (tooLarge && tooLarge.length > 0) {
-      containerEl.createEl('p', {
-        cls: 'setting-item-description',
-        text: `Larger than the ${most} the server takes (MYCEL_MAX_FILE_MB): ${tooLarge.length}. Raised on the server, they upload on the next connection.`
-      })
-      const list = containerEl.createEl('ul', { cls: 'mycel-kept-here' })
-      for (const { path, size } of tooLarge) {
-        const item = list.createEl('li')
-        item.createSpan({ cls: 'mycel-kept-here-path', text: path })
-        item.createSpan({ cls: 'mycel-kept-here-size', text: mb(size) })
+          : `They reach none of your other devices. ${hidden}`,
+      render: (row) => {
+        this.lastRow = row.settingEl
+        return below(row, (el) => {
+          if (tooLarge && tooLarge.length > 0) {
+            el.createEl('p', {
+              cls: 'setting-item-description',
+              text: `Larger than the ${most} the server takes (MYCEL_MAX_FILE_MB): ${tooLarge.length}. Raised on the server, they upload on the next connection.`
+            })
+            const list = el.createEl('ul', { cls: 'mycel-kept-here' })
+            for (const { path, size } of tooLarge) {
+              const item = list.createEl('li')
+              item.createSpan({ cls: 'mycel-kept-here-path', text: path })
+              item.createSpan({ cls: 'mycel-kept-here-size', text: mb(size) })
+            }
+          }
+          for (const { pattern, paths } of excluded) {
+            // Folded: an exclusion often covers a whole folder. Kept open across a redraw of the tab.
+            const group = el.createEl('details', { cls: 'mycel-kept-here-group' })
+            group.open = this.openExclusions.has(pattern)
+            group.addEventListener('toggle', () => {
+              if (group.open) this.openExclusions.add(pattern)
+              else this.openExclusions.delete(pattern)
+            })
+            group.createEl('summary', { text: `Excluded by "${pattern}" (All devices, Exclude): ${paths.length}` })
+            const list = group.createEl('ul', { cls: 'mycel-kept-here' })
+            for (const path of paths.slice(0, EXCLUDED_SHOWN)) list.createEl('li').createSpan({ cls: 'mycel-kept-here-path', text: path })
+            if (paths.length > EXCLUDED_SHOWN) list.createEl('li', { cls: 'mycel-kept-here-more', text: `and ${paths.length - EXCLUDED_SHOWN} more` })
+          }
+        })
       }
-    }
-    for (const { pattern, paths } of excluded) {
-      // Folded: an exclusion often covers a whole folder. Kept open across a redraw of the tab.
-      const group = containerEl.createEl('details', { cls: 'mycel-kept-here-group' })
-      group.open = this.openExclusions.has(pattern)
-      group.addEventListener('toggle', () => {
-        if (group.open) this.openExclusions.add(pattern)
-        else this.openExclusions.delete(pattern)
-      })
-      group.createEl('summary', { text: `Excluded by "${pattern}" (All devices, Exclude): ${paths.length}` })
-      const list = group.createEl('ul', { cls: 'mycel-kept-here' })
-      for (const path of paths.slice(0, EXCLUDED_SHOWN)) list.createEl('li').createSpan({ cls: 'mycel-kept-here-path', text: path })
-      if (paths.length > EXCLUDED_SHOWN) list.createEl('li', { cls: 'mycel-kept-here-more', text: `and ${paths.length - EXCLUDED_SHOWN} more` })
     }
   }
 
-  private shared(containerEl: HTMLElement): void {
+  /** The rows of All devices, for Obsidian to draw. */
+  private allDevicesItems(): SettingDefinitionItem[] {
     const current = this.plugin.sharedSettings()
-    containerEl.createEl('p', {
-      cls: 'setting-item-description',
-      text: current
-        ? 'These belong to your account and apply on all your devices.'
-        : 'These belong to your account and apply on all your devices. They show once this vault syncs.'
-    })
-    if (!current) return
+    if (!current) return [{ name: 'These show once this vault syncs', desc: 'They belong to your account and apply on all your devices.' }]
     const update = (patch: Partial<SharedSettings>): void => this.plugin.updateSharedSettings(patch)
-
-    new Setting(containerEl)
-      .setName('Exclude')
-      .setDesc('One glob per line, matched against the vault-relative path. Example: Private/**')
-      .addTextArea((area) =>
-        area
-          .setPlaceholder('Templates/**\nArchive/**')
-          .setValue(current.excludeGlobs.join('\n'))
-          .onChange((value) =>
-            update({
-              excludeGlobs: value
-                .split('\n')
-                .map((line) => line.trim())
-                .filter((line) => line.length > 0)
-            })
-          )
-      )
-
-    new Setting(containerEl)
-      .setName('Folder for shared notes')
-      .setDesc('Where a note someone shares with you is created. Move it anywhere afterwards; it stays shared.')
-      .addText((text) =>
-        text
-          .setPlaceholder('Shared')
-          .setValue(current.sharedFolder)
-          .onChange((value) => update({ sharedFolder: value.trim().replace(/^\/+|\/+$/g, '') }))
-      )
-
-    new Setting(containerEl)
-      .setName('Keep history for')
-      .setDesc(
-        'Days of individually restorable versions of notes and files, and how long deleted ones can be restored. After that, versions are folded together and deleted notes and files are removed from the server. 0 keeps everything. Also applies to notes you share.'
-      )
-      .addText((text) =>
-        text.setValue(String(current.historyRetentionDays)).onChange((value) => {
-          const parsed = Number.parseInt(value, 10)
-          if (Number.isFinite(parsed) && parsed >= 0) update({ historyRetentionDays: parsed })
-        })
-      )
-
-    new Setting(containerEl)
-      .setName('Deleted notes and files')
-      .setDesc('Restore what was deleted on any of your devices, within the time above. Also in a folder\'s menu, and as a command.')
-      .addButton((button) => button.setButtonText('Open the trash').onClick(() => this.plugin.openTrash()))
-
-    const usage = new Setting(containerEl)
-      .setName('Attachments on the server')
-      .setDesc('Asking the server…')
-    void this.plugin.attachmentUsage().then((answer) => {
-      if (!answer) {
-        usage.setDesc('Not known while the server cannot be reached.')
-        return
+    const items: SettingDefinitionItem[] = [
+      {
+        type: 'group',
+        items: [
+          {
+            name: 'Exclude',
+            desc: 'One glob per line, matched against the vault-relative path. Example: Private/**',
+            render: (row) => {
+              this.lastRow = row.settingEl
+              row.addTextArea((area) =>
+                area
+                  .setPlaceholder('Templates/**\nArchive/**')
+                  .setValue(current.excludeGlobs.join('\n'))
+                  .onChange((value) =>
+                    update({
+                      excludeGlobs: value
+                        .split('\n')
+                        .map((line) => line.trim())
+                        .filter((line) => line.length > 0)
+                    })
+                  )
+              )
+            }
+          },
+          {
+            name: 'Folder for shared notes',
+            desc: 'Where a note someone shares with you is created. Move it anywhere afterwards; it stays shared.',
+            render: (row) => {
+              this.lastRow = row.settingEl
+              row.addText((text) =>
+                text
+                  .setPlaceholder('Shared')
+                  .setValue(current.sharedFolder)
+                  .onChange((value) => update({ sharedFolder: value.trim().replace(/^\/+|\/+$/g, '') }))
+              )
+            }
+          },
+          {
+            name: 'Keep history for',
+            desc: 'Days of individually restorable versions of notes and files, and how long deleted ones can be restored. After that, versions are folded together and deleted notes and files are removed from the server. 0 keeps everything. Also applies to notes you share.',
+            render: (row) => {
+              this.lastRow = row.settingEl
+              row.addText((text) =>
+                text.setValue(String(current.historyRetentionDays)).onChange((value) => {
+                  const parsed = Number.parseInt(value, 10)
+                  if (Number.isFinite(parsed) && parsed >= 0) update({ historyRetentionDays: parsed })
+                })
+              )
+            }
+          },
+          {
+            name: 'Deleted notes and files',
+            desc: "Restore what was deleted on any of your devices, within the time above. Also in a folder's menu, and as a command.",
+            render: (row) => {
+              this.lastRow = row.settingEl
+              row.addButton((button) => button.setButtonText('Open the trash').onClick(() => this.plugin.openTrash()))
+            }
+          },
+          {
+            name: 'Attachments on the server',
+            desc: 'Asking the server…',
+            render: (usage) => {
+              this.lastRow = usage.settingEl
+              void this.plugin.attachmentUsage().then((answer) => {
+                if (!answer) {
+                  usage.setDesc('Not known while the server cannot be reached.')
+                  return
+                }
+                const mb = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)} MB`
+                // Since 0.9.9 the quota covers the notes' history too.
+                const notes = answer.roomBytes === undefined ? '' : `; notes and their history ${mb(answer.roomBytes)}`
+                const used = answer.bytes + (answer.roomBytes ?? 0)
+                const limit = this.plugin.fileLimit()
+                // Otherwise found only in the log: a video that never synced, and no way to tell why or where it is set.
+                const largest =
+                  limit === null
+                    ? ''
+                    : ` Files up to ${Math.round(limit / 1024 / 1024)} MB sync; a larger one stays on the device it is on, listed under This device. The server sets this limit (MYCEL_MAX_FILE_MB).`
+                usage.setDesc(
+                  `${mb(answer.bytes)}, encrypted, including earlier versions and deleted files${notes}${answer.quotaBytes === null ? '' : `. ${mb(used)} of ${mb(answer.quotaBytes)} this server allows your account`}.${largest}`
+                )
+              })
+            }
+          },
+          {
+            name: 'Keep backups for',
+            desc: 'Days. Backups are written before every merge, into the plugin folder.',
+            render: (row) => {
+              this.lastRow = row.settingEl
+              row.addText((text) =>
+                text.setValue(String(current.backupRetentionDays)).onChange((value) => {
+                  const parsed = Number.parseInt(value, 10)
+                  if (Number.isFinite(parsed) && parsed >= 0) update({ backupRetentionDays: parsed })
+                })
+              )
+            }
+          }
+        ]
       }
-      const mb = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)} MB`
-      // Since 0.9.9 the quota covers the notes' history too.
-      const notes = answer.roomBytes === undefined ? '' : `; notes and their history ${mb(answer.roomBytes)}`
-      const used = answer.bytes + (answer.roomBytes ?? 0)
-      const limit = this.plugin.fileLimit()
-      // Otherwise found only in the log: a video that never synced, and no way to tell why or where it is set.
-      const largest =
-        limit === null
-          ? ''
-          : ` Files up to ${Math.round(limit / 1024 / 1024)} MB sync; a larger one stays on the device it is on, listed under This device. The server sets this limit (MYCEL_MAX_FILE_MB).`
-      usage.setDesc(
-        `${mb(answer.bytes)}, encrypted, including earlier versions and deleted files${notes}${answer.quotaBytes === null ? '' : `. ${mb(used)} of ${mb(answer.quotaBytes)} this server allows your account`}.${largest}`
-      )
-    })
-
-    new Setting(containerEl)
-      .setName('Keep backups for')
-      .setDesc('Days. Backups are written before every merge, into the plugin folder.')
-      .addText((text) =>
-        text.setValue(String(current.backupRetentionDays)).onChange((value) => {
-          const parsed = Number.parseInt(value, 10)
-          if (Number.isFinite(parsed) && parsed >= 0) update({ backupRetentionDays: parsed })
-        })
-      )
-
+    ]
     // The vault itself, for every device at once: what the server and the admin's `mycel user list` know it by, and deleting it there.
     const vault = this.plugin.ids()?.vault
-    if (!vault) return
-    new Setting(containerEl)
-      .setName('Vault ID')
-      .setDesc(vault)
-      .addButton((button) => button.setButtonText('Copy').onClick(() => void navigator.clipboard.writeText(vault)))
-    new Setting(containerEl)
-      .setName('Delete this vault on the server')
-      .setDesc('Locks it on every device at once. It can be taken back for 7 days, then it is gone on the server. The files on your devices stay.')
-      .addButton((button) =>
-        destructive(button.setButtonText('Delete on the server…'))
-          .onClick(() => this.plugin.deleteThisVault())
-      )
+    if (vault)
+      items.push({
+        type: 'group',
+        items: [
+          {
+            name: 'Vault ID',
+            desc: vault,
+            render: (row) => {
+              this.lastRow = row.settingEl
+              row.addButton((button) => button.setButtonText('Copy').onClick(() => void navigator.clipboard.writeText(vault)))
+            }
+          },
+          {
+            name: 'Delete this vault on the server',
+            desc: 'Locks it on every device at once. It can be taken back for 7 days, then it is gone on the server. The files on your devices stay.',
+            render: (row) => {
+              this.lastRow = row.settingEl
+              row.addButton((button) => destructive(button.setButtonText('Delete on the server…')).onClick(() => this.plugin.deleteThisVault()))
+            }
+          }
+        ]
+      })
+    return items
   }
 }

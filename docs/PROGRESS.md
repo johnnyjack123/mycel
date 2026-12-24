@@ -3,7 +3,7 @@
 _Last updated: 2026-12-24 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
 1.0.0 was released on 2026-12-05, 1.0.1 for the community directory's review. 0.9 - hardening and the security audits -
 was built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found
-from now on are fixed as they come (the user). Current version: **1.1.8**; released: **1.1.1**, the
+from now on are fixed as they come (the user). Current version: **1.1.9**; released: **1.1.1**, the
 same day as 1.1.0, whose two errors in the directory's review had taken the plugin out of it. A release is made from a
 minor version alone (the user, 2026-12-06; 1.1.1 their exception): the next is 1.2.0, after its audit (`audit-11..HEAD`)
 and the directory's preview scan of its branch._
@@ -89,6 +89,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.8 | 12-09 | Excluded notes and files listed under This device too, folded per exclusion. |
 | 1.0.9 | 12-10 | Found by the user on an iPad (1.0.1), the cause confirmed with them: the system closed the device's databases while the joining window waited two days, and the device never joined. A lost database is noticed, the sync started anew or a window says to restart Obsidian; a choice carried on keeps its moved pairs; a failed start names its reason. |
 | 1.1.8 | 12-20 | A file Android reports as empty is no edit (invariant 37): every write checked in the gate and a file left empty written again, a file someone else wrote new that reads as empty held until it reads whole, or the person says it is meant to be; every suite meets the fault. A phone holds 50 notes open, not 500. |
+| 1.1.9 | 12-24 | The settings drawn by Obsidian: an overview with a page per former tab, its cards, navigation and search. Needs Obsidian 1.13.1. |
 | 1.1.7 | 12-20 | Found setting up an Android phone: the copy before connecting writes a file again that Android reports empty right after it was made; the joining window counts what the moves said; the setup guide's fields and the buttons for all moves fit a phone. A reader meeting two writers' merges of a shared canvas one after the other merges instead of keeping two files. |
 | 1.1.6 | 12-19 | A canvas of a shared note or folder merged too, against the version both were made from; the merge goes back into the list from whoever may write. Writes to a share's list lost to one made at the same moment are made again. |
 | 1.1.5 | 12-19 | Lines added at the same place on both sides are a conflict in the notes' merge - two lines, one under the other, "Compare versions" and a mark in the Time Machine -, no longer one line (`XY`) and no conflict. |
@@ -116,7 +117,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 2. What they find is fixed as patches.
 3. The audit before 1.2.0 (`audit-11..HEAD`, `docs/AUDIT-BRIEF.md`), once the user asks for it.
 4. The directory's preview scan of the release branch, by the user; then the tag `1.2.0`. The README gets the server's
-   backup with it.
+   backup with it, and the Obsidian it needs (1.13.1 since 1.1.9; it still says 1.8.7, which is right for 1.1.1).
 
 Left since the audits before 1.0.0 (`docs/AUDIT7.md`, known and left): a member who leaves on their own keeps their role in
 the owner's record; `renewFor` never rotates a note in a folder the person is not a member of; the "not connected" mark for
@@ -188,6 +189,11 @@ What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newes
 The user tries 1.0.6 to 1.0.8 on a temporary server of the newest image (`edge`) first, never their productive one
 (2026-12-09). Their productive devices run only the release from the community directory (2026-12-10): 1.0.9 and the
 stages of 1.1 are tried together, before the audit before 1.1.0, so 1.1.0 brings the fixes out soon.
+- **1.1.9:** the settings, on a computer and on a phone - never seen in Obsidian itself yet: the overview and its
+  pages, the way back (the phone's own gesture too), a page redrawn while it is open (a contact added, a backup running)
+  without jumping or losing what is typed, signing in and out from the Account page, Obsidian's search finding a row of
+  This device. Whether the settings on Android still come up drawn in parts: Obsidian's own did as well, so that may be
+  the WebView's trouble, not ours.
 - **1.1.8:** on an Android phone with its vault on shared storage: joining a large vault, taking the server's version
   (the log says when a file was written again: "read as empty after it was written"); a picture pasted and a note made
   there reaching the other devices whole, or held with the notice until they read whole; the windows drawn whole now that

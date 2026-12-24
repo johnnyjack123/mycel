@@ -159,35 +159,24 @@
   user-select: all;
 }
 
-/* The settings' tabs; they wrap on a phone rather than scroll. */
-.mycel-tabs {
-  display: flex;
+/* What a row of the settings shows below its name and controls: the log, the files that stay here. */
+.mycel-setting-below {
   flex-wrap: wrap;
-  gap: 0.25em;
-  margin-bottom: 1em;
-  border-bottom: 1px solid var(--background-modifier-border);
 }
 
-.mycel-tabs button.mycel-tab {
-  background: none;
-  box-shadow: none;
-  border: none;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  margin-bottom: -1px;
-  padding: 0.4em 0.8em;
-  color: var(--text-muted);
-  cursor: pointer;
+.mycel-setting-extra {
+  flex: 1 0 100%;
+  min-width: 0;
+  margin-top: 0.75em;
 }
 
-.mycel-tabs button.mycel-tab:hover {
-  color: var(--text-normal);
+.mycel-setting-extra > p:first-child {
+  margin-top: 0;
 }
 
-.mycel-tabs button.mycel-tab.is-active {
-  color: var(--text-normal);
-  border-bottom-color: var(--interactive-accent);
-  font-weight: 600;
+/* The row's own button beside its text, not under it. Not on a phone, where a row is a column and this a height. */
+body:not(.is-phone) .mycel-setting-below > .setting-item-info {
+  flex: 1 1 60%;
 }
 
 /* The setup wizard: where in its steps, fields as wide as a phone allows, and Back
@@ -899,16 +888,13 @@ body.mycel-tm-active .workspace-tabs.mycel-tm-beside-strip > .workspace-tab-cont
 }
 
 /* A backup server's own rows below its name. */
-.mycel-backup-server {
-  margin-top: 1em;
-}
-
 .mycel-backup-server .setting-item-name {
   font-weight: 600;
 }
 
 /* A decrypted copy the guard holds, or one being let follow: not a row to scroll past. */
-.mycel-copy-waits {
+.mycel-copy-waits,
+.setting-group .setting-items .setting-item.mycel-copy-waits {
   border-left: 3px solid var(--color-orange);
   padding-left: 0.75em;
 }
@@ -929,11 +915,17 @@ body.mycel-tm-active .workspace-tabs.mycel-tm-beside-strip > .workspace-tab-cont
 }
 
 /* The days a backup runs on, one button each, and the time beside them; they wrap on a phone. */
-.mycel-schedule {
+.mycel-schedule,
+.setting-group .setting-items .setting-item.mycel-schedule {
   flex-wrap: wrap;
   gap: 0.75em;
   border-top: none;
   padding-top: 0;
+}
+
+/* It belongs to the row above it: Obsidian's line between two rows would part them. */
+.setting-group .setting-items .setting-item.mycel-schedule::before {
+  content: none;
 }
 
 .mycel-days {

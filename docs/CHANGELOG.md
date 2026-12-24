@@ -8,6 +8,21 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.9** (2026-12-24, branch `feat/native-settings`) - **The settings are Obsidian's own** (the user: more consistent,
+  and drawn by Obsidian on a phone). Our row of tabs is gone: the settings open on an overview, an entry per former tab,
+  each a page with Obsidian's back button and its cards (its declarative settings, `getSettingDefinitions`). **Needs
+  Obsidian 1.13.1**; who runs an older one keeps 1.1.1.
+  - This device and All devices are declared row by row, so Obsidian's settings search finds them. Account, Contacts,
+    Shared and Backups come and go with the account and the server and are drawn by the plugin into Obsidian's pages.
+  - An entry says when something needs a look inside: a contact not connected, a decrypted copy that waits, a vault
+    deleted on the server, the vault locked.
+  - On a phone the three buttons of the recovery code no longer run off the screen's edge.
+  - The review (`lint:obsidian`) reads the plugin's manifest, which the root's becomes with the release: by the root's,
+    still naming 1.1.1's oldest Obsidian, it refused what the next release may use.
+  - **Checked by** `test:sync` (an entry per page, the warning on an entry, rows with names of their own, a change drawn
+    into the open page once, a page left not drawn into), `test:load` (the definitions asked for as the plugin loads),
+    and every page looked at in a headless Chrome with the stylesheet of Obsidian 1.16.2, wide and as a phone - around a
+    stand-in for Obsidian's settings window, not in Obsidian itself.
 - **1.1.8** (2026-12-20, branch `fix/android-empty-files`) - **A file Android reports as empty is no longer taken for an
   edit** (invariant 37), the user's question after 1.1.7: would a note the phone pulls from the server, read back empty,
   go out emptied? It would have. Android reports a file written new on a phone's shared storage now and then as empty -
