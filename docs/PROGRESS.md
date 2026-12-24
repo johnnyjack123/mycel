@@ -191,8 +191,8 @@ What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newes
 The user tries 1.0.6 to 1.0.8 on a temporary server of the newest image (`edge`) first, never their productive one
 (2026-12-09). Their productive devices run only the release from the community directory (2026-12-10): 1.0.9 and the
 stages of 1.1 are tried together, before the audit before 1.1.0, so 1.1.0 brings the fixes out soon.
-- **1.1.11:** nothing on a device. The servers on Linux: the images' start and both command lines (CI's smoke runs), then the
-  test servers.
+- **1.1.11:** nothing on a device: the plugin is 1.1.10's. The servers' new images ran the whole server backup, end to end,
+  on the test servers (2026-12-25, `e2e:server-backup`). Not tried: folders on a network share.
 - **1.1.10:** with 20 notes held open: whether opening a note not opened for long is felt, on a phone above all; the
   recovery code's card.
 - **1.1.9:** the settings on a phone - on a computer the user found them good (2026-12-24): the overview and its

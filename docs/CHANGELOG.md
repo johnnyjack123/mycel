@@ -23,7 +23,8 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
     instead of 0.34, a file read 1.1 instead of 0.24).
   - **Checked by** `test:files` (new: outside the folders, through `..` and through a link leading out, read-only folders,
     a repository, an account's folder deleted with a link in it, a file replaced 200 times while it is read), every other
-    suite and audit, fsguard's lint rules (`npm run lint:files`) and its scan in CI. Pinned to fsguard 1.0.0;
+    suite and audit, fsguard's lint rules (`npm run lint:files`) and its scan in CI, and
+    `e2e:server-backup` with the published images on a Raspberry Pi. Pinned to fsguard 1.0.0;
     Renovate proposes the next one, and a weekly check fails when a newer one is a security fix.
 - **1.1.10** (2026-12-24, branch `fix/twenty-open-notes`) - **Every device holds 20 notes open** (the user), a phone as a
   computer, instead of 500 and 50 (`NOTES_HELD_OPEN`). Every note syncs whether it is open or not (0.9.2); an open one only
