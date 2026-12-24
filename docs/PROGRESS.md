@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-20 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
+_Last updated: 2026-12-24 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
 1.0.0 was released on 2026-12-05, 1.0.1 for the community directory's review. 0.9 - hardening and the security audits -
 was built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found
 from now on are fixed as they come (the user). Current version: **1.1.8**; released: **1.1.1**, the
@@ -11,18 +11,19 @@ and the directory's preview scan of its branch._
 ## Where we are
 
 Monorepo (`npm` workspaces): `packages/shared`, `packages/server`, `packages/plugin`,
-`packages/backup`. **Read `CLAUDE.md` first.** It has:
-- 36 invariants, each from a real bug or a risk the user named;
+`packages/backup`, `packages/web`. **Read `CLAUDE.md` first.** It has:
+- 37 invariants, each from a real bug or a risk the user named;
 - the architecture;
-- the roadmap to 1.0.0;
+- the roadmap;
 - the conventions: a branch per milestone, push after every commit, a version for every change
   the user installs.
 
 Designs: `docs/PHASE2.md` (keys, sharing), `docs/PHASE3.md` (accounts without names, contacts,
 forks, trash, surviving the server), `docs/PHASE4.md` (attachments), `docs/PHASE5.md` (recovery
 codes, 2FA), `docs/PHASE6.md` (the backup server), `docs/PHASE7.md` (shared folders),
-`docs/TIMEMACHINE.md` (the Time Machine), `docs/PHASE8.md` (0.9), `docs/PHASE9.md` (1.1: sharing through a link). The audits are in
-`docs/AUDIT.md` to `docs/AUDIT10.md` (`audit-10` at c588c4b, the last before 1.0.0); how the next one is briefed, `docs/AUDIT-BRIEF.md`. Running them: `docs/SERVER.md`, `docs/BACKUP.md`. Every version and how its
+`docs/TIMEMACHINE.md` (the Time Machine), `docs/PHASE8.md` (0.9), `docs/PHASE9.md` (1.1: sharing through a link),
+`docs/MOVES.md` (moves nobody saw), `docs/SERVERBACKUP.md` (the whole server backed up). The audits are in
+`docs/AUDIT.md` to `docs/AUDIT11.md` (`audit-11` the last, before 1.1.0); how the next one is briefed, `docs/AUDIT-BRIEF.md`. Running them: `docs/SERVER.md`, `docs/BACKUP.md`. Every version and how its
 fixes were verified: `docs/CHANGELOG.md`.
 
 ### How 1.0.0 came about: the device run
@@ -109,41 +110,17 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.11 | 12-10 | 1.1, stage 5: *Download as Markdown* and *Print / save as PDF* on a link's page, with a print stylesheet; the installer asks about links; the README and `docs/SERVER.md` say what links do and what they cannot protect against. |
 | 1.0.10 | 12-10 | 1.1, stages 3 and 4: a shared folder through a link - made and revoked like a note's, listed in the folder's access window; the page's tree, creating, renaming and moving notes; pictures in notes and folders, read-only; the page offline - rooms kept in the browser, opened without a network, a banner, a server restored, an ended link's unsent changes as Markdown. |
 
-**Next:**
-1. The user installs 1.0.0 - the plugin; the sync server needs the image of 0.9.46 or later (it keeps the words of key
-   replacements), the backup server is unchanged, and the compose files of 0.9.34 (`security_opt`, `cap_drop`,
-   `cap_add`) are still worth taking over into their own - and tries what is left ("Still to try on devices").
-2. **The eighth audit, the one before 1.0.0** (the user, 2026-12-04), ran on 0.9.43 (tagged `audit-8`, a6b659a),
-   narrowed as the seventh, and is fixed as 0.9.44 (`docs/AUDIT8.md`, `test:audit8`). The ninth read those fixes
-   (`audit-9`, b8b8de0) and is fixed as 0.9.45 (`docs/AUDIT9.md`, `test:audit9`); the tenth read 0.9.45's (`audit-10`,
-   c588c4b) and found **nothing above low**, fixed as 0.9.46 without another round (`docs/AUDIT10.md`). **The audits before
-   1.0.0 are done**; the next minor's audit reads `audit-10..HEAD`. Left for after 1.0.0: what `docs/AUDIT7.md` left, and L3's half (the "not connected" mark for one's own
-   replacement trusts the server's time; display only). Left for after 1.0.0 (`docs/AUDIT7.md`, known and left): a member who leaves on their own keeps
-   their role in the owner's record; `renewFor` never rotates a note in a folder the person is not a member of.
-3. **Publishing** (the user, 2026-12-05): the release `1.0.0` is tagged, the README written, the Docker images public, the
-   plugin submitted at community.obsidian.md. Its automatic review found two errors and warnings, fixed as 1.0.1 (2026-12-06,
-   `docs/CHANGELOG.md`); the review reads the newest release. Check a release with Obsidian's rules first
-   (`eslint-plugin-obsidianmd`, `docs/DEVELOPMENT.md`).
-4. ~~**With the next release, 1.1.0**~~ - done in 1.1.0: the installers from the release's tag, the user's choice
-   (2026-12-15). What was weighed (the user, 2026-12-06): the installers and what they fetch go into the release too -
-   `install/server.sh`, `install/backup.sh`, `docker-compose.yml`, `docker-compose.backup.yml`, `docs/server.env` and
-   `docs/backup.env` as release files (the `publish` job in `build.yml`). The installers then take the compose file from
-   `releases/latest/download/` instead of `main` (`MYCEL_REF` still names another), and the README, `docs/SERVER.md` and
-   `docs/BACKUP.md` give the installer's address as `releases/latest/download/install-server.sh` (and `-backup.sh`). Until
-   then someone installing fetches the scripts from `main`, which is what is being developed; the image they start is the
-   release's (`latest`). Weigh against the next point first: the directory's scorecard counts files beside the plugin's
-   three as "extra unsupported files". The same is reached without them by taking the installers from the release's tag
-   (`raw.githubusercontent.com/johnnyjack123/mycel/<x.y.0>/install/server.sh`; the release commit names its tag in the
-   README and as the installers' default `MYCEL_REF`) - the user to choose. Since 1.0.12 the installers ask for
-   *stable* or *newest*: *newest* should still take the compose file from `main`. The release notes' installer commands
-   (`scripts/settings.mjs`, `SERVERS[].run`) follow whatever the README gives.
-5. ~~**The directory's scorecard, with 1.1.0**~~ - done in 1.1.0 (the user, 2026-12-06), two of its notes:
-   - *Missing GitHub artifact attestations for release assets*: the `publish` job attests what it releases
-     (`actions/attest-build-provenance`, with `id-token: write` and `attestations: write`), so anyone can check a
-     release's `main.js` was built here, from that commit.
-   - *Release contains extra unsupported files*: the two zips. A release carries `main.js`, `manifest.json` and
-     `styles.css` alone; the zips stay in the `latest-build` pre-release, and the README's install by hand names the three
-     files, put into `<vault>/.obsidian/plugins/mycel/`.
+**Next** (towards 1.2.0; what came before it is in `docs/CHANGELOG.md`):
+1. The user tries 1.1.2 to the newest patch on the `edge` test servers ("Still to try on devices"). The server's backup
+   needs no more trying by hand: `npm run e2e:server-backup` (2026-12-24, below).
+2. What they find is fixed as patches.
+3. The audit before 1.2.0 (`audit-11..HEAD`, `docs/AUDIT-BRIEF.md`), once the user asks for it.
+4. The directory's preview scan of the release branch, by the user; then the tag `1.2.0`. The README gets the server's
+   backup with it.
+
+Left since the audits before 1.0.0 (`docs/AUDIT7.md`, known and left): a member who leaves on their own keeps their role in
+the owner's record; `renewFor` never rotates a note in a folder the person is not a member of; the "not connected" mark for
+one's own replacement trusts the server's time (display only).
 
 ### Confirmed on devices
 
@@ -198,6 +175,12 @@ the user runs the new setup and reports back. Each finding or wish was a version
   The field for new contacts read as making a second one: a field at the contact became 0.9.42.
 - 2026-12-04, with 0.9.42: *Connect* with the contact's code in its own field works as meant ("everything works as it should"); the contact and its row read as two separate cards - one card became 0.9.43.
 
+- 2026-12-24, on the user's test servers (a Raspberry Pi, both images `edge` at 1.1.8), by `npm run e2e:server-backup`:
+  the whole server's backup, 26 checks - connected with an invitation (a wrong one refused), the first backup by itself,
+  one with nothing changed, the settings, `backup status`, `server-check`, a backup laid out and restored through
+  `data/restore`, a new device getting every note and picture as backed up, a device that was further on bringing its later
+  note back, the next backup going well. The user's own account on that server came through the restore byte for byte.
+
 ### Still to try on devices
 
 What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newest first. A phone the user tries after
@@ -225,7 +208,6 @@ stages of 1.1 are tried together, before the audit before 1.1.0, so 1.1.0 brings
 - **1.1.3:** Settings → Mycel → *Backups*: the *Checks* card under the repository - when it held the vault, was checked
   and read in part, when the decrypted copy was written and read again -, red-edged once a check failed; the share in its
   dropdown, and the backup server going by it from its next run. On the backup server: `grep ERROR /data/logs/*.log`.
-  For a whole server: `mycel backup status` with its checks, and `mycel-backup server-check` once.
 - **1.0.21:** a link made now opens and edits as before (*Share…* → "Anyone with the link"), on the edge server. What
   changed - links after *Replace all keys*, a link past its end (seven days at the shortest) - the suites cover.
 - **1.0.20:** the buttons that delete or overwrite - *Sign out*, *Remove*, *Delete on the server…* - still look so (red),
@@ -443,19 +425,8 @@ once is kept twice (`name (conflict date time).canvas`). Instead:
 
 ## In flight / half-finished
 
-- **1.1, sharing through a link** (`docs/PHASE9.md`, decided 2026-12-06): stage 1, reading a note through a link, is
-  built as 1.0.3 (`feat/link-read`), stage 2, editing, as 1.0.4 (`feat/link-edit`), stages 3 and 4, folders and
-  pictures and offline, as 1.0.10 (`feat/link-folders`), stage 5, export, as 1.0.11 (`feat/link-export`). Every stage
-  is built. Beside it, 1.0.12 (`feat/installer-update`): the installers ask for the version to run, and bring a `.env`
-  up to date when run again (the user's wish).
-
-  Next the user tries them together with the fixes since 1.0.5 ("Still to try"), before the audit before 1.1.0 - which
-  will find things (the user, 2026-12-10). Then the audit (`docs/AUDIT-BRIEF.md`, everything since `audit-10`) and the
-  release.
-
-Besides it, every branch on the remote is merged into `main`, except `debug/start-race`. It holds
-only temporary logging from chasing a CI failure of 0.9.6 (CHANGELOG), and it can go. Deleting
-the merged branches is the user's call.
+Nothing (2026-12-24). Every branch on the remote is merged into `main`; deleting the merged ones, and the audits' old
+worktrees under `.claude/worktrees/`, is the user's call.
 
 ## Decisions made (not visible in the code)
 
@@ -495,7 +466,7 @@ the merged branches is the user's call.
 
 ## Open questions for the user
 
-None (2026-12-06).
+None (2026-12-24).
 
 ## Known issues / debt
 
@@ -566,7 +537,7 @@ None (2026-12-06).
   - Since 0.9.7 a starting point has to hold every frame of an earlier epoch on the disk, and
     every one counted when the epoch moved that did land (`min(epochSince, head)`). A server that
     finds its epoch beginning after its head says so in its log ("its epoch began after").
-  - Why a counted frame does not land is not found. Server-side logs (`debug/start-race`) caught
+  - Why a counted frame does not land is not found. Server-side logs (a branch since deleted) caught
     no failing run. Passing runs show the creation frame written under the old epoch while the
     note joined its folder, and sent again under the new one after the `rekey`.
   - No failure since 0.9.7's change. `RoomLog.appendAll` counts a frame in `pending` only once

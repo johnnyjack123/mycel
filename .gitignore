@@ -16,3 +16,5 @@ reference/
 # Claude Code's local settings and the worktrees its agents work in
 .claude/settings.local.json
 .claude/worktrees/
+# Where this machine tests: hosts and folders of the user, not for a public repository
+CLAUDE.local.md
