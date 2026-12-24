@@ -370,6 +370,16 @@ export class Sharing {
    * account seals the link the keys of later epochs; a link the server never took is dropped again.
    */
   async makeLink(docId: string, role: ShareRole, expires: number | null, label: string): Promise<ShareLinkRecord> {
+    // Kept open throughout: the note is written into the snapshot only after several answers of the server.
+    const release = this.store.keep(docId)
+    try {
+      return await this.makeLinkKept(docId, role, expires, label)
+    } finally {
+      release()
+    }
+  }
+
+  private async makeLinkKept(docId: string, role: ShareRole, expires: number | null, label: string): Promise<ShareLinkRecord> {
     const at = Date.now()
     const entry = this.store.entry(docId)
     if (!entry || entry.deletedAt) throw new Error('This note is not synced yet.')
@@ -647,22 +657,24 @@ export class Sharing {
    * was never chosen.
    */
   async attachmentsShared(docId: string): Promise<boolean | null> {
-    const handle = await this.store.handle(docId)
-    if (!(await handle.whenRemoteReady(this.options.syncTimeoutMs))) return null
-    const value = handle.doc.getMap(NOTE_SHARE_FIELD).get('attachments')
-    return typeof value === 'boolean' ? value : null
+    return this.store.using(docId, async (handle) => {
+      if (!(await handle.whenRemoteReady(this.options.syncTimeoutMs))) return null
+      const value = handle.doc.getMap(NOTE_SHARE_FIELD).get('attachments')
+      return typeof value === 'boolean' ? value : null
+    })
   }
 
   async setAttachmentsShared(docId: string, shared: boolean): Promise<void> {
     const entry = this.store.entry(docId)
     if (!entry || entry.owner) throw new Error('Only the owner of a note decides whether its files go along.')
-    const handle = await this.store.handle(docId)
-    // Never into a document whose state is unknown, nor into one never written:
-    // the file of a pristine note could no longer be seeded (invariant 18).
-    if (!(await handle.whenRemoteReady(this.options.syncTimeoutMs)) || handle.pristine) {
-      throw new Error('The server is not reachable.')
-    }
-    setAttachmentsShared(handle.doc, shared)
+    await this.store.using(docId, async (handle) => {
+      // Never into a document whose state is unknown, nor into one never written:
+      // the file of a pristine note could no longer be seeded (invariant 18).
+      if (!(await handle.whenRemoteReady(this.options.syncTimeoutMs)) || handle.pristine) {
+        throw new Error('The server is not reachable.')
+      }
+      setAttachmentsShared(handle.doc, shared)
+    })
     if (shared && !this.othersMayHaveWritten(docId)) this.options.approveFiles?.(docId)
     log.info(`${entry.path}: its files ${shared ? 'go along with it' : 'no longer go along with it'}`)
   }
@@ -688,6 +700,23 @@ export class Sharing {
    * folder, folders included; by default its name.
    */
   async share(
+    docId: string,
+    account: string,
+    role: ShareRole,
+    withHistory: boolean,
+    withAttachments?: boolean,
+    landing?: string
+  ): Promise<void> {
+    // Kept open throughout, as for a link.
+    const release = this.store.keep(docId)
+    try {
+      await this.shareKept(docId, account, role, withHistory, withAttachments, landing)
+    } finally {
+      release()
+    }
+  }
+
+  private async shareKept(
     docId: string,
     account: string,
     role: ShareRole,

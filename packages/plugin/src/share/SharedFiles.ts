@@ -1,7 +1,7 @@
 import { TFile, getLinkpath, type App } from 'obsidian'
 import { Notice } from '../notices.js'
 import * as Y from 'yjs'
-import { NOTE_ATTACHMENTS_FIELD, NOTE_SHARE_FIELD, docRoom, isCanvasPath, isFilePath, vaultPathProblem, type AttachmentEntry, type SharedAttachment } from '@mycel/shared'
+import { NOTE_ATTACHMENTS_FIELD, NOTE_SHARE_FIELD, docRoom, isCanvasPath, isFilePath, vaultPathProblem, type AttachmentEntry, type IndexEntry, type SharedAttachment } from '@mycel/shared'
 import type { ConnectApi } from '../account/api.js'
 import type { SharedBase } from '../sync/AttachmentIndex.js'
 import type { AttachmentStore } from '../sync/AttachmentStore.js'
@@ -100,6 +100,8 @@ export class SharedFiles {
   /** `${docId}:${ref}` -> when this device first saw that link with no list entry. */
   private readonly unlisted = new Map<string, number>()
   private readonly watched = new WeakSet<Y.Doc>()
+  /** Notes whose last pass found no file, neither linked nor listed. */
+  private readonly without = new Set<string>()
   private readonly warned = new Set<string>()
   /** `${docId}:${ref}`: links whose file this device may share (`approve`). */
   private readonly approved = new Set<string>()
@@ -131,9 +133,18 @@ export class SharedFiles {
     this.timers.clear()
   }
 
-  /** Every note shared either way. Cheap to call often: each note is debounced. */
+  /**
+   * Every note shared either way. Cheap to call often: each note is debounced, and one without files that is not open stays
+   * closed - it was opened every minute for nothing. A change to it, here or elsewhere, schedules it by itself.
+   */
   scheduleAll(): void {
-    for (const { docId } of this.store.sharedEntries()) this.schedule(docId)
+    for (const { docId, entry } of this.store.sharedEntries()) {
+      if (this.without.has(docId) && !this.store.isLoaded(docId)) {
+        const file = this.app.vault.getAbstractFileByPath(entry.path)
+        if (file instanceof TFile && this.refsOf(file).size === 0) continue
+      }
+      this.schedule(docId)
+    }
   }
 
   /** A note's text changed: its links may have. */
@@ -218,7 +229,12 @@ export class SharedFiles {
     if (!entry || entry.deletedAt || !(entry.shared || entry.owner)) return
     const file = this.app.vault.getAbstractFileByPath(entry.path)
     if (!(file instanceof TFile)) return
-    const handle = await this.store.handle(docId)
+    // Kept open for the whole pass: it uploads and downloads between reading the note's list and writing into it.
+    await this.store.using(docId, (handle) => this.syncOpen(docId, entry, file, handle))
+  }
+
+  private async syncOpen(docId: string, entry: IndexEntry, file: TFile, handle: DocHandle): Promise<void> {
+    this.without.delete(docId)
     this.watch(docId, handle.doc)
     // Unknown is not empty (invariant 1): nothing is done against a list the
     // server has not sent.
@@ -227,6 +243,10 @@ export class SharedFiles {
     if (byFolder === false || (byFolder === null && !attachmentsShared(handle.doc))) return
     const isOwner = !entry.owner
     const refs = this.refsOf(file)
+    if (refs.size === 0 && handle.doc.getMap(NOTE_ATTACHMENTS_FIELD).size === 0) {
+      this.without.add(docId)
+      return
+    }
     if (byFolder !== null) {
       for (const ref of Array.from(refs)) {
         const target = this.app.metadataCache.getFirstLinkpathDest(ref, file.path)

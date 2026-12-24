@@ -130,7 +130,6 @@ export interface MycelSettings {
   /** The vault on the server this Obsidian vault syncs with; empty means its own name. */
   vaultName: string
   syncEnabled: boolean
-  maxLoadedDocuments: number
   writeDebounceMs: number
   syncTimeoutMs: number
   /** Log every detail to the plugin's log file, not just what matters. */
@@ -174,7 +173,6 @@ export const DEFAULT_SETTINGS: MycelSettings = {
   token: '',
   vaultName: '',
   syncEnabled: true,
-  maxLoadedDocuments: 500,
   writeDebounceMs: 700,
   syncTimeoutMs: 5_000,
   verboseLog: false,
@@ -193,12 +191,6 @@ export const DEFAULT_SETTINGS: MycelSettings = {
 
 /** Where a phone starts: its storage and data plan are not a desktop's. */
 export const MOBILE_DOWNLOAD_LIMIT_MB = 10
-/**
- * The notes a phone holds open (1.1.8). Every note syncs whether it is open or not (0.9.2); open ones only save opening
- * one again when it changes. A phone joining a vault opened every note both sides had, to compare it, and held the last
- * 500 open afterwards - a database and a document each, in a WebView that then drew windows only in parts.
- */
-export const MOBILE_LOADED_DOCUMENTS = 50
 
 /** Signed out, the account box leads to one of these forms, each a screen of its own. */
 type Screen = 'overview' | 'sign-in' | 'create' | 'recover'
@@ -663,7 +655,6 @@ export class MycelSettingTab extends PluginSettingTab {
         .setDesc(this.plugin.statusLine())
         .addButton((button) => button.setButtonText('Change password').onClick(() => this.plugin.openPasswordChange()))
         .addButton((button) => destructive(button.setButtonText('Sign out')).onClick(() => void this.run(() => this.plugin.signOut(), button)))
-      this.recoveryRow(account)
       this.totpRow(account)
       new Setting(account)
         .setName('Replace all keys')
@@ -680,6 +671,7 @@ export class MycelSettingTab extends PluginSettingTab {
           .setDesc(ids.account)
           .addButton((button) => button.setButtonText('Copy').onClick(() => void navigator.clipboard.writeText(ids.account)))
       }
+      this.recoveryCard(containerEl)
       return
     }
 
@@ -696,14 +688,16 @@ export class MycelSettingTab extends PluginSettingTab {
       .addButton((button) => button.setButtonText('Create account…').onClick(() => this.go('create')))
   }
 
-  private recoveryRow(containerEl: HTMLElement): void {
+  /** A card of its own, a row for each thing to do: three buttons in one row stood in a heap (the user, 2026-12-24). */
+  private recoveryCard(containerEl: HTMLElement): void {
     const recovery = this.plugin.recoveryState()
     if (!recovery) return
-    const row = new Setting(containerEl).setName('Recovery code').setClass('mycel-wrap-buttons')
+    const card = group(containerEl, 'Recovery code')
     if (recovery.state === 'none') {
-      row
+      new Setting(card)
+        .setName('No recovery code')
         .setDesc(
-          'None. Without one, a forgotten password means losing access to this account: your notes stay on your devices, but they no longer sync.'
+          'Without one, a forgotten password means losing access to this account: your notes stay on your devices, but they no longer sync.'
         )
         .addButton((button) =>
           button
@@ -713,12 +707,17 @@ export class MycelSettingTab extends PluginSettingTab {
         )
       return
     }
-    row
-      .setDesc(
-        `Made on ${new Date(recovery.createdAt).toLocaleDateString()}. It opens this account on its own if you forget your password or name - keep it apart from both.`
-      )
-      .addButton((button) => button.setButtonText('Check a code…').onClick(() => this.plugin.openCheckRecoveryCode()))
+    new Setting(card)
+      .setName(`Made on ${new Date(recovery.createdAt).toLocaleDateString()}`)
+      .setDesc('It opens this account on its own if you forget your password or name - keep it apart from both. A new one replaces it.')
       .addButton((button) => button.setButtonText('Make a new one…').onClick(() => this.plugin.openMakeRecoveryCode()))
+    new Setting(card)
+      .setName('Check your code')
+      .setDesc('Whether the code you kept is the right one. Checking does not use it up.')
+      .addButton((button) => button.setButtonText('Check…').onClick(() => this.plugin.openCheckRecoveryCode()))
+    new Setting(card)
+      .setName('Delete the recovery code')
+      .setDesc('Without one, a forgotten password means losing access to this account.')
       .addButton((button) => destructive(button.setButtonText('Delete…')).onClick(() => this.plugin.openDeleteRecoveryCode()))
   }
 
@@ -1504,21 +1503,6 @@ export class MycelSettingTab extends PluginSettingTab {
               settings.syncEnabled = value
               await this.plugin.saveSettings()
               await this.plugin.restartSync()
-            })
-          )
-        }
-      },
-      {
-        name: 'Documents kept in memory',
-        desc: 'Notes held open at once. Every note stays live whatever it says: one beyond it is watched, and opened for a moment when another device changes it. A phone starts at 50, to save memory.',
-        render: (row) => {
-          this.lastRow = row.settingEl
-          row.addText((text) =>
-            text.setValue(String(settings.maxLoadedDocuments)).onChange(async (value) => {
-              const parsed = Number.parseInt(value, 10)
-              if (!Number.isFinite(parsed) || parsed < 1) return
-              settings.maxLoadedDocuments = parsed
-              await this.plugin.saveSettings()
             })
           )
         }

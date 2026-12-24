@@ -111,8 +111,8 @@ changing `accounts.json` at once; a second server refused.
 
 ### What exists
 
-- A device keeps at most `maxLoadedDocuments` notes open (500 by default,
-  `settings.ts:136`); each holds its document, its IndexedDB database and a subscription.
+- A device keeps at most `maxLoadedDocuments` notes open (500 by default then,
+  20 for everyone since 1.1.10); each holds its document, its IndexedDB database and a subscription.
   The server sends a note's frames **only to connections subscribed to it**
   (`rooms.ts:562-567`), and keeps a subscribed note's whole log in memory.
 - Beyond the limit, the least recently used note is let go (`DocStore.ts:564-594`). From

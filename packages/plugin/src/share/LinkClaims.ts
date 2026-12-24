@@ -1,6 +1,6 @@
 import type { App } from 'obsidian'
 import type * as Y from 'yjs'
-import { NOTE_LINKS_FIELD, type LinkClaim, type ShareRole } from '@mycel/shared'
+import { NOTE_LINKS_FIELD, type IndexEntry, type LinkClaim, type ShareRole } from '@mycel/shared'
 import type { ConnectApi } from '../account/api.js'
 import type { DocHandle } from '../sync/DocHandle.js'
 import type { DocStore } from '../sync/DocStore.js'
@@ -99,6 +99,8 @@ interface Watched {
   viewTimer: number | null
   view: Seen[] | null
   version: number
+  /** Lets the note be let go for memory again (`DocStore.keep`); null while nothing typed in it waits. */
+  release: (() => void) | null
 }
 
 function claimsOf(handle: DocHandle): Y.Map<LinkClaim> {
@@ -220,7 +222,10 @@ export class LinkClaims {
     if (this.stopped || this.store.isReadOnly(docId)) return
     const entry = this.store.entry(docId)
     if (!entry) return
-    const handle = await this.store.handle(docId)
+    await this.store.using(docId, (handle) => this.claimIn(docId, entry, handle))
+  }
+
+  private async claimIn(docId: string, entry: IndexEntry, handle: DocHandle): Promise<void> {
     if (handle.pristine) return
     const text = handle.ytext.toString()
     const links = linksIn(text)
@@ -261,11 +266,19 @@ export class LinkClaims {
     if (this.stopped) return
     const previous = this.notes.get(docId)
     if (previous) for (const timer of [previous.settleTimer, previous.askTimer, previous.viewTimer]) if (timer !== null) window.clearTimeout(timer)
-    const watched: Watched = { handle, pending: new Set(), elsewhere: new Set(), settleTimer: null, askTimer: null, viewTimer: null, view: null, version: 0 }
+    previous?.release?.()
+    const watched: Watched = { handle, pending: new Set(), elsewhere: new Set(), settleTimer: null, askTimer: null, viewTimer: null, view: null, version: 0, release: null }
     this.notes.set(docId, watched)
     handle.ytext.observe((event, transaction) => this.changed(docId, watched, event.delta, transaction.origin))
     claimsOf(handle).observe(() => this.scheduleView(docId, watched))
     if (this.covers(docId)) this.scheduleView(docId, watched)
+  }
+
+  /** Nothing typed waits any more: the note may be let go for memory again. */
+  private letGo(watched: Watched): void {
+    if (watched.settleTimer !== null || watched.askTimer !== null) return
+    watched.release?.()
+    watched.release = null
   }
 
   private live(docId: string, watched: Watched): boolean {
@@ -290,8 +303,10 @@ export class LinkClaims {
       }
     }
     if (typed) {
-      watched.settleTimer = this.restart(watched.settleTimer, this.options.settleMs, () => void this.settle(docId, watched))
-      watched.askTimer = this.restart(watched.askTimer, this.options.askMs, () => void this.askAbout(docId, watched))
+      // What was typed is named and asked about only in a moment: let go before that, the note's links stayed nobody's.
+      watched.release ??= this.store.keep(docId)
+      watched.settleTimer = this.restart(watched.settleTimer, this.options.settleMs, () => void this.settle(docId, watched).finally(() => this.letGo(watched)))
+      watched.askTimer = this.restart(watched.askTimer, this.options.askMs, () => void this.askAbout(docId, watched).finally(() => this.letGo(watched)))
     }
     this.scheduleView(docId, watched)
   }
@@ -361,7 +376,7 @@ export class LinkClaims {
     if (!this.live(docId, watched) || !this.covers(docId) || this.store.isReadOnly(docId)) return
     // Claims first, if they are still to come.
     if (watched.settleTimer !== null || watched.pending.size > 0) {
-      watched.askTimer = this.restart(watched.askTimer, this.options.settleMs, () => void this.askAbout(docId, watched))
+      watched.askTimer = this.restart(watched.askTimer, this.options.settleMs, () => void this.askAbout(docId, watched).finally(() => this.letGo(watched)))
       return
     }
     const entry = this.store.entry(docId)

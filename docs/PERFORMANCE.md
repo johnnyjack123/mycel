@@ -146,7 +146,7 @@ RSS per note is noise at this scale (-16 to +32 KB between runs; the allocator k
 it has), so the heap is the figure to go by.
 
 A Yjs struct costs about 300 bytes of heap: the `Item`, its `ID`s and its content. The
-limit `maxLoadedDocuments` (500) counts notes, not bytes. 500 short notes are ~10 MB, but
+limit `maxLoadedDocuments` (500 then, 20 since 1.1.10) counts notes, not bytes. 500 short notes are ~10 MB, but
 500 heavily edited ones would be ~245 MB (*inferred* from the per-note figure). Every
 `DocHandle` is a new `Y.Doc` with a new random client id (DocHandle.ts:139), so every
 session that types into a note adds a client to its state vector, and its typing never

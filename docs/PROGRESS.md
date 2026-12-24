@@ -3,7 +3,7 @@
 _Last updated: 2026-12-24 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
 1.0.0 was released on 2026-12-05, 1.0.1 for the community directory's review. 0.9 - hardening and the security audits -
 was built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found
-from now on are fixed as they come (the user). Current version: **1.1.9**; released: **1.1.1**, the
+from now on are fixed as they come (the user). Current version: **1.1.10**; released: **1.1.1**, the
 same day as 1.1.0, whose two errors in the directory's review had taken the plugin out of it. A release is made from a
 minor version alone (the user, 2026-12-06; 1.1.1 their exception): the next is 1.2.0, after its audit (`audit-11..HEAD`)
 and the directory's preview scan of its branch._
@@ -90,6 +90,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.9 | 12-10 | Found by the user on an iPad (1.0.1), the cause confirmed with them: the system closed the device's databases while the joining window waited two days, and the device never joined. A lost database is noticed, the sync started anew or a window says to restart Obsidian; a choice carried on keeps its moved pairs; a failed start names its reason. |
 | 1.1.8 | 12-20 | A file Android reports as empty is no edit (invariant 37): every write checked in the gate and a file left empty written again, a file someone else wrote new that reads as empty held until it reads whole, or the person says it is meant to be; every suite meets the fault. A phone holds 50 notes open, not 500. |
 | 1.1.9 | 12-24 | The settings drawn by Obsidian: an overview with a page per former tab, its cards, navigation and search. Needs Obsidian 1.13.1. |
+| 1.1.10 | 12-24 | Every device holds 20 notes open, the setting for it gone; a note something works with is not let go; the recovery code in a card of its own. |
 | 1.1.7 | 12-20 | Found setting up an Android phone: the copy before connecting writes a file again that Android reports empty right after it was made; the joining window counts what the moves said; the setup guide's fields and the buttons for all moves fit a phone. A reader meeting two writers' merges of a shared canvas one after the other merges instead of keeping two files. |
 | 1.1.6 | 12-19 | A canvas of a shared note or folder merged too, against the version both were made from; the merge goes back into the list from whoever may write. Writes to a share's list lost to one made at the same moment are made again. |
 | 1.1.5 | 12-19 | Lines added at the same place on both sides are a conflict in the notes' merge - two lines, one under the other, "Compare versions" and a mark in the Time Machine -, no longer one line (`XY`) and no conflict. |
@@ -189,7 +190,9 @@ What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newes
 The user tries 1.0.6 to 1.0.8 on a temporary server of the newest image (`edge`) first, never their productive one
 (2026-12-09). Their productive devices run only the release from the community directory (2026-12-10): 1.0.9 and the
 stages of 1.1 are tried together, before the audit before 1.1.0, so 1.1.0 brings the fixes out soon.
-- **1.1.9:** the settings, on a computer and on a phone - never seen in Obsidian itself yet: the overview and its
+- **1.1.10:** with 20 notes held open: whether opening a note not opened for long is felt, on a phone above all; the
+  recovery code's card.
+- **1.1.9:** the settings on a phone - on a computer the user found them good (2026-12-24): the overview and its
   pages, the way back (the phone's own gesture too), a page redrawn while it is open (a contact added, a backup running)
   without jumping or losing what is typed, signing in and out from the Account page, Obsidian's search finding a row of
   This device. Whether the settings on Android still come up drawn in parts: Obsidian's own did as well, so that may be
@@ -197,7 +200,7 @@ stages of 1.1 are tried together, before the audit before 1.1.0, so 1.1.0 brings
 - **1.1.8:** on an Android phone with its vault on shared storage: joining a large vault, taking the server's version
   (the log says when a file was written again: "read as empty after it was written"); a picture pasted and a note made
   there reaching the other devices whole, or held with the notice until they read whole; the windows drawn whole now that
-  a phone holds 50 notes open, not 500 - whether that was the WebView's trouble only the phone shows.
+  a phone holds 20 notes open (1.1.10), not 500 - whether that was the WebView's trouble only the phone shows.
 - **1.1.7:** on an Android phone: the setup guide's fields right under their names, with a border before they have the
   focus; the joining window upright - the buttons for all moves on lines of their own, the pairs folded when there are
   more than ten, the lists scrolling with the window -, its counts following each move said; the copy before
@@ -481,7 +484,7 @@ None (2026-12-24).
   question over it and Obsidian's own settings under it showed stale pieces of what lay below until the phone was turned,
   and once turning it broke a window drawn right. Obsidian's own window broke with ours, so the WebView stopped drawing -
   out of memory for its tiles, most likely, with three windows stacked over a large vault. 1.1.7 makes the joining window
-  lighter on a phone (no list scrolling inside it, the pairs folded); 1.1.8 holds 50 notes open on a phone instead of
+  lighter on a phone (no list scrolling inside it, the pairs folded); 1.1.8 held 50 notes open on a phone, 1.1.10 holds 20, instead of
   500, which joining left open after comparing; whether that is enough only the phone shows.
 - **Android reports a file just made as empty, now and then** (Obsidian's forum, 2026; a phone's shared storage, about
   one file in a hundred to a thousand, for minutes or hours, in some reports for good; an app-storage vault is said to be
@@ -579,8 +582,8 @@ None (2026-12-24).
   on two devices at a minute's edge, which Obsidian saves with its own time. Setting that plugin's
   minimum minutes between saves to 5 closes even that.
 - **Shared notes are still compared with their files once a minute**
-  (`SharedFiles.scheduleAll`), which opens each. Beyond `maxLoadedDocuments` shared notes, they
-  go in and out of memory.
+  (`SharedFiles.scheduleAll`), which opens each that links or lists files (the others stay closed since 1.1.10). Beyond
+  20 of those, they go in and out of memory.
 - ***Replace all keys* (0.9.6) has limits:**
   - A contact's device learns of it from the server (`contact-replaced`). A server that keeps
     quiet lets them go on sealing to the keys before, until they exchange a new friend code.
