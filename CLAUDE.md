@@ -121,7 +121,11 @@ someone's notes. Treat them as rules, not preferences.
     syncing it registered the note again and it came back, empty, everywhere.
 13. **A rename event looks up the new path first.** Applying another device's
     rename fires one here too, and by then the old path may belong to a new
-    note — looking that up first moved the wrong one.
+    note — looking that up first moved the wrong one. And a file at a path the
+    index no longer has a note at is no new note while this device last knew one
+    there that another device moved or deleted (`DocStore.movedOn`): that one's rename or
+    delete is still to be carried out, before a start's scan too. Taken for new,
+    every note renamed while a device was off came back at its old place (1.1.12).
 14. **Nothing readable leaves the device.** Frames, snapshots, presence, titles
     and keys are encrypted before they reach the socket or the REST API, and
     every ciphertext is bound to its room and epoch through the associated data
@@ -1292,7 +1296,7 @@ npm run test:rollback  # rolling a vault or folder back from the history, the ga
 npm run test:timemachine # the past in one device's files, put back byte for byte (after a crash too, and at once while a read from the server hangs), a plugin folder whose folders refuse to go, the vault lock and the device taking it, a restore under it keeping what was written after it, a lock ended while a device was away, the editor read-only with its bar, a synced file's time, the notices, a mark's moment not shown twice beside a tick alike — in-process server
 npm run test:replace   # every key of an account replaced: the vaults and files written anew, the other device, a contact marked unconfirmed on both sides and confirming again with a code made for them, a replacement carried on by another device, then the vault deleted: the contact told, and after its week (`RunningServer.sweep`) keeping every note with what it wrote while unconfirmed — in-process server
 npm run test:join      # a device meeting a vault on the server for the first time: what the comparison finds and what merging will make of it, the copy of the vault, "Not now", the server's version, merging, overwriting the server with this vault, the explorer's marks, a note open in an editor while joining, notes to compare on every device, carrying on after a restart, disconnecting a vault and meeting it again, the local history giving way to its deletion (fake-indexeddb), one Obsidian vault per vault of the server, the server's file limit known before the comparison and raised while a device is connected, the files kept on the device listed, databases the system closed under a device joining and one syncing (fake-indexeddb) — in-process servers
-npm run test:moves     # notes and files moved or deleted while a device was stopped: found by name with how alike, held, kept here or at the server's place (merged three ways), deleted, brought back, "Later", a picture moved, a device joining with its note elsewhere — in-process server
+npm run test:moves     # notes and files moved or deleted while a device was stopped: found by name with how alike, held, kept here or at the server's place (merged three ways), deleted, brought back, "Later", a picture moved, a device joining with its note elsewhere; renames and deletes of another device that a file at the old place must not undo — in-process server
 npm run test:canvas    # a canvas two devices draw on: both away, both saving at the same moment (restarted in between too), a view saving over the other's version (with no network and a restart too), both drawing on for a while, anything at random over a slowed network (`MYCEL_CANVAS_SEED`), and how soon it arrives; `-- <case>` runs one — in-process server
 npm run test:security  # every attack of the audit (docs/AUDIT.md): the server attacked over HTTP and WebSocket, the plugin's paths, links, folders and gate, the backup task — in-process servers
 npm run test:audit2    # every attack of the second audit (docs/AUDIT2.md), a script each, one after another — servers of their own; MYCEL_RESTIC for the backup server's

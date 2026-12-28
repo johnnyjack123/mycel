@@ -90,7 +90,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.9 | 12-10 | Found by the user on an iPad (1.0.1), the cause confirmed with them: the system closed the device's databases while the joining window waited two days, and the device never joined. A lost database is noticed, the sync started anew or a window says to restart Obsidian; a choice carried on keeps its moved pairs; a failed start names its reason. |
 | 1.1.8 | 12-20 | A file Android reports as empty is no edit (invariant 37): every write checked in the gate and a file left empty written again, a file someone else wrote new that reads as empty held until it reads whole, or the person says it is meant to be; every suite meets the fault. A phone holds 50 notes open, not 500. |
 | 1.1.9 | 12-24 | The settings drawn by Obsidian: an overview with a page per former tab, its cards, navigation and search. Needs Obsidian 1.13.1. |
-| 1.1.12 | 12-28 | A canvas sent 0.2 s after Obsidian saved it instead of 2 s, and two devices drawing on it at the same time end as one canvas: merged against the last version both were made from, the later change by when it was saved. |
+| 1.1.12 | 12-28 | A canvas sent 0.2 s after Obsidian saved it instead of 2 s, and two devices drawing on it at the same time end as one canvas: merged against the last version both were made from, the later change by when it was saved. And a bug of every version released so far: a note renamed while another device was off came back at its old place, on all of them. |
 | 1.1.11 | 12-25 | Both servers touch files only through fsguard, one layer (`shared/node/files.ts`) and each folder opened for no more than it needs; the plugin unchanged. |
 | 1.1.10 | 12-24 | Every device holds 20 notes open, the setting for it gone; a note something works with is not let go; the recovery code in a card of its own. |
 | 1.1.7 | 12-20 | Found setting up an Android phone: the copy before connecting writes a file again that Android reports empty right after it was made; the joining window counts what the moves said; the setup guide's fields and the buttons for all moves fit a phone. A reader meeting two writers' merges of a shared canvas one after the other merges instead of keeping two files. |
@@ -199,7 +199,7 @@ stages of 1.1 are tried together, before the audit before 1.1.0, so 1.1.0 brings
   seconds later (Obsidian's own two before it saves are assumed from its text views), every card of both stays, no
   `(conflict …)` file; whether the open canvas jumps, or drops a card being written in, when the other device's
   version is read into it. One card moved on two devices while both are offline: the later move stays, whichever comes
-  back first.
+  back first. A note renamed on one device while Obsidian is closed on another: once on both after it starts.
 - **1.1.11:** nothing on a device: the plugin is 1.1.10's. The servers' new images ran the whole server backup, end to end,
   on the test servers (2026-12-25, `e2e:server-backup`). Not tried: folders on a network share.
 - **1.1.10:** with 20 notes held open: whether opening a note not opened for long is felt, on a phone above all; the

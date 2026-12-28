@@ -22,6 +22,15 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
     them with a card gone) with two devices changing three canvases at random over a slowed network - 72 canvases in 24 runs of its `chaos`, no card lost, no second file -; new checks in
     `test:merge`. `test:vault`'s check that an open view's save keeps a second file is made with a drawing now, a canvas
     being merged.
+  - **A note renamed or moved while another device was off came back at its old place, on every device** - its text
+    twice, nothing lost. Found while testing this version, as `test:moves` failed once under load; in every version
+    released so far, 1.1.1 included. A start read the vault's files before it carried out the renames of other devices, and took
+    the file at the old place for a new note. The same within a moment on a running device, when the plugin's
+    own write was reported just after the rename or delete had reached the index. Renames go before the scan now, and a file whose note
+    another device moved or deleted is left to that (`DocStore.movedOn`); what was written into it meanwhile goes along.
+    Files other than notes were never affected.
+  - **Checked by** new cases in `test:moves`: notes, a picture and a folder renamed while a device was off, two notes that
+    swapped names, a note written into meanwhile, and a write, a rename and a delete meeting. Checked by putting the bug back.
 - **1.1.11** (2026-12-25, branch `feat/fsguard`) - **The two servers touch files through a guard** (the user: fsguard,
   their own library, in place of Node's file calls). A path built wrong - from an id, a name in a vault, a setting left
   empty - fails now instead of reading, writing or deleting somewhere else on the machine. The plugin is the same as
