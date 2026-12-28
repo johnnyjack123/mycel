@@ -23,6 +23,8 @@ export interface EditableText {
 export interface MergeOptions {
   /** Wrap genuinely conflicting regions in `<<<<<<<` markers. */
   markers?: boolean
+  /** In such a region, lines both sides have stand once instead of with each side's - for a text merged again and again. */
+  once?: boolean
   localLabel?: string
   remoteLabel?: string
 }
@@ -331,6 +333,13 @@ function endsInBreak(base: string, local: string, remote: string): boolean {
   return true
 }
 
+/** Both sides' lines, this one's before the other's, and those both have once. */
+function unitedLines(local: string[], remote: string[]): string {
+  return listDiff(local, remote)
+    .map((hunk) => [...local.slice(hunk.aStart, hunk.aEnd), ...(hunk.type === 'equal' ? [] : remote.slice(hunk.bStart, hunk.bEnd))].join(''))
+    .join('')
+}
+
 /** The merge of three texts whose every line ends in its break. */
 function mergeLines(base: string, local: string, remote: string, options: MergeOptions): MergeResult {
   const baseLines = splitLines(base)
@@ -398,10 +407,16 @@ function mergeLines(base: string, local: string, remote: string, options: MergeO
     if (localText === remoteText) {
       out.push(localText)
     } else {
-      conflicts += 1
-      if (options.markers === false) {
+      const once = options.once ? unitedLines(splitLines(withNewline(localText)), splitLines(withNewline(remoteText))) : null
+      if (once !== null) {
+        // One side holds all the other says: nothing is left for anyone to look at.
+        if (once !== withNewline(localText) && once !== withNewline(remoteText)) conflicts += 1
+        out.push(once)
+      } else if (options.markers === false) {
+        conflicts += 1
         out.push(withNewline(localText), remoteText)
       } else {
+        conflicts += 1
         out.push(
           `<<<<<<< ${options.localLabel ?? 'local'}\n`,
           withNewline(localText),

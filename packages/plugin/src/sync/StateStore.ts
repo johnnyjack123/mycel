@@ -34,6 +34,16 @@ export interface FileState {
  */
 export interface AttachmentState extends FileState {
   hash: string
+  /**
+   * What a canvas's agreed content was made from (1.1.12, `AttachmentIndex.mergeBases`). The index says so too, until
+   * another device's entry written at the same moment takes the place of this one's.
+   */
+  from?: string[]
+  /**
+   * A canvas's view saved over the agreed content moments after this device wrote that (`AttachmentStore.staleSave`),
+   * made from this version or a later one, and the save is not taken in yet. For a restart in between.
+   */
+  over?: string
 }
 
 /**

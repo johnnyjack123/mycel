@@ -9,13 +9,17 @@ import {
   CONTENT_FIELD,
   PROTOCOL_VERSION,
   applyTextEdits,
+  canvasShown,
   mergeCanvas,
+  sameCanvas,
+  savedTime,
   splitLines,
   textEdits,
   threeWayMerge
 } from '@mycel/shared'
 import * as e2e from '@mycel/shared/crypto'
 import { hashWasmArgon2id } from '../src/account/argon2.js'
+import { AttachmentIndex } from '../src/sync/AttachmentIndex.js'
 import { Replay } from '../src/history/RoomHistory.js'
 import { additiveEdits, baselessMerge, reconcile } from '../src/sync/Reconciler.js'
 import { idsAt, linksIn, linksNear, touchedBy, touches } from '../src/share/links.js'
@@ -1799,6 +1803,74 @@ async function rejects(task: () => Promise<unknown>): Promise<boolean> {
   const both2 = mergeCanvas(base, canvas([card('a', 'alpha'), card('b', 'beta', 300), card('n', 'same new')]), canvas([card('a', 'alpha'), card('b', 'beta', 300), card('n', 'same new, other')]), later)
   const both2Card = (JSON.parse(both2?.text ?? '{}') as { nodes?: Node[] }).nodes?.[2]
   check(both2Card?.text === 'same new\nsame new, other' && both2?.conflicts === 1, 'the same id added on both sides: merged without a base, both texts kept, as a conflict (1.1.5)', both2)
+
+  // --- a canvas merged again and again (1.1.12) ---
+  const lines = canvas([card('a', 'one'), card('b', 'beta', 300)])
+  const kept = mergeCanvas(lines, canvas([card('a', 'one, mine'), card('b', 'beta', 300)]), canvas([card('a', 'one, theirs'), card('b', 'beta', 300)]), later)
+  const again = mergeCanvas(lines, kept?.text ?? '', canvas([card('a', 'one, theirs'), card('b', 'beta', 300)]), later)
+  check(kept?.conflicts === 1 && again?.text === kept.text && again.conflicts === 0, 'merged once more with a side it holds already: no line comes twice, and nobody is told again', again)
+
+  check(sameCanvas(canvas([card('a', 'x'), card('b', 'y')]), JSON.stringify({ edges: [], nodes: [card('b', 'y'), card('a', 'x')] })), 'the same cards in another order, written another way: the same canvas')
+  check(!sameCanvas(canvas([card('a', 'x')]), canvas([card('a', 'x', 1)])) && !sameCanvas(canvas([card('a', 'x')]), canvas([])) && !sameCanvas('{ no', '{}'), 'a card moved, one missing, no canvas at all: not the same')
+  check(
+    savedTime({ hash: 'h', updatedAt: 9, saved: { hash: 'h', at: 5 } }) === 5 &&
+      savedTime({ hash: 'new', updatedAt: 9, saved: { hash: 'h', at: 5 } }) === 9 &&
+      savedTime({ hash: 'h', updatedAt: 9, saved: { hash: 'h', at: Number.NaN } }) === 0,
+    "when a canvas was saved: its writer's word for this very content, else when the entry was written; no time at all counts as the earliest"
+  )
+
+  // Which version an open view was made from when it saved.
+  const v0 = canvas([card('a', 'one'), card('b', 'beta', 300)])
+  const v1 = canvas([card('a', 'one'), card('b', 'beta', 300), card('c', 'added there')])
+  const v2 = canvas([card('a', 'one two'), card('b', 'beta', 300), card('c', 'added there')])
+  check(canvasShown([v0, v1], canvas([card('a', 'one'), card('b', 'beta', 300), card('m', 'mine')])) === 0, "a card the other device added is missing: made from the version before it")
+  check(canvasShown([v0, v1], canvas([card('a', 'one'), card('b', 'beta', 300), card('c', 'added there'), card('m', 'mine')])) === 1, 'the card is there: made from the version that brought it')
+  check(canvasShown([v0, v1, v2], canvas([card('a', 'one'), card('b', 'beta', 777), card('c', 'added there')])) === 1, 'the newest change is missing, the one before is there: made from the version in between')
+  check(canvasShown([v1, v2], canvas([card('a', 'one two three'), card('b', 'beta', 300), card('c', 'added there')])) === 1, 'a text written on from what the other device wrote: made from that')
+  check(canvasShown([v1, v2], canvas([card('a', 'one, mine'), card('b', 'beta', 300), card('c', 'added there')])) === 0, 'the same text changed another way: made from the version before')
+  check(canvasShown([v0, v1], '{ no') === 0 && canvasShown(['{ no', v1], v1) === 0, 'what is no canvas tells nothing: the oldest')
+}
+
+// --- the version two canvases are merged against (1.1.12) ---
+{
+  const device = (from?: Y.Doc): { doc: Y.Doc; index: AttachmentIndex } => {
+    const doc = new Y.Doc()
+    if (from) Y.applyUpdate(doc, Y.encodeStateAsUpdate(from))
+    return { doc, index: new AttachmentIndex(doc, (path, generation) => Promise.resolve(`${path}#${generation}`)) }
+  }
+  const exchange = (a: Y.Doc, b: Y.Doc): void => {
+    Y.applyUpdate(a, Y.encodeStateAsUpdate(b))
+    Y.applyUpdate(b, Y.encodeStateAsUpdate(a))
+  }
+  const A = device()
+  const id = await A.index.add('plan.canvas', 'h0', 1)
+  const B = device(A.doc)
+  // Both write at the same moment, A twice: one entry stays.
+  A.index.setContent(id, 'a1', 1)
+  A.index.setContent(id, 'a2', 1)
+  B.index.setContent(id, 'b1', 1)
+  exchange(A.doc, B.doc)
+  const aLost = A.index.entry(id)?.hash === 'b1'
+  const [loser, own, parent] = aLost ? [A, 'a2', 'a1'] : [B, 'b1', 'h0']
+  check(A.index.entry(id)?.hash === B.index.entry(id)?.hash, 'two entries written at the same moment: both devices have the same one after')
+  check(loser.index.mergeBases(id, own, [parent])[0] === 'h0', 'the one whose entry is gone merges against what both had, not against its own version nobody else ever had', loser.index.mergeBases(id, own, [parent]))
+  check(!loser.index.replaced(id, own), 'its version was replaced by nobody who knew it')
+  loser.index.recordLost(id, own, 1, 1, [parent])
+  check(!loser.index.replaced(id, own), 'nor once it is recorded as lost')
+  const stands = loser.index.entry(id)?.hash as string
+  loser.index.setMerged(id, 'merged', 2, 5, { hash: 'more', size: 1, since: 1, from: [own] })
+  const merged = loser.index.entry(id)
+  check(merged?.prev === stands && merged.merged === 'more' && merged.saved?.hash === 'merged' && merged.saved.at === 5, 'a merge names both it was made from, and the later time of the two', merged)
+  check(loser.index.replaced(id, own) && loser.index.mergeBases(id, own, [parent])[0] === own, 'what was made from the lost version holds it from then on')
+  loser.index.setContent(id, 'next', 1, Date.now() + 60_000)
+  const next = loser.index.entry(id)
+  check(next?.merged === undefined && (next?.saved?.at ?? 0) <= Date.now(), 'an edit after it names only what it replaced, and no time to come', next)
+
+  // Records of before 1.1.12 name nothing they were made from.
+  const old = device()
+  old.doc.getMap('attachments').set('f', { path: 'old.canvas', hash: 'x2', size: 1, updatedAt: 2 })
+  old.doc.getMap('versions').set('f:x1', { fileId: 'f', hash: 'x1', size: 1, since: 1, at: 2 })
+  check(old.index.mergeBases('f', 'x1', []).join() === 'x1' && old.index.mergeBases('f', 'x9', []).length === 0, 'an older record is still one to merge against, an unknown version none')
 }
 
 console.log(failures.length === 0 ? '\nALL PASS' : `\n${failures.length} FAILED: ${failures.join(', ')}`)

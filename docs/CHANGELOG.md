@@ -8,6 +8,20 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.12** (2026-12-28, branch `fix/canvas-sooner`) - **A canvas on two devices at once** (the user: closer to live than it
+  is; `docs/PHASE4.md`, "Two devices drawing at the same time").
+  - **Sent 0.2 s after Obsidian saved it**, not 2 s. Obsidian's own two seconds before it saves stay.
+  - **One canvas instead of two files** when both devices save at the same moment, one of them saves twice before it hears of the
+    other, or an open canvas saves over the version that just came in: merged against the last version both were made from.
+  - **The later change is the one made later** - by when the canvas was saved, not when it was sent: a device back after
+    hours won with a move older than the other's, and renaming the canvas counted as changing it.
+  - **A card could go missing**: a canvas saved over the other device's version and sent only seconds later, the network
+    slow or away, counted as an edit of that version, and its new cards as deleted.
+  - Lines both devices have in a card come once, however often it is merged.
+  - **Checked by** `test:canvas` (new, eleven cases; run against 1.1.11's code first: seven of its checks failed, one of
+    them with a card gone) with two devices changing three canvases at random over a slowed network - 72 canvases in 24 runs of its `chaos`, no card lost, no second file -; new checks in
+    `test:merge`. `test:vault`'s check that an open view's save keeps a second file is made with a drawing now, a canvas
+    being merged.
 - **1.1.11** (2026-12-25, branch `feat/fsguard`) - **The two servers touch files through a guard** (the user: fsguard,
   their own library, in place of Node's file calls). A path built wrong - from an id, a name in a vault, a setting left
   empty - fails now instead of reading, writing or deleting somewhere else on the machine. The plugin is the same as

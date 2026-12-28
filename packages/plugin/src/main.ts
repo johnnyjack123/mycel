@@ -119,6 +119,8 @@ const STORAGE_AGAIN_MS = 2 * 60 * 1000
 const MB = 1024 * 1024
 // Programs write a file in pieces; it is taken in once it stayed unchanged this long.
 const ATTACHMENT_SETTLE_MS = 2_000
+// A canvas is written by Obsidian, in one go. Any wait at all only takes two saves right after each other as one.
+const CANVAS_SETTLE_MS = 200
 // How often attachments are compared against what was last agreed, for changes no event reported.
 const ATTACHMENT_RESCAN_MS = 60_000
 // A version current for less than this keeps no content once the trash is emptied.
@@ -848,6 +850,7 @@ export default class MycelPlugin extends Plugin {
       excludeGlobs: this.shared().excludeGlobs,
       downloadLimitBytes: limit < 0 ? null : Math.round(limit * MB),
       settleMs: ATTACHMENT_SETTLE_MS,
+      canvasSettleMs: CANVAS_SETTLE_MS,
       rescanMs: ATTACHMENT_RESCAN_MS,
       minVersionAgeMs: ATTACHMENT_MIN_VERSION_AGE_MS
     }

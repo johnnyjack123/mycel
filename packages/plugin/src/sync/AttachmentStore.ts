@@ -1,6 +1,6 @@
 import { TFile, getLinkpath, type App } from 'obsidian'
 import { Notice } from '../notices.js'
-import { isCanvasPath, mergeCanvas, pathKey, type AttachmentEntry, type AttachmentVersion, type SharedAttachment } from '@mycel/shared'
+import { canvasShown, isCanvasPath, mergeCanvas, pathKey, sameCanvas, savedTime, type AttachmentEntry, type AttachmentVersion, type SharedAttachment } from '@mycel/shared'
 import { contentHash, type Bytes } from '@mycel/shared/crypto'
 import { ApiError } from '../account/api.js'
 import type { AttachmentIndex, SharedBase } from './AttachmentIndex.js'
@@ -8,7 +8,7 @@ import { BlobMissing, type Blobs } from './Blobs.js'
 import { matchesGlob } from './glob.js'
 import { besides, renameInRounds } from './renames.js'
 import { vaultFind, vaultHolds } from './vaultPaths.js'
-import type { StateStore } from './StateStore.js'
+import type { AttachmentState, StateStore } from './StateStore.js'
 import type { EmptyReads } from './EmptyReads.js'
 import { log } from '../log.js'
 
@@ -34,6 +34,8 @@ export interface AttachmentOptions {
   downloadLimitBytes: number | null
   /** How long a file must stay unchanged before it is taken in: programs write in pieces. */
   settleMs: number
+  /** The same for a canvas, which Obsidian writes in one go: someone may be watching it on another device. */
+  canvasSettleMs: number
   /** How often the vault is compared against what was last agreed, for changes no event reported. */
   rescanMs: number
   /**
@@ -97,6 +99,26 @@ interface Read {
   data: Bytes
   hash: string
   stat: Stat
+}
+
+/** What an entry's content was made from: one version, or two that were merged. */
+function madeFrom(entry: AttachmentEntry): string[] {
+  return [entry.prev, entry.merged].filter((parent) => parent !== undefined)
+}
+
+/** A file this device wrote another device's version into. */
+interface Written {
+  at: number
+  /** Of a canvas open here: what the file held in the last moments, the oldest first, and until when; the last is what it holds. */
+  versions: Array<{ hash: string; data: Bytes; until: number | null }>
+  /**
+   * Saved here within `STALE_SAVE_MS`, and not taken in yet. On a slow network, or with none, that can take far longer
+   * than those seconds, and what was saved over the other device's version then counted as an edit of it: its cards
+   * were gone as if deleted here.
+   */
+  saved: boolean
+  /** Its view put back exactly what it held before, and was written over once more. */
+  putBack: boolean
 }
 
 // Fewer than notes: each one can be a large file in memory.
@@ -196,8 +218,10 @@ export class AttachmentStore {
   /** Renames and deletes that happened before the index arrived. */
   private readonly early: Array<() => Promise<void>> = []
   private readonly transfers: Transfers = { uploads: 0, downloads: 0 }
-  /** fileId -> when this device last wrote another device's version into the file. */
-  private readonly written = new Map<string, number>()
+  /** By file: what this device wrote over just now, taking another device's version - see `staleSave`. */
+  private readonly written = new Map<string, Written>()
+  /** Files being written over right now, by path: the event of that is no save made here. */
+  private readonly overwriting = new Set<string>()
   /** Files left on the server for another file's name but for its case - said once each. */
   private readonly clashed = new Set<string>()
   /** Files being created from the server, by `pathKey`. */
@@ -381,8 +405,18 @@ export class AttachmentStore {
    * that content was read or written - not the one it has by now, which may
    * belong to a newer save.
    */
-  private agree(fileId: string, path: string, stat: Stat, hash: string): void {
-    this.state.setAttachment(fileId, { path, mtime: stat.mtime, size: stat.size, hash })
+  private agree(fileId: string, path: string, stat: Stat, hash: string, from?: string[]): void {
+    const state: AttachmentState = { path, mtime: stat.mtime, size: stat.size, hash }
+    if (isCanvasPath(path)) {
+      const entry = this.index.entry(fileId)
+      const made = from ?? (entry?.hash === hash ? madeFrom(entry) : [])
+      if (made.length > 0) state.from = made
+      // Of two entries written at the same moment one is gone: a version that was only ever in that one is known here
+      // alone, and what is made from it could no longer be told to come from what both devices had.
+      const before = this.state.attachment(fileId)
+      if (before && before.hash !== hash && before.size >= 0) this.index.recordLost(fileId, before.hash, before.size, before.mtime, before.from ?? [])
+    }
+    this.state.setAttachment(fileId, state)
   }
 
   /** Where a file that reads as empty though it held content is held (invariant 37). */
@@ -574,6 +608,13 @@ export class AttachmentStore {
 
   onModify(file: TFile): void {
     this.overwritten.add(file.path)
+    const fileId = this.state.attachmentAt(file.path) ?? ''
+    const [written, known] = [this.written.get(fileId), this.state.attachment(fileId)]
+    if (written && Date.now() - written.at < STALE_SAVE_MS && this.isOpen(file) && !this.overwriting.has(file.path)) {
+      written.saved = true
+      const oldest = written.versions[0]?.hash
+      if (known && oldest !== undefined && known.over === undefined) this.state.setAttachment(fileId, { ...known, over: oldest })
+    }
     this.settle(file)
   }
 
@@ -593,7 +634,7 @@ export class AttachmentStore {
       window.setTimeout(() => {
         this.settling.delete(path)
         void this.syncLocal(file, true).catch((error: unknown) => this.failed(error))
-      }, this.options.settleMs)
+      }, isCanvasPath(path) ? this.options.canvasSettleMs : this.options.settleMs)
     )
   }
 
@@ -650,6 +691,9 @@ export class AttachmentStore {
         return
       }
     } else if (entry?.hash === hash) {
+      // What this device wrote itself, read again: nothing was saved over it.
+      const written = this.written.get(fileId)
+      if (written) written.saved = false
       this.agree(fileId, path, read.stat, hash)
       return
     } else if (entry && unchanged) {
@@ -687,11 +731,15 @@ export class AttachmentStore {
       return
     }
     if (base !== null && entry.hash === base) {
-      if (this.staleSave(fileId, file)) {
-        await this.keepTheirsAside(fileId, file, read, entry)
+      const written = this.staleSave(fileId, file)
+      const from = written ? this.shownBy(written, read) : (known?.over ?? base)
+      // Made from the other device's version after all, as a canvas's cards tell (1.1.12), it is an edit like any other.
+      if (from !== base) {
+        await this.settleStale(fileId, file, read, entry, from)
         return
       }
-      this.index.setContent(fileId, hash, data.length)
+      this.written.delete(fileId)
+      this.index.setContent(fileId, hash, data.length, read.stat.mtime)
       this.agree(fileId, path, read.stat, hash)
       log.debug(`${path}: changed here, ${data.length} bytes`)
       return
@@ -721,11 +769,32 @@ export class AttachmentStore {
     return candidate
   }
 
-  /** Writes another device's version into a file, remembering when - see `staleSave`. */
-  private async overwrite(fileId: string, file: TFile, data: Bytes, hash: string): Promise<void> {
-    await this.app.vault.modifyBinary(file, buffer(data))
-    this.written.set(fileId, Date.now())
-    this.agree(fileId, file.path, { mtime: file.stat.mtime, size: data.length }, hash)
+  /**
+   * Writes another device's version into a file, remembering when, and of a canvas what it held and holds now - see
+   * `staleSave`. `was`: what the file held; `from`: what the version was made from, which the index may no longer say by
+   * the time the file is written.
+   */
+  private async overwrite(fileId: string, file: TFile, data: Bytes, hash: string, was: Read | null, from: string[]): Promise<void> {
+    this.overwriting.add(file.path)
+    try {
+      await this.app.vault.modifyBinary(file, buffer(data))
+    } finally {
+      this.overwriting.delete(file.path)
+    }
+    const now = Date.now()
+    const canvas = isCanvasPath(file.path)
+    const before = this.written.get(fileId)
+    const lately = before !== undefined && (before.saved || now - before.at < STALE_SAVE_MS)
+    const written: Written = { at: now, versions: [], saved: false, putBack: lately && before.putBack }
+    if (was && canvas) {
+      // Whatever the view may still show: it can lag by more than one version.
+      const recent = (before?.versions ?? []).filter((version) => (before?.saved || now - (version.until ?? now) < STALE_SAVE_MS) && version.hash !== was.hash)
+      written.versions = [...recent, { hash: was.hash, data: was.data, until: now }, { hash, data, until: null }]
+    }
+    // Opened only later, a view shows what the file holds then: what it saves is an edit of that.
+    if (canvas && !this.isOpen(file)) this.written.delete(fileId)
+    else this.written.set(fileId, written)
+    this.agree(fileId, file.path, { mtime: file.stat.mtime, size: data.length }, hash, from)
   }
 
   /**
@@ -742,7 +811,10 @@ export class AttachmentStore {
       this.settle(file)
       return
     }
-    if (await this.mergeCanvasInto(fileId, file, read, entry, theirs)) return
+    const known = this.state.attachment(fileId)
+    const written = this.staleSave(fileId, file)
+    const from = (written ? this.shownBy(written, read) : known?.over) ?? known?.hash
+    if (from !== undefined && (await this.mergeCanvasInto(fileId, file, read, entry, theirs, from))) return
     const copyPath = this.freeConflictPath(file.path, new Date())
     const copy = await this.app.vault.createBinary(copyPath, buffer(read.data))
     const copyId = await this.index.add(copyPath, read.hash, read.data.length)
@@ -754,34 +826,37 @@ export class AttachmentStore {
       this.settle(file)
       return
     }
-    await this.overwrite(fileId, file, theirs, entry.hash)
+    await this.overwrite(fileId, file, theirs, entry.hash, read, madeFrom(entry))
     log.error(`${file.path}: two versions kept - changed here and elsewhere; this device's version is ${copyPath}`)
     new Notice(`${file.name} was changed here and on another device. Both are kept: this device's version is ${nameOf(copyPath)}.`, 12_000)
   }
 
   /**
-   * A canvas changed here and elsewhere, merged card by card against the version both last agreed on (`mergeCanvas`,
-   * the user's rules): the merge takes the file and the index, and both versions it was made from stay in the file's
-   * version history. False when there is nothing to merge by - the agreed version cannot be had, or a side is no
-   * canvas -: both are kept as two files then, as every other file is.
+   * A canvas changed here and elsewhere, merged card by card (`mergeCanvas`, the user's rules) against the last version
+   * both were made from (`AttachmentIndex.mergeBases`): the merge takes the file and the index, and both versions it was
+   * made from stay in the file's version history. `from`: the version this device's was made from. False when there is
+   * nothing to merge by - no such version can be had, or a side is no canvas -: both are kept as two files then, as
+   * every other file is.
    */
-  private async mergeCanvasInto(fileId: string, file: TFile, read: Read, entry: AttachmentEntry, theirs: Bytes): Promise<boolean> {
-    const base = this.state.attachment(fileId)?.hash ?? null
-    if (file.extension !== 'canvas' || base === null || base === read.hash || base === entry.hash) return false
-    let texts: [string, string, string]
-    try {
-      const decode = new TextDecoder('utf-8', { fatal: true })
-      texts = [decode.decode(await this.download(base)), decode.decode(read.data), decode.decode(theirs)]
-    } catch (error) {
-      log.warn(`${file.path}: changed here and elsewhere, and the version both agreed on cannot be read - both are kept`, error)
+  private async mergeCanvasInto(fileId: string, file: TFile, read: Read, entry: AttachmentEntry, theirs: Bytes, from: string): Promise<boolean> {
+    if (!isCanvasPath(file.path)) return false
+    const known = this.state.attachment(fileId)
+    const before = known?.hash === from ? (known.from ?? []) : []
+    const base = await this.canvasBase(file.path, this.index.mergeBases(fileId, from, before))
+    if (base === null) {
+      log.warn(`${file.path}: changed here and elsewhere, and no version both were made from can be read - both are kept`)
       return false
     }
-    const result = mergeCanvas(texts[0], texts[1], texts[2], { mineAt: read.stat.mtime, theirsAt: entry.updatedAt })
-    if (!result) {
+    const [here, there] = [utf8(read.data), utf8(theirs)]
+    const [mineAt, theirsAt] = [read.stat.mtime, savedTime(entry)]
+    const result = here !== null && there !== null ? mergeCanvas(base, here, there, { mineAt, theirsAt }) : null
+    if (!result || here === null || there === null) {
       log.warn(`${file.path}: changed here and elsewhere, and one of them is no canvas this can merge - both are kept`)
       return false
     }
-    const data = new TextEncoder().encode(result.text)
+    // Nothing the merge added to one of the two: that one as it is. Written anew, an open canvas would be read again
+    // for nothing, and two devices merging the same would go on replacing each other's order of the cards.
+    const data = sameCanvas(result.text, there) ? theirs : sameCanvas(result.text, here) ? read.data : new TextEncoder().encode(result.text)
     const hash = await contentHash(data)
     // The index names only what the server holds (invariant 23).
     await this.upload(data, hash)
@@ -790,9 +865,17 @@ export class AttachmentStore {
       this.settle(file)
       return true
     }
-    if (hash === read.hash) this.agree(fileId, file.path, read.stat, hash)
-    else await this.overwrite(fileId, file, data, hash)
-    this.index.setMerged(fileId, hash, data.length, { hash: read.hash, size: read.data.length, since: read.stat.mtime })
+    const parents = hash === entry.hash ? madeFrom(entry) : [entry.hash, ...(hash === read.hash ? [] : [read.hash])]
+    if (hash === read.hash) {
+      this.agree(fileId, file.path, read.stat, hash, parents)
+      this.written.delete(fileId)
+    } else await this.overwrite(fileId, file, data, hash, read, parents)
+    this.index.setMerged(fileId, hash, data.length, Math.max(mineAt, theirsAt), {
+      hash: read.hash,
+      size: read.data.length,
+      since: read.stat.mtime,
+      from: from === read.hash ? before : [from]
+    })
     if (result.conflicts > 0) {
       log.error(`${file.path}: changed here and elsewhere, merged; ${result.conflicts} card(s) changed in the same lines on both keep both versions of those lines`)
       new Notice(
@@ -803,14 +886,56 @@ export class AttachmentStore {
     return true
   }
 
+  /** The first of these versions the server still has, as text. One it cannot be asked for now is no reason to take an older one. */
+  private async canvasBase(path: string, versions: string[]): Promise<string | null> {
+    for (const hash of versions) {
+      try {
+        const text = utf8(await this.download(hash))
+        if (text !== null) return text
+      } catch (error) {
+        if (error instanceof ApiError) throw error
+        log.info(`${path}: a version both were made from cannot be had (${error instanceof Error ? error.message : String(error)})`)
+      }
+    }
+    return null
+  }
+
   /**
    * A view showing the file saved what it held, just after another device's
    * version was written into it - that version would be gone without anyone
    * having seen it.
    */
-  private staleSave(fileId: string, file: TFile): boolean {
-    const at = this.written.get(fileId)
-    return at !== undefined && Date.now() - at < STALE_SAVE_MS && this.isOpen(file)
+  private staleSave(fileId: string, file: TFile): Written | null {
+    const written = this.written.get(fileId)
+    return written && (written.saved || (Date.now() - written.at < STALE_SAVE_MS && this.isOpen(file))) ? written : null
+  }
+
+  /** The version of a canvas an open view was made from when it saved what was read (`canvasShown`); undefined for any other file. */
+  private shownBy(written: Written, read: Read): string | undefined {
+    const texts = written.versions.map((version) => utf8(version.data) ?? '')
+    const saved = utf8(read.data)
+    return texts.length === 0 || saved === null ? undefined : written.versions[canvasShown(texts, saved)]?.hash
+  }
+
+  /**
+   * What an open view saved over another device's version, written into the file moments before (`staleSave`): a canvas
+   * is merged with the version it was saved over (1.1.12), `from` being what the view was made from; any other file is
+   * kept twice. So is a canvas whose view puts back exactly what it held a second time: merged again and again, the two
+   * would go on for ever.
+   */
+  private async settleStale(fileId: string, file: TFile, read: Read, entry: AttachmentEntry, from: string | undefined): Promise<void> {
+    const same = from === read.hash
+    const written = this.written.get(fileId)
+    if (from !== undefined && !(same && written?.putBack)) {
+      const theirs = await this.download(entry.hash)
+      if (!(await this.stillHolds(file, read))) {
+        this.settle(file)
+        return
+      }
+      if (written) written.putBack = same
+      if (await this.mergeCanvasInto(fileId, file, read, entry, theirs, from)) return
+    }
+    await this.keepTheirsAside(fileId, file, read, entry)
   }
 
   /**
@@ -828,7 +953,7 @@ export class AttachmentStore {
     const copy = await this.app.vault.createBinary(copyPath, buffer(theirs))
     const copyId = await this.index.add(copyPath, entry.hash, theirs.length)
     this.agree(copyId, copyPath, { mtime: copy.stat.mtime, size: theirs.length }, entry.hash)
-    this.index.setContent(fileId, read.hash, read.data.length)
+    this.index.setContent(fileId, read.hash, read.data.length, read.stat.mtime)
     this.agree(fileId, file.path, read.stat, read.hash)
     this.written.delete(fileId)
     this.created(copyId, copyPath)
@@ -853,7 +978,7 @@ export class AttachmentStore {
     try {
       return await this.guarded(fileId, entry.size, async () => {
         if (this.stopped || !this.exists(file)) return false
-        await this.overwrite(fileId, file, await this.download(entry.hash), entry.hash)
+        await this.overwrite(fileId, file, await this.download(entry.hash), entry.hash, null, madeFrom(entry))
         log.info(`${path}: took the server's version, ${entry.size} bytes`)
         return true
       })
@@ -888,7 +1013,7 @@ export class AttachmentStore {
       this.settle(file)
       return
     }
-    await this.overwrite(fileId, file, data, entry.hash)
+    await this.overwrite(fileId, file, data, entry.hash, read, madeFrom(entry))
     log.info(`${file.path}: changed on another device, ${data.length} bytes`)
   }
 
@@ -1509,7 +1634,7 @@ export class AttachmentStore {
       await this.copyIn(source, room)
       // Another device of the account may have changed it while this copied.
       if (!replaces()) return false
-      this.index.setContent(fileId, source.hash, source.size)
+      this.index.setContent(fileId, source.hash, source.size, savedTime(source))
       return true
     })
   }
@@ -1530,7 +1655,7 @@ export class AttachmentStore {
       await this.copyIn(source, room)
       const copyPath = this.freeConflictPath(current.path, new Date())
       const copyId = await this.index.add(copyPath, current.hash, current.size)
-      this.index.setContent(fileId, source.hash, source.size)
+      this.index.setContent(fileId, source.hash, source.size, savedTime(source))
       this.created(copyId, copyPath)
       log.error(`${current.path}: two versions kept - changed here and in a shared note; this vault's version is ${copyPath}`)
       return copyPath
@@ -1578,9 +1703,8 @@ export class AttachmentStore {
         return { kind: 'cannot' }
       }
       const [was, here, there] = [utf8(baseData), utf8(mineData), utf8(theirsData)]
-      // Someone else's word, as the rest of the list's entry: a time that is none counts as the earliest.
-      const theirsAt = typeof source.updatedAt === 'number' && Number.isFinite(source.updatedAt) ? source.updatedAt : 0
-      const result = was !== null && here !== null && there !== null ? mergeCanvas(was, here, there, { mineAt: entry.updatedAt, theirsAt }) : null
+      const [mineAt, theirsAt] = [savedTime(entry), savedTime(source)]
+      const result = was !== null && here !== null && there !== null ? mergeCanvas(was, here, there, { mineAt, theirsAt }) : null
       if (!result) {
         log.warn(`${entry.path}: changed here and in a share, and one of them is no canvas this can merge - both are kept`)
         return { kind: 'cannot' }
@@ -1590,7 +1714,7 @@ export class AttachmentStore {
       if (!(await this.blobs.keep(hash))) await this.upload(data, hash)
       // Changed here meanwhile, on another device of the account: the next pass weighs that.
       if (!holds()) return { kind: 'moved' }
-      this.index.setMerged(fileId, hash, data.length, { hash: source.hash, size: theirsData.length, since: theirsAt })
+      this.index.setMerged(fileId, hash, data.length, Math.max(mineAt, theirsAt), { hash: source.hash, size: theirsData.length, since: theirsAt })
       if (result.conflicts > 0) {
         log.error(`${entry.path}: changed here and in a share, merged; ${result.conflicts} card(s) changed in the same lines on both keep both versions of those lines`)
       } else log.info(`${entry.path}: changed here and in a share, merged card by card`)
@@ -1704,7 +1828,7 @@ export class AttachmentStore {
       // version first, so the restore replaces nothing that is not kept.
       if (read.hash !== this.index.entry(fileId)?.hash) {
         await this.upload(read.data, read.hash)
-        this.index.setContent(fileId, read.hash, read.data.length)
+        this.index.setContent(fileId, read.hash, read.data.length, read.stat.mtime)
       }
       const data = await this.download(hash)
       if (!(await this.stillHolds(file, read))) throw new Error('The file changed meanwhile; try again.')
@@ -1775,7 +1899,7 @@ export class AttachmentStore {
         const read = await this.read(file)
         if (!read) throw new Error(`${entry.path} is being written; try again in a moment`)
         if (!(await this.blobs.keep(read.hash))) await this.upload(read.data, read.hash)
-        if (read.hash !== entry.hash) this.index.setContent(fileId, read.hash, read.data.length)
+        if (read.hash !== entry.hash) this.index.setContent(fileId, read.hash, read.data.length, read.stat.mtime)
         if (!(await this.stillHolds(file, read))) throw new Error(`${entry.path} changed meanwhile; try again`)
       }
       this.index.markDeleted(fileId)

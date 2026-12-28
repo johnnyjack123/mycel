@@ -492,15 +492,49 @@ changed here and on another device since both last agreed (`AttachmentStore.conf
   it stays;
 - a card's text changed on both sides: the notes' merge (`threeWayMerge`, no markers); only the same line changed two
   ways keeps both lines, one under the other, inside the card, with a notice;
-- any other field changed two ways - a card moved, resized or coloured on both devices -: the later change, by the
-  file's time here and the index's time of the other version;
+- any other field changed two ways - a card moved, resized or coloured on both devices -: the later change, by when
+  each version was saved (1.1.12, below);
 - fields of other plugins kept as they are, this device's order of the cards (which lies on top), tabs as Obsidian
   writes them.
 The merge is uploaded, written into the file and named in the index with the other device's version as what it
 replaced (`AttachmentIndex.setMerged`): that device takes it as news (invariant 24). Both versions it was made from
 stay in the file's version history. No agreed version, one that cannot be had, or a side that is no canvas this can
-read (not JSON, a card without an id of its own): two files, as before. So, still, a view saving what it held over
-another device's version (`keepTheirsAside`).
+read (not JSON, a card without an id of its own): two files, as before.
+
+## Two devices drawing at the same time (1.1.12)
+
+The user's wish (2026-12-28): a canvas closer to live. It stays a file, saved whole by Obsidian and sent whole - about
+two seconds after a change, which are Obsidian's own. What was ours is gone: a canvas is sent 0.2 s after it was saved
+(`canvasSettleMs`), not 2 s; the wait is for programs that write a file in pieces, which Obsidian does not. Sent that
+soon, two devices meet far more often, and what met ended as a second file or, once, without a card. So:
+
+- **When it was saved** (`saved: { hash, at }` on an entry, `savedTime`) decides the later change, not when it was
+  sent: a device that came back late won with a move made an hour before the other's, and a rename counted as a
+  change. It names its content, as an older plugin puts a new content into the entry and leaves the rest standing; without
+  it the entry's time counts, as before. A shared note's and folder's list carries it too (someone else's clock, as before).
+- **What a version was made from** is kept: `prev`, and `merged` for the other side of a merge, on the entry and on the
+  version records. Two devices saving at the same moment write the index entry both, and a `Y.Map` keeps one: the
+  device whose entry is gone took its own version for the one both had agreed on, and kept two files. The base is now the
+  last version both were made from (`AttachmentIndex.mergeBases`) - the next older when its content is gone. A version that was in the
+  index only until such a write is recorded by its device (`recordLost`, `lost`), so what is made from it can be traced,
+  but was *replaced* by nobody who knew it (invariant 24) unless the entry was made from it. A device keeps the parents
+  of what its file holds (`AttachmentState.from`), for a restart in between.
+- **An open view that saves over the other device's version** just written into the file (`staleSave`) is merged with it,
+  not kept twice. What the view was made from its cards tell (`canvasShown`): a card or edge just as one of
+  the last versions brought it means that version or a later one; beyond that, the version whose changes the save has. It is
+  a stale save only if that is not the newest. The device writes down that such a save is waiting
+  (`AttachmentState.over`): on a slow network, or with none and a restart, it was taken in after the five seconds
+  such a save is looked for, as an edit of the other device's version - whose cards were gone as if deleted here.
+  A view that puts back exactly what it held a second time in a row gets two files: merging would go on for ever.
+- **A line both sides have stands once** in a card whose same line both changed (`once` in `threeWayMerge`, the canvas
+  only): merged every few seconds, a card's text grew by its own lines every time. When one side holds all the other
+  says, nobody is told of a conflict.
+- **A merge that adds nothing to one side is that side**, byte for byte: written anew, two devices merging the same went
+  on replacing each other's order of the cards.
+
+`test:canvas` has a case for each, and `chaos`: two devices adding, moving, writing in and deleting cards on three canvases, their
+views saving late, over a network with a delay. No card may be gone that nobody deleted, no line come twice, no second
+file appear. `MYCEL_CANVAS_SEED` runs others.
 
 ## A shared canvas merged (1.1.6)
 
@@ -528,7 +562,7 @@ the list's version as the one it replaced, which the other side then takes as ne
 stays in their vault, as a reader's change does, and the next version is merged into it again. Two devices of one
 account merging at once make the same file: the same three versions and times give the same merge; merged from the two
 sides, they differ, and are merged once more as above. The later of two
-changes to one field is decided by the times the versions name - someone else's clock, which the user accepted
+changes to one field is decided by the times the versions name (since 1.1.12 when they were saved) - someone else's clock, which the user accepted
 (2026-12-19).
 
 What the merge needed of the lists:

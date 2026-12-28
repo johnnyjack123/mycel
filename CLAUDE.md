@@ -718,7 +718,11 @@ and the server holds immutable blobs of its versions:
   versions it came from stay in its version history. A shared note's or folder's canvas
   that this vault and the list both changed is merged too (1.1.6, `mergeShared`), against
   the version both were made from (`mergeBases`), and goes back into the list from whoever
-  may write.
+  may write. Two devices may draw on one at the same time (1.1.12): it is sent 0.2 s after it was saved
+  (`canvasSettleMs`), merged against the last version both were made from (`AttachmentIndex.mergeBases`, by `prev` and
+  `merged` of entries and version records), the later change by when it was saved (`savedTime`), and an open view's
+  save over a version just written is merged by what the view was made from (`canvasShown`) - remembered until it is taken
+  in (`AttachmentState.over`): sent late, it counted as an edit of that version, and its new cards as deleted.
 - Remote renames use `vault.rename` (invariant 22); a remote delete trashes only
   an unchanged file whose content the deleter had seen (invariant 24).
 - A per-device download limit (`attachmentDownloadLimitMb`, 10 MB on a phone)
@@ -1289,6 +1293,7 @@ npm run test:timemachine # the past in one device's files, put back byte for byt
 npm run test:replace   # every key of an account replaced: the vaults and files written anew, the other device, a contact marked unconfirmed on both sides and confirming again with a code made for them, a replacement carried on by another device, then the vault deleted: the contact told, and after its week (`RunningServer.sweep`) keeping every note with what it wrote while unconfirmed — in-process server
 npm run test:join      # a device meeting a vault on the server for the first time: what the comparison finds and what merging will make of it, the copy of the vault, "Not now", the server's version, merging, overwriting the server with this vault, the explorer's marks, a note open in an editor while joining, notes to compare on every device, carrying on after a restart, disconnecting a vault and meeting it again, the local history giving way to its deletion (fake-indexeddb), one Obsidian vault per vault of the server, the server's file limit known before the comparison and raised while a device is connected, the files kept on the device listed, databases the system closed under a device joining and one syncing (fake-indexeddb) — in-process servers
 npm run test:moves     # notes and files moved or deleted while a device was stopped: found by name with how alike, held, kept here or at the server's place (merged three ways), deleted, brought back, "Later", a picture moved, a device joining with its note elsewhere — in-process server
+npm run test:canvas    # a canvas two devices draw on: both away, both saving at the same moment (restarted in between too), a view saving over the other's version (with no network and a restart too), both drawing on for a while, anything at random over a slowed network (`MYCEL_CANVAS_SEED`), and how soon it arrives; `-- <case>` runs one — in-process server
 npm run test:security  # every attack of the audit (docs/AUDIT.md): the server attacked over HTTP and WebSocket, the plugin's paths, links, folders and gate, the backup task — in-process servers
 npm run test:audit2    # every attack of the second audit (docs/AUDIT2.md), a script each, one after another — servers of their own; MYCEL_RESTIC for the backup server's
 npm run test:audit3    # every attack of the third audit (docs/AUDIT3.md), the same way (scripts/test-audit.mjs <N> runs any audit's)

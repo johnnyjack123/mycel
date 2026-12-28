@@ -132,6 +132,7 @@ export class FolderFiles {
       updatedAt: Date.now(),
       by: this.keys.accountId
     }
+    if (entry.saved) listed.saved = entry.saved
     if (prev) listed.prev = prev
     // What it was made from: the version the folder's replaced, the one merged in, what this vault agreed on and what
     // that held.

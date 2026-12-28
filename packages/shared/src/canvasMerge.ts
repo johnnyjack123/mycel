@@ -1,4 +1,5 @@
 import { threeWayMerge } from './diff.js'
+import type { SavedAt } from './types.js'
 
 // Two versions of a canvas, changed on two devices from the one both last agreed on, merged into one (1.1.4; the
 // rules are the user's, 2026-12-19, `docs/PROGRESS.md`): per card and per edge by their `id`, never through a CRDT.
@@ -32,6 +33,15 @@ export interface CanvasSides {
   mineAt: number
   /** When the other device's version was. */
   theirsAt: number
+}
+
+/**
+ * When the content an entry names was saved: as its writer said, or else when the entry was written. Partly someone
+ * else's word in a shared list, so a time that is none counts as the earliest.
+ */
+export function savedTime(entry: { hash: string; updatedAt: number; saved?: SavedAt }): number {
+  const at = entry.saved?.hash === entry.hash ? entry.saved.at : entry.updatedAt
+  return typeof at === 'number' && Number.isFinite(at) ? at : 0
 }
 
 function parse(text: string): Canvas | null {
@@ -103,8 +113,9 @@ function mergeFields(base: Item | undefined, mine: Item, theirs: Item, later: 'm
     else if (same(there, was)) value = here
     else if (textKeys.has(key) && typeof here === 'string' && typeof there === 'string') {
       // As a note's text, both lines one after the other where the same line changed two ways - never in markers,
-      // which a canvas would show as the card's text.
-      const result = threeWayMerge(typeof was === 'string' ? was : '', here, there, { markers: false })
+      // which a canvas would show as the card's text. A line both have stands once: two devices that draw at the same
+      // time merge every few seconds, each time what the last merge kept twice, and a card's text grew with every one.
+      const result = threeWayMerge(typeof was === 'string' ? was : '', here, there, { markers: false, once: true })
       counted.conflicts += result.conflicts
       value = result.text
     } else value = later === 'mine' ? here : there
@@ -211,4 +222,63 @@ export function mergeCanvas(baseText: string | null, mineText: string, theirsTex
     else if (key in rest) merged[key] = rest[key]
   }
   return { text: JSON.stringify(merged, null, indentOf(mineText)), conflicts: counted.conflicts }
+}
+
+/** Whether two canvases hold the same, whatever the order of their cards and how the file is written. */
+export function sameCanvas(aText: string, bText: string): boolean {
+  if (aText === bText) return true
+  const [a, b] = [parse(aText), parse(bText)]
+  if (!a || !b) return false
+  const alike = (list: string): boolean => {
+    const [mine, theirs] = [byId(items(a, list)), byId(items(b, list))]
+    return mine.size === theirs.size && Array.from(mine).every(([id, item]) => same(item, theirs.get(id)))
+  }
+  const rest = (canvas: Canvas): Canvas => Object.fromEntries(Object.entries(canvas).filter(([key]) => key !== 'nodes' && key !== 'edges'))
+  return alike('nodes') && alike('edges') && same(rest(a), rest(b))
+}
+
+/** How many characters differ between what two texts begin and end with alike. */
+function apart(a: string, b: string): number {
+  const most = Math.min(a.length, b.length)
+  let start = 0
+  while (start < most && a[start] === b[start]) start += 1
+  let end = 0
+  while (end < most - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end += 1
+  return a.length + b.length - 2 * (start + end)
+}
+
+/** Whether `saved` was made with everything on screen that `next` changed since `was`. */
+function shows(was: Canvas, next: Canvas, saved: Canvas): boolean {
+  for (const list of ['nodes', 'edges']) {
+    const [before, after, now] = [byId(items(was, list)), byId(items(next, list)), byId(items(saved, list))]
+    for (const [id, item] of after) {
+      const older = before.get(id)
+      if (same(item, older)) continue
+      const here = now.get(id)
+      if (!here) return false
+      if (older && apart(JSON.stringify(here), JSON.stringify(item)) >= apart(JSON.stringify(here), JSON.stringify(older))) return false
+    }
+    for (const id of before.keys()) if (!after.has(id) && now.has(id)) return false
+  }
+  return true
+}
+
+/**
+ * Which of the versions a canvas's file had just now, the oldest first, its open view was made from when it saved
+ * `saved`: the view may not have read yet what another device's change wrote under it. Found by what each version
+ * changed - missing from what was saved, the view never showed it. In doubt the older one: merged against that, nothing
+ * is lost; taken for made from the newer one, what that brought would count as deleted here.
+ */
+export function canvasShown(versions: string[], saved: string): number {
+  const now = parse(saved)
+  const had = versions.map(parse)
+  if (!now || had.some((version) => version === null)) return 0
+  let shown = 0
+  // A card or edge just as one of the versions brought it: the view showed that one, or a later one.
+  for (const list of ['nodes', 'edges']) {
+    const lists = (had as Canvas[]).map((version) => byId(items(version, list)))
+    for (const [id, item] of byId(items(now, list))) shown = Math.max(shown, lists.findIndex((version) => same(version.get(id), item)))
+  }
+  for (let next = shown + 1; next < had.length && shows(had[shown] as Canvas, had[next] as Canvas, now); next += 1) shown = next
+  return shown
 }
