@@ -23,7 +23,10 @@ export interface EditableText {
 export interface MergeOptions {
   /** Wrap genuinely conflicting regions in `<<<<<<<` markers. */
   markers?: boolean
-  /** In such a region, lines both sides have stand once instead of with each side's - for a text merged again and again. */
+  /**
+   * In such a region, lines both sides have stand once instead of with each side's, and no line stands right below itself
+   * that neither side has there twice - for a text merged again and again.
+   */
   once?: boolean
   localLabel?: string
   remoteLabel?: string
@@ -340,6 +343,17 @@ function unitedLines(local: string[], remote: string[]): string {
     .join('')
 }
 
+/**
+ * A merge without a line right below itself that neither side has so: one side changed a line into the very one the other
+ * put below it. Equal lines further apart stay: under two headings, they say two things.
+ */
+function withoutRepeats(merged: string, local: string, remote: string): string {
+  const repeats = new Set([local, remote].flatMap((side) => splitLines(side).filter((line, i, lines) => line === lines[i - 1])))
+  return splitLines(merged)
+    .filter((line, i, lines) => line !== lines[i - 1] || repeats.has(line))
+    .join('')
+}
+
 /** The merge of three texts whose every line ends in its break. */
 function mergeLines(base: string, local: string, remote: string, options: MergeOptions): MergeResult {
   const baseLines = splitLines(base)
@@ -430,5 +444,6 @@ function mergeLines(base: string, local: string, remote: string, options: MergeO
   }
 
   out.push(...baseLines.slice(position))
-  return { text: out.join(''), conflicts }
+  const text = out.join('')
+  return { text: options.once ? withoutRepeats(text, local, remote) : text, conflicts }
 }

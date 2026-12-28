@@ -528,12 +528,13 @@ soon, two devices meet far more often, and what met ended as a second file or, o
   A view that puts back exactly what it held a second time in a row gets two files: merging would go on for ever.
 - **A line both sides have stands once** in a card whose same line both changed (`once` in `threeWayMerge`, the canvas
   only): merged every few seconds, a card's text grew by its own lines every time. When one side holds all the other
-  says, nobody is told of a conflict.
+  says, nobody is told of a conflict. Nor does a line stand right below itself that neither side has so
+  (`withoutRepeats`); equal lines further apart stay, as two people may have meant both.
 - **A merge that adds nothing to one side is that side**, byte for byte: written anew, two devices merging the same went
   on replacing each other's order of the cards.
 
 `test:canvas` has a case for each, and `chaos`: two devices adding, moving, writing in and deleting cards on three canvases, their
-views saving late, over a network with a delay. No card may be gone that nobody deleted, no line come twice, no second
+views saving late, over a network with a delay. No card may be gone that nobody deleted, no card repeat its lines, no second
 file appear. `MYCEL_CANVAS_SEED` runs others.
 
 ## A shared canvas merged (1.1.6)

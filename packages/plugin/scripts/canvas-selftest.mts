@@ -370,8 +370,13 @@ async function chaos(pair: Pair, seed: number): Promise<void> {
   const lost = [...added].filter((id) => !left.has(id) && !deleted.has(id))
   check(lost.length === 0, `chaos ${seed}: no card is gone that nobody deleted`, lost)
   check(files(A, path).length === 1 && files(B, path).length === 1, `chaos ${seed}: and nobody has a second file`, pair.state(path))
-  const twice = canvasCards(A.vault.bytes(path)).filter((card) => new Set(card.text.split('\n')).size < card.text.split('\n').length)
-  check(twice.length === 0, `chaos ${seed}: and no card says a line twice`, twice.map((card) => card.text))
+  // The same line in two places of a card can be two people's (`withoutRepeats`); right below itself, or more often than
+  // the two of them wrote it, it is the merging that repeats itself.
+  const repeats = canvasCards(A.vault.bytes(path)).filter((card) => {
+    const lines = card.text.split('\n')
+    return lines.some((line, i) => line === lines[i - 1] || lines.filter((other) => other === line).length > 2)
+  })
+  check(repeats.length === 0, `chaos ${seed}: and no card repeats its lines`, repeats.map((card) => card.text))
   for (const view of views) view.close()
 }
 const seed = Number(process.env.MYCEL_CANVAS_SEED ?? 590)

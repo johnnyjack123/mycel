@@ -1810,6 +1810,11 @@ async function rejects(task: () => Promise<unknown>): Promise<boolean> {
   const again = mergeCanvas(lines, kept?.text ?? '', canvas([card('a', 'one, theirs'), card('b', 'beta', 300)]), later)
   check(kept?.conflicts === 1 && again?.text === kept.text && again.conflicts === 0, 'merged once more with a side it holds already: no line comes twice, and nobody is told again', again)
 
+  const oneCard = (base: string, mine: string, theirs: string): unknown => merged(canvas([card('a', base)]), canvas([card('a', mine)]), canvas([card('a', theirs)]))?.nodes[0]?.text
+  check(oneCard('x', 'y', 'x\ny') === 'y', 'a line changed here into the very one added below it there: once', oneCard('x', 'y', 'x\ny'))
+  check(oneCard('x', 'x\nx', 'x\nx\nz') === 'x\nx\nz', 'a line someone put there twice stays twice', oneCard('x', 'x\nx', 'x\nx\nz'))
+  check(oneCard('Mon\nTue', 'Mon\nfree\nTue', 'Mon\nTue\nfree') === 'Mon\nfree\nTue\nfree', 'the same line put in two places stays in both', oneCard('Mon\nTue', 'Mon\nfree\nTue', 'Mon\nTue\nfree'))
+
   check(sameCanvas(canvas([card('a', 'x'), card('b', 'y')]), JSON.stringify({ edges: [], nodes: [card('b', 'y'), card('a', 'x')] })), 'the same cards in another order, written another way: the same canvas')
   check(!sameCanvas(canvas([card('a', 'x')]), canvas([card('a', 'x', 1)])) && !sameCanvas(canvas([card('a', 'x')]), canvas([])) && !sameCanvas('{ no', '{}'), 'a card moved, one missing, no canvas at all: not the same')
   check(
