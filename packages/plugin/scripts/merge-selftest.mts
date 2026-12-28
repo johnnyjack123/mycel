@@ -1540,6 +1540,10 @@ async function rejects(task: () => Promise<unknown>): Promise<boolean> {
   check(tried.join() === 'm,o', 'and every other version both were made from after it, to try when the first cannot be had', tried)
   // Two writers' merges of the same two versions, alike but for their cards' order: the reader took in W, then B, and
   // agreed on B; W's writer merged B into W, got W back and put it in made from B.
+  // As it was in CI (2026-12-28): the reader agreed on one writer's merge, and the other writer's was made from `aa`,
+  // which only that merge had taken in.
+  const further = mergeBases({ hash: '3f', parent: '03', holds: ['03', 'aa', '9a'] }, { hash: 'fc', prev: 'aa', holds: ['aa', '03', '9a'] })
+  check(further.join() === 'aa,03,9a', "and after those, what else both hold: the version theirs was made from may never have come here", further)
   const back = mergeBases({ hash: 'B', parent: 'P', holds: ['P', 'O'] }, { hash: 'W', prev: 'B', holds: ['B', 'P'] }, true)
   check(back.join() === 'B', 'a version this file had before is merged against the one its writer made it from', back)
   const older = mergeBases({ hash: 'B', parent: 'P', holds: ['P', 'O'] }, { hash: 'W', prev: 'X', holds: ['B', 'P'] }, true)

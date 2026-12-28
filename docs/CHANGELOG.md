@@ -18,6 +18,8 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
   - **A card could go missing**: a canvas saved over the other device's version and sent only seconds later, the network
     slow or away, counted as an edit of that version, and its new cards as deleted.
   - Lines both devices have in a card come once, however often it is merged.
+  - **Someone who may only read a shared folder** no longer gets a second file when two writers merged its canvas at the same
+    moment and the version one of them started from never reached the reader: an older one both hold will do. Seen once, in CI.
   - **Checked by** `test:canvas` (new, eleven cases; run against 1.1.11's code first: seven of its checks failed, one of
     them with a card gone) with two devices changing three canvases at random over a slowed network - 72 canvases in 24 runs of its `chaos`, no card lost, no second file -; new checks in
     `test:merge`. `test:vault`'s check that an open view's save keeps a second file is made with a drawing now, a canvas

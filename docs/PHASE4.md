@@ -552,7 +552,9 @@ as replaced or held, may never have come here (1.1.7):
   cards and which side's line of a card both changed comes first;
 - the one this vault agreed on, when the list's version names it among those it holds (1.1.7), tried right after the
   first case: a merge of it and someone else's. A reader, who never puts a version in, met two writers' merges one
-  after the other, the second made from the first one's other side, and kept two files - in CI, not in runs here.
+  after the other, the second made from the first one's other side, and kept two files - in CI, not in runs here;
+- whatever else both versions are known to hold (1.1.12), an older one, tried last: that same reader again, whose store had
+  never had the version the second merge was made from.
 Otherwise nobody knows, and both files are kept, as before. A list's version this file had before is merged only against
 the one its writer made it from (1.1.7) - against an older one, what both have would come twice: two writers who merged
 the same two versions each took the other's in again, one got its own back and put it in made from the other's, and a

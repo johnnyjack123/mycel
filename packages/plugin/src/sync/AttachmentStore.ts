@@ -1689,22 +1689,14 @@ export class AttachmentStore {
       await this.copyIn(source, room)
       const [mineData, theirsData] = [await this.download(mine), await this.download(source.hash)]
       // The first version both were made from that this vault's store has: one only named may never have come here.
-      let baseData: Bytes | null = null
-      for (const base of bases) {
-        try {
-          baseData = await this.download(base)
-          break
-        } catch (error) {
-          log.info(`${entry.path}: a version both were made from is not in this vault's store (${error instanceof Error ? error.message : String(error)})`)
-        }
-      }
-      if (baseData === null) {
+      const was = await this.canvasBase(entry.path, bases)
+      if (was === null) {
         log.warn(`${entry.path}: changed here and in a share, and no version both were made from can be had - both are kept`)
         return { kind: 'cannot' }
       }
-      const [was, here, there] = [utf8(baseData), utf8(mineData), utf8(theirsData)]
+      const [here, there] = [utf8(mineData), utf8(theirsData)]
       const [mineAt, theirsAt] = [savedTime(entry), savedTime(source)]
-      const result = was !== null && here !== null && there !== null ? mergeCanvas(was, here, there, { mineAt, theirsAt }) : null
+      const result = here !== null && there !== null ? mergeCanvas(was, here, there, { mineAt, theirsAt }) : null
       if (!result) {
         log.warn(`${entry.path}: changed here and in a share, and one of them is no canvas this can merge - both are kept`)
         return { kind: 'cannot' }
