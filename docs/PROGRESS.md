@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-25 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
+_Last updated: 2026-12-28 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
 1.0.0 was released on 2026-12-05, 1.0.1 for the community directory's review. 0.9 - hardening and the security audits -
 was built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found
 from now on are fixed as they come (the user). Current version: **1.1.11**; released: **1.1.1**, the
@@ -184,6 +184,9 @@ one's own replacement trusts the server's time (display only).
   `data/restore`, a new device getting every note and picture as backed up, a device that was further on bringing its later
   note back, the next backup going well. The user's own account on that server came through the restore byte for byte.
 
+- 2026-12-28, on an Android phone with a much smaller test vault: the settings drawn by Obsidian look much better, nothing
+  lags any more, and the user found nothing wrong. A large vault on that phone has not been tried again since.
+
 ### Still to try on devices
 
 What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newest first. A phone the user tries after
@@ -195,7 +198,7 @@ stages of 1.1 are tried together, before the audit before 1.1.0, so 1.1.0 brings
   on the test servers (2026-12-25, `e2e:server-backup`). Not tried: folders on a network share.
 - **1.1.10:** with 20 notes held open: whether opening a note not opened for long is felt, on a phone above all; the
   recovery code's card.
-- **1.1.9:** the settings on a phone - on a computer the user found them good (2026-12-24): the overview and its
+- **1.1.9:** the settings, found good on a computer (2026-12-24) and on an Android phone (2026-12-28); in detail: the overview and its
   pages, the way back (the phone's own gesture too), a page redrawn while it is open (a contact added, a backup running)
   without jumping or losing what is typed, signing in and out from the Account page, Obsidian's search finding a row of
   This device. Whether the settings on Android still come up drawn in parts: Obsidian's own did as well, so that may be
