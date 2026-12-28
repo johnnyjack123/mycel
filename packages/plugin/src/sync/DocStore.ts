@@ -545,8 +545,11 @@ export class DocStore {
     for (const listener of this.readyListeners) listener()
 
     // Deletes before the scan: the scan would otherwise find the file of a note
-    // another device deleted and bring it back.
+    // another device deleted and bring it back. And renames: it would take the
+    // file at the old place for a new note, and every note renamed while this
+    // device was off came back there, on every device (1.1.12).
     await this.applyRemoteDeletes()
+    await this.applyRemoteRenames()
     await this.scanVault()
     await this.applyRemoteIndexChanges()
     return true
@@ -1110,6 +1113,7 @@ export class DocStore {
     if (!this.tracks(file) || this.aside.has(file.path) || this.heldMovePaths.has(pathKey(file.path))) return
     const path = file.path
     const known = this.index.docIdForPath(path)
+    if (!known && this.movedOn(path)) return
     let created = false
     // A note found, not made here, takes an id of the vault's own even in a shared folder's place: it is the folder's
     // only once asked, and an id of the folder's scheme would make it the folder's room from its first frame.
@@ -1132,6 +1136,17 @@ export class DocStore {
     // Before the note is loaded: a note new in a shared folder is the folder's from its first frame.
     if (created) this.told(found ? { kind: 'created', docId, path, found } : { kind: 'created', docId, path })
     await this.withLock(docId, () => this.reconcileFile(docId, file, overwritten))
+  }
+
+  /**
+   * Whether the file here is a note's that another device renamed or deleted, and this one has not carried that out yet:
+   * its rename or delete is on its way (`applyRemoteIndexChanges`) and takes along what was written here meanwhile.
+   * Taken for a note new here - this device's own write into it reported a moment after the index moved on is enough -,
+   * the note came back at its old place, on every device (1.1.12).
+   */
+  private movedOn(path: string): boolean {
+    const docId = this.state.docAt(path)
+    return docId !== undefined && this.index.entry(docId) !== undefined && this.index.pathFor(docId) !== path
   }
 
   /**
@@ -1479,6 +1494,8 @@ export class DocStore {
     // it wrote once it is whole. Taken up here, the index may already have moved the note on - renamed meanwhile -,
     // and the file at its old place was taken for a note new here, and the note came back there on every device.
     if (this.creating.has(pathKey(file.path))) return
+    // On its way to the trash, deleted elsewhere: taken for a note new here, it came back on every device.
+    if (this.trashing.has(file.path)) return
     await this.syncFile(file, false, true)
   }
 
@@ -1695,6 +1712,8 @@ export class DocStore {
       // for every device.
       log.info(`${known.path}: deleted elsewhere but changed here, kept`)
       this.index.revive(docId, known.path)
+      // What was written while the delete was on its way (`movedOn`).
+      void this.syncFile(file).catch((error: unknown) => log.error(`syncing ${known.path} failed`, error))
       new Notice(`${file.basename} was deleted on another device but changed here, so it was kept.`, 10_000)
       return
     }
@@ -1749,6 +1768,10 @@ export class DocStore {
         // every rewritten link in twice.
         await this.app.vault.rename(current, target)
         this.state.set(docId, { ...known, path: target })
+        // Written at the old place while the rename was on its way (`movedOn`).
+        if (!aside && (current.stat.mtime !== known.mtime || current.stat.size !== known.size)) {
+          void this.syncFile(current).catch((error: unknown) => log.error(`syncing ${target} failed`, error))
+        }
         log.info(aside ? `${known.path}: out of the way at ${target}, two notes swap names` : `${known.path}: renamed on another device to ${target}`)
         return true
       } catch (error) {

@@ -99,6 +99,17 @@ export interface FolderNote {
 }
 
 /**
+ * When a canvas's content was saved on the device that made it, and which content that was. A field changed on two
+ * devices takes the later change, and `updatedAt` is none of a change's time: a device that was away sends hours later
+ * what it saved, and a rename moves it. It names its content because a plugin before 1.1.12 writes a new content into
+ * the entry and leaves this standing.
+ */
+export interface SavedAt {
+  hash: string
+  at: number
+}
+
+/**
  * A file of the vault that is not a note, in the index document. Its content
  * is a blob named after the content's hash, so two devices holding the same
  * bytes agree without comparing anything else.
@@ -116,6 +127,10 @@ export interface AttachmentEntry {
    * "never saw mine".
    */
   prev?: string
+  /** The other version a merge took in besides `prev` (a canvas, 1.1.12): this content was made from both. */
+  merged?: string
+  /** When a canvas's content was saved, as opposed to sent (1.1.12, `savedTime`). */
+  saved?: SavedAt
   deletedAt?: number
   /** The server let go of its content, so it can no longer be restored. */
   purgedAt?: number
@@ -162,6 +177,8 @@ export interface SharedAttachment {
    * first and a few at most (1.1.6): a write of one of them that comes in late is not news.
    */
   holds?: string[]
+  /** When a canvas's content was saved, as opposed to put here (1.1.12, `savedTime`). */
+  saved?: SavedAt
 }
 
 /**
@@ -206,6 +223,14 @@ export interface AttachmentVersion {
   since: number
   /** When it was replaced. */
   at: number
+  /** What it was made from in turn, as its entry said: how two versions find the last one both come from (1.1.12). */
+  prev?: string
+  merged?: string
+  /**
+   * It was in the index only until an entry written at the same moment took its place, by someone who had not seen it:
+   * named for what is made from it, and replaced by nobody (`AttachmentIndex.replaced`).
+   */
+  lost?: true
   /** Its content is gone from the server; the record stays as lineage until the retention ends. */
   purgedAt?: number
 }

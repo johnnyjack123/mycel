@@ -34,6 +34,16 @@ export interface FileState {
  */
 export interface AttachmentState extends FileState {
   hash: string
+  /**
+   * What a canvas's agreed content was made from (1.1.12, `AttachmentIndex.mergeBases`). The index says so too, until
+   * another device's entry written at the same moment takes the place of this one's.
+   */
+  from?: string[]
+  /**
+   * A canvas's view saved over the agreed content moments after this device wrote that (`AttachmentStore.staleSave`),
+   * made from this version or a later one, and the save is not taken in yet. For a restart in between.
+   */
+  over?: string
 }
 
 /**
@@ -66,6 +76,8 @@ const SAVE_DEBOUNCE_MS = 1_000
 
 export class StateStore {
   private readonly entries = new Map<string, FileState>()
+  /** path -> docId, for the question which note this device last knew at a path. */
+  private readonly notePaths = new Map<string, string>()
   private readonly attachments = new Map<string, AttachmentState>()
   /** path -> fileId, for the scan's question which file this device knows a path as. */
   private readonly attachmentPaths = new Map<string, string>()
@@ -137,6 +149,7 @@ export class StateStore {
         log.error(`the local state file ${name} is unreadable, starting fresh`, error)
       }
     }
+    for (const [docId, state] of this.entries) this.notePaths.set(state.path, docId)
     for (const [fileId, state] of this.attachments) this.attachmentPaths.set(state.path, fileId)
     for (const [name, into] of [
       [CLEARED_FILE, this.cleared],
@@ -282,12 +295,22 @@ export class StateStore {
     return this.entries.get(docId)
   }
 
+  /** The note this device last knew at `path`, wherever the index has it by now. */
+  docAt(path: string): string | undefined {
+    return this.notePaths.get(path)
+  }
+
   set(docId: string, state: FileState): void {
+    const previous = this.entries.get(docId)
+    if (previous && this.notePaths.get(previous.path) === docId) this.notePaths.delete(previous.path)
     this.entries.set(docId, state)
+    this.notePaths.set(state.path, docId)
     this.scheduleSave()
   }
 
   forget(docId: string): void {
+    const previous = this.entries.get(docId)
+    if (previous && this.notePaths.get(previous.path) === docId) this.notePaths.delete(previous.path)
     this.entries.delete(docId)
     this.scheduleSave()
     void this.adapter.remove(this.path(BASE_DIR, `${docId}.md`)).catch(() => undefined)

@@ -40,9 +40,9 @@ system into strange situations, and try hard to break it.
 ## Scope
 - You are in a git worktree of your own, branched from `<head>`.
 - The last audit ran on `<base>`. Your scope is `git diff <base> HEAD`: the sources under
-  `packages/*/src`, plus `docker-compose*.yml`, `docker/`, `Dockerfile*` and
+  `packages/*/src` and `packages/shared/node`, plus `docker-compose*.yml`, `docker/`, `Dockerfile*` and
   `.github/workflows/build.yml`.
-  - Start with `git diff --stat <base> HEAD -- ':(glob)packages/*/src/**'` and
+  - Start with `git diff --stat <base> HEAD -- ':(glob)packages/*/src/**' packages/shared/node` and
     `git log --oneline <base>..HEAD`.
   - Follow a change into unchanged code wherever they interact: a fix that is correct alone
     can still break a caller, or leave a second path the fix missed.

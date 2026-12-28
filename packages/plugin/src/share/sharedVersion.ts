@@ -66,7 +66,9 @@ export function versionStep(here: string, base: { hash: string; prev?: string } 
  *
  * Every one of them that fits, the one this vault agreed on first - the newest both were made from, and the one it surely
  * has: a version only named, as replaced or held, may never have reached this vault's store, and a reader kept two files
- * when the base it took could not be had (1.1.7). Empty when nobody knows - no base, or the list's version came from
+ * when the base it took could not be had (1.1.7). Last, whatever else both are known to hold, an older one (1.1.12): that
+ * reader had taken in one writer's merge, and the version the other's was made from had never been in the reader's store.
+ * Empty when nobody knows - no base, or the list's version came from
  * elsewhere -, and both are kept as two files.
  *
  * A list's version this file had before (`had`) is merged only against the version its writer made it from: against
@@ -90,6 +92,7 @@ export function mergeBases(
   if ((listed.holds ?? []).includes(base.hash)) add(base.hash)
   if (prev !== undefined && (prev === base.prev || prev === base.parent || (base.holds ?? []).includes(prev))) add(prev)
   if (had) return prev !== undefined && found.includes(prev) ? [prev] : []
+  for (const hash of versionsHeld(listed.holds)) if ((base.holds ?? []).includes(hash)) add(hash)
   return found
 }
 

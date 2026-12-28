@@ -301,6 +301,8 @@ export class Device {
   linkAnswer = false
   /** This device's download limit for attachments, in bytes; null fetches everything. */
   downloadLimit: number | null = null
+  /** How long a file must stay unchanged before it is taken in; Obsidian's device waits longer (`main.ts`). */
+  settle = { settleMs: 100, canvasSettleMs: 100 }
   /** Files shown in a view that is not a Markdown editor, such as a canvas. */
   readonly openFiles = new Set<string>()
   /** What the person answers when a note is moved into a shared folder; null leaves the window open. */
@@ -955,7 +957,7 @@ export class Device {
     return {
       excludeGlobs: [],
       downloadLimitBytes: this.downloadLimit,
-      settleMs: 100,
+      ...this.settle,
       rescanMs: 1_000,
       // Versions here live for seconds; all of them count.
       minVersionAgeMs: 0

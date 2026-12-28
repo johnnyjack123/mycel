@@ -1,14 +1,15 @@
 // Notes and files moved or deleted while the sync was stopped on a device (1.0.7, `sync/Moves.ts`, docs/MOVES.md): found
 // at the start by name and asked about, held meanwhile - nothing pulled back, nothing taken in -, then carried out as the
 // event that never came: one note at the place chosen, merged three ways; deleted for everyone; brought back. And the same
-// matching in the window of a device new to the vault. The server runs in this process, on a port and in a directory of
+// matching in the window of a device new to the vault. Besides, renames and deletes another device made, that no note
+// comes back from (1.1.12): made while this one was off, or as something is written at the old place. The server runs in this process, on a port and in a directory of
 // its own.
 //
 //   npm run test:moves
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { check, Device, eventually, finish, useServer } from './harness.mjs'
+import { check, delay, Device, eventually, finish, useServer } from './harness.mjs'
 
 const { loadConfig } = await import('../../server/src/config.js')
 const { startServer } = await import('../../server/src/server.js')
@@ -49,6 +50,103 @@ async function moveUnseen(device: Device, from: string, to: string): Promise<voi
   if (!file) throw new Error(`${from} is not there`)
   await device.vault.rename(file as never, to)
 }
+
+/**
+ * Notes renamed and deleted on another device, with an account of its own next to everything below. A start read the
+ * files before it carried out the renames, and took each file at its old place for a new note: it came back there,
+ * on every device.
+ */
+async function elsewhere(): Promise<void> {
+  const account = `el${run}`
+  const D = new Device(account, true, {
+    'Off.md': 'off\n',
+    'Off, written.md': 'one\ntwo\n',
+    'This.md': 'this\n',
+    'That.md': 'that\n',
+    'Folder/In it.md': 'in it\n',
+    'off.png': PIC,
+    'Late.md': 'one\n',
+    'Written.md': 'one\n',
+    'Dropped.md': 'one\n',
+    'Dropped 2.md': 'one\n'
+  })
+  const E = new Device(account, false, {})
+  devices.push(D, E)
+  check((await D.boot()) && (await E.boot()), 'elsewhere: two devices start')
+  const places = (device: Device): string => [...device.vault.paths(), ...device.vault.attachmentPaths()].sort().join(' | ')
+  const same = async (expected: string, what: string): Promise<void> => {
+    check(await eventually(() => places(D) === expected && places(E) === expected, 10_000), what, [places(D), places(E)])
+    // A note taken for new comes back a moment later.
+    await delay(700)
+    check(places(D) === expected && places(E) === expected, `${what}, and it stays so`, [places(D), places(E)])
+  }
+  check(await eventually(() => places(E) === places(D) && textOf(E, 'Off, written.md') === 'one\ntwo\n'), 'elsewhere: with the same vault')
+  await delay(500)
+
+  await E.shutdown()
+  await D.vault.rename(D.vault.file('Off.md'), 'Off 2.md')
+  await D.vault.rename(D.vault.file('Off, written.md'), 'Off, written 2.md')
+  await D.vault.rename(D.vault.file('off.png'), 'off 2.png')
+  await D.vault.rename(D.vault.file('This.md'), 'Aside.md')
+  await D.vault.rename(D.vault.file('That.md'), 'This.md')
+  await D.vault.rename(D.vault.file('Aside.md'), 'That.md')
+  await folder(D, 'Elsewhere')
+  await D.vault.rename(D.vault.file('Folder/In it.md'), 'Elsewhere/In it.md')
+  E.vault.offlineWrite('Off, written.md', 'one\ntwo\nwritten while off\n')
+  await delay(500)
+  check(await E.boot(), 'elsewhere: the other device starts again, after renames it did not see')
+  await same(
+    'Dropped 2.md | Dropped.md | Elsewhere/In it.md | Late.md | Off 2.md | Off, written 2.md | That.md | This.md | Written.md | off 2.png',
+    'renamed while a device was off: once on each, at the new places'
+  )
+  check([D, E].every((device) => textOf(device, 'This.md') === 'that\n' && textOf(device, 'That.md') === 'this\n'), 'two that swapped their names have swapped them')
+  check(
+    await eventually(() => [D, E].every((device) => textOf(device, 'Off, written 2.md') === 'one\ntwo\nwritten while off\n')),
+    'and what was written into one meanwhile is in it',
+    [textOf(D, 'Off, written 2.md'), textOf(E, 'Off, written 2.md')]
+  )
+
+  /** The next call of a method a moment later, and `before` in that moment: the index is ahead of the files. */
+  const late = (target: object, method: string, before: () => Promise<void> | void): void => {
+    const methods = target as Record<string, (...args: unknown[]) => Promise<unknown>>
+    const real = methods[method]?.bind(target)
+    methods[method] = async (...args) => {
+      delete methods[method]
+      await before()
+      await delay(300)
+      return real?.(...args)
+    }
+  }
+  // The plugin's own write, reported by Obsidian only once the index has moved the note on.
+  late(E.vault, 'rename', () => void E.store?.onModify(E.vault.file('Late.md')))
+  await D.vault.rename(D.vault.file('Late.md'), 'Late 2.md')
+  await same(
+    'Dropped 2.md | Dropped.md | Elsewhere/In it.md | Late 2.md | Off 2.md | Off, written 2.md | That.md | This.md | Written.md | off 2.png',
+    'a write reported at the old place while the rename arrives: no second note'
+  )
+  late(E.vault, 'rename', () => E.vault.modify(E.vault.file('Written.md'), 'one\nwritten meanwhile\n'))
+  await D.vault.rename(D.vault.file('Written.md'), 'Written 2.md')
+  check(
+    await eventually(() => [D, E].every((device) => textOf(device, 'Written 2.md') === 'one\nwritten meanwhile\n' && !has(device, 'Written.md'))),
+    'and what the person wrote there in that moment goes along',
+    [textOf(D, 'Written 2.md'), textOf(E, 'Written 2.md'), places(E)]
+  )
+  late(E.fileManager, 'trashFile', () => void E.store?.onModify(E.vault.file('Dropped.md')))
+  await D.vault.trash(D.vault.file('Dropped.md'))
+  await same(
+    'Dropped 2.md | Elsewhere/In it.md | Late 2.md | Off 2.md | Off, written 2.md | That.md | This.md | Written 2.md | off 2.png',
+    'the same as a delete arrives: the note stays gone'
+  )
+  late(E.vault, 'read', () => E.vault.modify(E.vault.file('Dropped 2.md'), 'one\nwritten meanwhile\n'))
+  await D.vault.trash(D.vault.file('Dropped 2.md'))
+  check(
+    await eventually(() => [D, E].every((device) => textOf(device, 'Dropped 2.md') === 'one\nwritten meanwhile\n')),
+    'written into while the delete arrives: the note stays, with what was written, on both',
+    [textOf(D, 'Dropped 2.md'), textOf(E, 'Dropped 2.md')]
+  )
+}
+
+const beside = elsewhere().catch((error: unknown) => check(false, 'elsewhere: ran to the end', error instanceof Error ? error.stack : String(error)))
 
 try {
   // --- the line percentage -----------------------------------------------------------
@@ -247,6 +345,7 @@ try {
 } catch (error) {
   check(false, 'the self-test ran to the end', error instanceof Error ? error.stack : String(error))
 } finally {
+  await beside
   for (const device of devices) await device.shutdown().catch(() => undefined)
   await server.close()
   rmSync(root, { recursive: true, force: true })

@@ -9,7 +9,8 @@ import {
   pathKey,
   type AttachmentEntry,
   type AttachmentVersion,
-  type FolderWrite
+  type FolderWrite,
+  type SavedAt
 } from '@mycel/shared'
 
 /** The content a file of a shared note had when this vault last agreed with the note's list, and where. */
@@ -67,6 +68,15 @@ export type DeriveFileId = (path: string, generation: number) => Promise<string>
 function live(entry: AttachmentEntry): AttachmentEntry {
   const { deletedAt: _deletedAt, purgedAt: _purgedAt, ...rest } = entry
   return rest
+}
+
+/** The entry with other content: what it was made from and when it was saved are the new content's alone. */
+function renewed(entry: AttachmentEntry, hash: string, size: number, now: number, savedAt: number): AttachmentEntry {
+  const { merged: _merged, saved: _saved, ...rest } = entry
+  const next: AttachmentEntry = { ...rest, hash, size, prev: entry.hash, updatedAt: now }
+  // Only a canvas is ever merged by it. Never later than now: a file can carry any time.
+  if (isCanvasPath(entry.path)) next.saved = { hash, at: Math.min(savedAt, now) } satisfies SavedAt
+  return next
 }
 
 export class AttachmentIndex {
@@ -324,17 +334,43 @@ export class AttachmentIndex {
   }
 
   private recordVersion(fileId: string, entry: AttachmentEntry, now: number): void {
-    this.versionMap.set(`${fileId}:${entry.hash}`, { fileId, hash: entry.hash, size: entry.size, since: entry.updatedAt, at: now })
+    const version: AttachmentVersion = { fileId, hash: entry.hash, size: entry.size, since: entry.updatedAt, at: now }
+    if (isCanvasPath(entry.path)) {
+      if (entry.prev) version.prev = entry.prev
+      if (entry.merged) version.merged = entry.merged
+    }
+    this.keepVersion(version)
   }
 
-  /** New content for a file, which replaced what this device knew it as. */
-  setContent(fileId: string, hash: string, size: number): void {
+  /** A version's record; what an earlier one said it was made from stays when this one does not know. */
+  private keepVersion(version: AttachmentVersion): void {
+    const key = `${version.fileId}:${version.hash}`
+    const before = this.versionMap.get(key)
+    if (!version.prev && before?.prev) version.prev = before.prev
+    if (!version.merged && before?.merged) version.merged = before.merged
+    this.versionMap.set(key, version)
+  }
+
+  /**
+   * A version of this device's that the index lost to one written at the same moment (`mergeBases`): recorded, so what is
+   * made from it is still known to come from what it came from.
+   */
+  recordLost(fileId: string, hash: string, size: number, since: number, from: string[]): void {
+    if (this.files.get(fileId)?.hash === hash || this.versionMap.has(`${fileId}:${hash}`)) return
+    const version: AttachmentVersion = { fileId, hash, size, since, at: Date.now(), lost: true }
+    if (from[0]) version.prev = from[0]
+    if (from[1]) version.merged = from[1]
+    this.doc.transact(() => this.keepVersion(version), 'local')
+  }
+
+  /** New content for a file, which replaced what this device knew it as. `savedAt`: when it was saved, if not just now. */
+  setContent(fileId: string, hash: string, size: number, savedAt = Date.now()): void {
     const entry = this.files.get(fileId)
     if (!entry || entry.deletedAt || entry.hash === hash) return
     const now = Date.now()
     this.doc.transact(() => {
       this.recordVersion(fileId, entry, now)
-      this.files.set(fileId, { ...entry, hash, size, prev: entry.hash, updatedAt: now })
+      this.files.set(fileId, renewed(entry, hash, size, now, savedAt))
     }, 'local')
   }
 
@@ -342,25 +378,76 @@ export class AttachmentIndex {
    * Two versions of a file merged into one (a canvas, `mergeCanvas`): the one the index names and `other`, which it
    * never named - this device's, or a shared note's or folder's (1.1.6). Both stay in the version history,
    * restorable; the merge names the index's as what it replaced, so every device that has that one takes the merge as
-   * news - and the one that made it, since it made it.
+   * news - and the one that made it, since it made it. `other.from`: what that one was made from, where this vault
+   * knows; `savedAt`: the later of the two's times, which the next merge weighs.
    */
-  setMerged(fileId: string, hash: string, size: number, other: { hash: string; size: number; since: number }): void {
+  setMerged(fileId: string, hash: string, size: number, savedAt: number, other: { hash: string; size: number; since: number; from?: string[] }): void {
     const entry = this.files.get(fileId)
     if (!entry || entry.deletedAt) return
     const now = Date.now()
     this.doc.transact(() => {
       if (other.hash !== hash && other.hash !== entry.hash) {
-        this.versionMap.set(`${fileId}:${other.hash}`, { fileId, hash: other.hash, size: other.size, since: other.since, at: now })
+        const version: AttachmentVersion = { fileId, hash: other.hash, size: other.size, since: other.since, at: now }
+        if (other.from?.[0]) version.prev = other.from[0]
+        if (other.from?.[1]) version.merged = other.from[1]
+        this.keepVersion(version)
       }
       if (entry.hash === hash) return
       this.recordVersion(fileId, entry, now)
-      this.files.set(fileId, { ...entry, hash, size, prev: entry.hash, updatedAt: now })
+      const next = renewed(entry, hash, size, now, savedAt)
+      if (other.hash !== hash && other.hash !== entry.hash) next.merged = other.hash
+      this.files.set(fileId, next)
     }, 'local')
+  }
+
+  /** `hash` and every version it was made from, as far as the index still says, the nearest first. */
+  private madeFrom(fileId: string, hash: string, known: string[] = []): string[] {
+    // A set hands out what is added while it is walked, in that order, and nothing twice: content that came back would
+    // lead round in circles.
+    const found = new Set([hash])
+    const entry = this.files.get(fileId)
+    for (const at of found) {
+      const version = this.versionMap.get(`${fileId}:${at}`)
+      const parents = [entry?.hash === at ? entry : undefined, version].flatMap((of) => [of?.prev, of?.merged])
+      for (const parent of at === hash ? [...parents, ...known] : parents) if (parent) found.add(parent)
+    }
+    return Array.from(found)
+  }
+
+  /**
+   * The versions a canvas changed here can be merged against (1.1.12): those both this device's and the index's were
+   * made from, the best first. `from`: the one this device's was made from; `known`: what that replaced, as only this
+   * device may know - of two versions written into the index at the same moment one is simply gone from it. Merged
+   * against its own version that nobody else ever had, every card of that version counted as deleted by the other side.
+   */
+  mergeBases(fileId: string, from: string, known: string[]): string[] {
+    const entry = this.files.get(fileId)
+    if (!entry) return []
+    const theirs = this.madeFrom(fileId, entry.hash)
+    const mine = new Set(this.madeFrom(fileId, from, known))
+    if (from !== entry.hash && theirs.includes(from)) return [from, ...theirs.filter((hash) => mine.has(hash) && hash !== from && hash !== entry.hash)]
+    const both = theirs.filter((hash) => mine.has(hash))
+    // The last ones first: those none of the others was made from.
+    let last: string[] = []
+    const older = new Set<string>()
+    for (const hash of both) {
+      if (older.has(hash)) continue
+      const before = this.madeFrom(fileId, hash).slice(1)
+      last = [...last.filter((other) => !before.includes(other)), hash]
+      for (const other of before) older.add(other)
+    }
+    if (both.length > 0) return [...last, ...both.filter((hash) => !last.includes(hash))]
+    // A version of before 1.1.12 names nothing it was made from; replaced knowingly, it is one theirs was made from.
+    return from !== entry.hash && this.replaced(fileId, from) ? [from] : []
   }
 
   /** Whether this content was the file's once and was replaced by someone who knew it. */
   replaced(fileId: string, hash: string): boolean {
-    return this.files.get(fileId)?.prev === hash || this.versionMap.has(`${fileId}:${hash}`)
+    const entry = this.files.get(fileId)
+    if (entry?.prev === hash) return true
+    const version = this.versionMap.get(`${fileId}:${hash}`)
+    if (!version) return false
+    return !version.lost || (entry !== undefined && this.madeFrom(fileId, entry.hash).includes(hash))
   }
 
   /** True when the path changed. */
@@ -384,7 +471,7 @@ export class AttachmentIndex {
     const now = Date.now()
     this.doc.transact(() => {
       if (entry.hash !== hash) this.recordVersion(fileId, entry, now)
-      this.files.set(fileId, { ...live(entry), path, hash, size, prev: entry.hash, updatedAt: now })
+      this.files.set(fileId, entry.hash === hash ? { ...live(entry), path, prev: entry.hash, updatedAt: now } : { ...renewed(live(entry), hash, size, now, now), path })
     }, 'local')
   }
 

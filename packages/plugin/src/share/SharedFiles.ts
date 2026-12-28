@@ -477,6 +477,7 @@ export class SharedFiles {
       updatedAt: Date.now(),
       by: this.keys.accountId
     }
+    if (local.entry.saved) listed.saved = local.entry.saved
     if (prev) listed.prev = prev
     if (holds.length > 0) listed.holds = holds
     note.handle.doc.transact(() => note.list.set(ref, listed), ORIGIN)

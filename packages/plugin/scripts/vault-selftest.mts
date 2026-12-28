@@ -298,27 +298,36 @@ try {
       B.api.blobChunk = chunk
       await delay(800)
 
-      // The canvas is open on B. A's next version is written into it, and
-      // the view saves what it still held - over A's version, which nobody saw.
-      B.openFiles.add(BOARD)
-      const held = canvas('Ideas', 'Plans', 'From A', 'held by the view')
+    }
+
+    // --- a view saving what it held over another device's version (a canvas's is merged: test:canvas) --------------
+    {
+      const SKETCH = 'Boards/sketch.drawio'
+      const copies = (device: Device): string[] => device.vault.attachmentPaths().filter((path) => path.startsWith('Boards/sketch (conflict'))
+      await A.vault.userCreateBinary(SKETCH, binary(81))
+      check(await eventually(() => same(B.vault.bytes(SKETCH), binary(81))), 'B has a drawing')
+      await delay(300)
+      // It is open on B. A's next version is written into it, and the view
+      // saves what it still held - over A's version, which nobody saw.
+      B.openFiles.add(SKETCH)
+      const held = binary(82)
       let viewSaves = true
       const view = B.vault.on('modify', (file) => {
-        if (!viewSaves || (file as { path: string }).path !== BOARD) return
+        if (!viewSaves || (file as { path: string }).path !== SKETCH) return
         viewSaves = false
-        setTimeout(() => void B.vault.userWriteBinary(BOARD, held), 300)
+        setTimeout(() => void B.vault.userWriteBinary(SKETCH, held), 300)
       })
-      const again = canvas('Ideas', 'Plans', 'From A', 'A again')
-      await A.vault.userWriteBinary(BOARD, again)
+      const again = binary(83)
+      await A.vault.userWriteBinary(SKETCH, again)
       check(
         await eventually(() =>
-          [A, B].every((device) => same(device.vault.bytes(BOARD), held) && copies(device).some((path) => same(device.vault.bytes(path), again)))
+          [A, B].every((device) => same(device.vault.bytes(SKETCH), held) && copies(device).some((path) => same(device.vault.bytes(path), again)))
         ),
         "a view saving over another device's version keeps that version as a second file",
         { a: A.vault.attachmentPaths(), b: B.vault.attachmentPaths() }
       )
       B.vault.offref(view)
-      B.openFiles.delete(BOARD)
+      B.openFiles.delete(SKETCH)
     }
 
     // A change no event reported: the regular comparison finds it.

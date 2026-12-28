@@ -594,6 +594,8 @@ try {
   // knew its lock only from that answer: on the user's PC its own lock arrived first, every time,
   // and opened a second window over its own, the editors read-only.
   {
+    // Something of its own still on the way is answered `locked`, rightly: not what this asks (CI, 2026-12-28).
+    check(await eventually(async () => (await A1.sync?.notYetSent(1_000)) === null, 15_000), 'the device about to lock the vault has sent everything')
     const prepared = prepare(A1)
     const sealed = await prepared.seal.seal({ what: 'the test', device: A1.username, nonce: lockNonce(), scope: { kind: 'vault' } })
     const socket = A1.socket as NonNullable<Device['socket']>
