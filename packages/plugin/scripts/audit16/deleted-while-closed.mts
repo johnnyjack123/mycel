@@ -13,6 +13,9 @@
 //     lies in `Inbox`, and is deleted while Obsidian is closed;
 //  4. as 2, "Deleted" pressed first, the moved notes still waiting for their answer.
 //
+// Since 1.1.18 the window asks about the folder itself first, in 2 and 4, and about its notes once that is answered: "all"
+// says there that it is where its notes were found, and "Deleted" is offered for the one note only afterwards.
+//
 //   cd packages/plugin && npx tsx --tsconfig scripts/tsconfig.json scripts/audit16/deleted-while-closed.mts [1-4]
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -55,6 +58,10 @@ const news = (device: Device): string => JSON.stringify(device.folderNews.map(({
 /** A button pressed in the window: `deleted`, or `all` for "All: keep this device's places". */
 async function press(device: Device, what: 'all' | 'deleted'): Promise<void> {
   const moves = device.sync!.moves!
+  for (const question of what === 'all' ? (moves.folders ?? []) : []) {
+    const [candidate] = question.candidates
+    if (candidate) console.log(`      window: the folder ${question.path}: ${(await moves.answerFolder(question, { kind: 'moved', to: candidate.path, keep: 'here' })).text}`)
+  }
   for (const question of moves.waiting) {
     const [candidate] = question.candidates
     if (what === 'all' ? !candidate : candidate) continue
@@ -163,6 +170,8 @@ await round('as 2, "Deleted" pressed before the others are answered', TEAM, 'Tea
   await delay(3_000)
   console.log(`      after "Deleted": the folder's place ${place(windows) || '(none: its share ended)'}`)
   await press(windows, 'all')
+  await delay(3_000)
+  await press(windows, 'deleted')
   await delay(3_000)
   await stillShared(scene)
 })

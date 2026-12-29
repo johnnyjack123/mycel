@@ -249,8 +249,10 @@ export class AttachmentStore {
    * What a move nobody saw waits on until the person answered (`Moves`, docs/MOVES.md): files gone from their place,
    * never fetched again meanwhile, and files of their name here by `pathKey`, never taken in. Whether there is one.
    */
-  private readonly heldMoves = new Map<string, boolean>()
+  private readonly heldMoves = new Set<string>()
   private readonly heldMovePaths = new Set<string>()
+  /** As the notes' (`DocStore.holdFolder`). */
+  private readonly heldFolders = new Set<string>()
   /** Files another device gave a name this one cannot, as notes have them (`DocStore`). */
   private readonly oldNames = new KeptNames(
     (fileId) => this.indexedPath(fileId),
@@ -391,7 +393,7 @@ export class AttachmentStore {
     this.oldNames.drop(fileId)
   }
 
-  private fileFor(fileId: string): TFile | null {
+  fileFor(fileId: string): TFile | null {
     const path = this.pathOf(fileId)
     const file = path === undefined ? null : this.app.vault.getAbstractFileByPath(path)
     return file instanceof TFile ? file : null
@@ -1421,20 +1423,41 @@ export class AttachmentStore {
     return this.started
   }
 
-  holdMoves(held: Array<{ id: string; elsewhere: boolean }>, paths: string[]): void {
-    for (const { id, elsewhere } of held) this.heldMoves.set(id, elsewhere)
+  holdMoves(fileIds: string[], paths: string[]): void {
+    for (const fileId of fileIds) this.heldMoves.add(fileId)
     for (const path of paths) this.heldMovePaths.add(pathKey(path))
   }
 
-  /** As a note's (`DocStore.heldMove`). */
-  heldMove(fileId: string): 'gone' | 'elsewhere' | null {
-    const elsewhere = this.heldMoves.get(fileId)
-    return elsewhere === undefined ? null : elsewhere ? 'elsewhere' : 'gone'
+  /** As a note's (`DocStore.isMissing`). */
+  isMissing(fileId: string): boolean {
+    return this.heldMoves.has(fileId)
   }
 
   releaseMoves(fileIds: string[], paths: string[]): void {
     for (const fileId of fileIds) this.heldMoves.delete(fileId)
     for (const path of paths) this.heldMovePaths.delete(pathKey(path))
+  }
+
+  holdFolder(folderId: string): void {
+    this.heldFolders.add(folderId)
+  }
+
+  releaseFolder(folderId: string): void {
+    this.heldFolders.delete(folderId)
+  }
+
+  /** A file of a shared folder found where the person said the folder went, as a note is (`DocStore.foundAt`). */
+  async foundAt(fileId: string, file: TFile): Promise<boolean> {
+    const entry = this.index.entry(fileId)
+    if (!this.isReady || !entry || entry.deletedAt || !this.exists(file)) return false
+    await this.withLock(fileId, async () => {
+      const known = this.state.attachment(fileId)
+      if (known) this.state.setAttachment(fileId, { ...known, path: file.path })
+    })
+    this.releaseMoves([fileId], [file.path])
+    if (file.path !== entry.path && !this.app.vault.getAbstractFileByPath(entry.path)) await this.withLock(fileId, async () => this.renameTo(fileId, entry.path))
+    if (this.idAt(file.path) === fileId) await this.syncLocal(file, true)
+    return true
   }
 
   /** A file's content as the server has it, for a picture shown beside the one here. */
@@ -1532,6 +1555,7 @@ export class AttachmentStore {
   private async pull(fileId: string, again = false, lay?: string): Promise<void> {
     const entry = this.index.entry(fileId)
     if (!entry || entry.deletedAt || this.stopped || this.state.attachment(fileId)) return
+    if (entry.folder && this.heldFolders.has(entry.folder.id)) return
     if (this.app.vault.getAbstractFileByPath(entry.path) || this.clashes(entry.path)) return
     const data = await this.download(entry.hash)
     const now = this.index.entry(fileId)

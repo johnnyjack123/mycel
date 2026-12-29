@@ -491,7 +491,7 @@ export class SyncSession {
       leaving: (path) => this.leave(path),
       marked: (event) => accountSettings.addEvent(event)
     })
-    this.moves = new Moves({ app, index, attachmentIndex, store, attachments, state, host: host.moves ?? null })
+    this.moves = new Moves({ app, index, attachmentIndex, store, attachments, state, folders: this.folders, host: host.moves ?? null })
 
     // Editors bind as soon as the index is there, not after the whole vault
     // has been scanned: an open note is settled on its own, first.

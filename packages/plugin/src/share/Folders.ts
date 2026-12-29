@@ -145,8 +145,6 @@ export type FolderNews =
   | { kind: 'other-name'; path: string; folderPath: string; here: string; emptied: boolean }
   /** The owner's folder deleted here, so its share ended. */
   | { kind: 'folder-deleted'; path: string; people: string[] }
-  /** The owner's folder is gone from its place, and nothing says where to: its notes lie at `to` among others, or in several places (null). */
-  | { kind: 'not-followed'; folderPath: string; to: string | null }
 
 /** Obsidian's word that a folder was renamed or deleted here. */
 type FolderEvent = { kind: 'renamed'; from: string; to: string } | { kind: 'deleted'; path: string }
@@ -157,8 +155,6 @@ interface FolderStep {
   rel: string
   from: string
   to: string
-  /** Answered about later (`LocalChange`). */
-  unseen: boolean
 }
 
 interface OpenFolder {
@@ -236,15 +232,17 @@ export class Folders {
   private readonly fresh = new Set<string>()
   private readonly toldReader = new Set<string>()
   private readonly toldOtherName = new Set<string>()
-  private readonly toldNotFollowed = new Set<string>()
+  /**
+   * Shared folders gone from their place while Mycel was not running, until the person said where they are (`Moves`):
+   * nothing on this device lies in one meanwhile, whatever is at its place by now.
+   */
+  private readonly missing = new Set<string>()
+  /** Shared folders the person said were deleted, while that is carried out: their notes' deletes are the folder's. */
+  private readonly saidGone = new Set<string>()
   /** When this device first came across a note or file, for those new to it since the sync started here. */
   private readonly arrived = new Map<string, number>()
   /** What is being decided about right now (`decide`): changes no longer pending, and not carried out yet. */
   private weighing: Array<LocalChange | LocalFileChange> = []
-  /** By folder: what the person said of its notes' moves so far, weighed together once every one was answered about. */
-  private readonly answered = new Map<string, FolderStep[]>()
-  /** Where what the person said moved lay before, since the sync started here. */
-  private readonly answeredFrom = new Map<string, string>()
   private readonly mootWaiters = new Set<(stopping?: boolean) => void>()
   private readonly peopleCache = new Map<string, { at: number; names: string[]; strangers: number }>()
   /** Folders this device is leaving or keeping as its own: their end is no news here. */
@@ -257,6 +255,11 @@ export class Folders {
   private placesTimer: number | null = null
   /** Folders whose pass comes back once a delete another device made had time to be weighed. */
   private readonly rechecks = new Map<string, number>()
+  /**
+   * Deleted here for everyone before the folder's document named them: by the folder's id for the note or file, the
+   * folder and this vault's id. Marked there once it does.
+   */
+  private readonly early = new Map<string, { folderId: string; id: string; kind: 'note' | 'file' }>()
   /** When the changes being gathered began: a note placed in a folder after that is a newcomer. */
   private batchStart = 0
   private deciding: Promise<void> = Promise.resolve()
@@ -412,6 +415,7 @@ export class Folders {
     if (this.placesTimer) window.clearTimeout(this.placesTimer)
     for (const timer of this.rechecks.values()) window.clearTimeout(timer)
     this.rechecks.clear()
+    this.early.clear()
     for (const unwatch of this.unwatch.splice(0)) unwatch()
     this.wakeMoot(true)
     for (const folderId of Array.from(this.open.keys())) await this.close(folderId)
@@ -423,7 +427,7 @@ export class Folders {
   placeOf(path: string): FolderPlace | null {
     let best: FolderPlace | null = null
     for (const { folderId, folder } of this.index.liveFolders()) {
-      if (!inside(path, folder.path)) continue
+      if (!inside(path, folder.path) || this.missing.has(folderId)) continue
       if (best && best.mount.length >= folder.path.length) continue
       best = { folderId, folder, mount: folder.path, rel: path.slice(folder.path.length + 1) }
     }
@@ -432,7 +436,7 @@ export class Folders {
 
   /** The live shared folder whose place is exactly this path - or that lies there on this device (`placeHere`). */
   folderAt(path: string): { folderId: string; folder: VaultFolder } | null {
-    const live = this.index.liveFolders()
+    const live = this.index.liveFolders().filter(({ folderId }) => !this.missing.has(folderId))
     return live.find(({ folder }) => folder.path === path) ?? live.find(({ folderId, folder }) => this.placeHere(folderId, folder) === path) ?? null
   }
 
@@ -464,9 +468,9 @@ export class Folders {
       const of = this.index.entry(id)?.folder ?? this.attachments?.entryOf(id)?.folder?.id
       if (of === folderId && inside(lay, place)) return 'folder'
     }
-    // Gone from here and still asked about: it lay there, but a folder there now may be another one of that name.
-    const there = this.isFolder(place)
-    if (this.liveIn(folderId).some(({ lay, held }) => lay !== undefined && inside(lay, place) && !(there && held))) return 'folder'
+    // Asked about: it lay there, and only the person says where it is.
+    if (this.missing.has(folderId)) return 'folder'
+    if (this.liveIn(folderId).some(({ lay, gone }) => !gone && lay !== undefined && inside(lay, place))) return 'folder'
     const isOther = (of: string | undefined, path: string, lay: string | undefined): boolean =>
       of !== folderId && (inside(path, place) || (lay !== undefined && inside(lay, place)))
     const others =
@@ -485,9 +489,8 @@ export class Folders {
   /**
    * Remembers where each shared folder lies here (`placeHere`), for when another device calls it what this one cannot.
    * One that lies nowhere here any more, with nothing made here still to be weighed, is let go of: a folder made later
-   * under that name is a private one, and so is one that holds only other things by now. Not while a note of it that lay
-   * there is still asked about (`Moves`): renamed while Obsidian was closed, its folder was then followed nowhere (audit
-   * 16, L1).
+   * under that name is a private one, and so is one that holds only other things by now. Not while the person is asked
+   * where it went (`Moves`): renamed while Obsidian was closed, it was then followed nowhere (audit 16, L1).
    */
   private rememberPlaces(): void {
     if (this.stopped) return
@@ -518,7 +521,10 @@ export class Folders {
   /** Where the shared folders of this vault lie on this device, for their marks in the explorer. */
   marks(): Array<{ path: string; own: boolean }> {
     const places = this.placesHere()
-    return this.index.liveFolders().map(({ folderId, folder }) => ({ path: places.get(folderId) ?? folder.path, own: !folder.owner }))
+    return this.index
+      .liveFolders()
+      .filter(({ folderId }) => !this.missing.has(folderId))
+      .map(({ folderId, folder }) => ({ path: places.get(folderId) ?? folder.path, own: !folder.owner }))
   }
 
   /**
@@ -528,7 +534,7 @@ export class Folders {
    */
   private sayOtherName(path: string): void {
     for (const { folderId, folder } of this.index.liveFolders()) {
-      const here = this.isFolder(folder.path) ? undefined : this.store.folderPlace(folderId)
+      const here = this.isFolder(folder.path) || this.missing.has(folderId) ? undefined : this.store.folderPlace(folderId)
       if (here === undefined || !inside(path, here)) continue
       const emptied = this.holdsAt(folderId, here) === 'others'
       const told = `${folderId}:${emptied ? 'emptied' : 'kept'}`
@@ -538,6 +544,91 @@ export class Folders {
       this.news({ kind: 'other-name', path, folderPath: folder.path, here, emptied })
       return
     }
+  }
+
+  // --- gone from its place while Mycel was not running (`Moves`, docs/MOVES.md) ---------
+  // The person says where a shared folder is, once and as a whole, and it is carried out as said. Concluded from what they
+  // said of its notes one by one, each round of auditing found another order of answers that ended its share.
+
+  /** Where a shared folder lay on this device, as far as it knows. */
+  layAt(folderId: string): string | null {
+    const folder = this.index.folder(folderId)
+    if (!folder) return null
+    return this.isFolder(folder.path) ? folder.path : (this.store.folderPlace(folderId) ?? folder.path)
+  }
+
+  /** Asked about: nothing on this device lies in it until answered. */
+  setMissing(folderId: string): void {
+    this.missing.add(folderId)
+  }
+
+  /**
+   * The person said where it is: its record moves there with the place of every note and file in it, before any file is
+   * taken for one (`DocStore.foundAt`) - nothing is left to be told as moving. Returns why not, or null.
+   */
+  movedTo(folderId: string, to: string): string | null {
+    const folder = this.index.folder(folderId)
+    if (!folder || folder.endedAt || folder.leftAt) return 'it is no longer shared'
+    const old = folder.path
+    if (to !== old) {
+      const there = this.index.liveFolders().find((other) => other.folderId !== folderId && other.folder.path === to)
+      if (there && !this.missing.has(there.folderId)) return `another shared folder lies at ${to}`
+      // Gone from there itself, and still asked about: under a free name until answered, on every device. Two records at
+      // one place made the two folders one, and what was written for the one's people went to the other's (audit 17, M3).
+      if (there) {
+        this.moveWhole(there.folderId, this.freeFolderPath(to))
+        this.store.setFolderPlace(there.folderId, undefined)
+      }
+      this.moveWhole(folderId, to)
+      // Shared folders in it go along, but for those asked about themselves.
+      for (const inner of this.index.liveFolders()) {
+        if (inside(inner.folder.path, old) && !this.missing.has(inner.folderId) && !this.isFolder(inner.folder.path)) {
+          this.moveWhole(inner.folderId, `${to}${inner.folder.path.slice(old.length)}`)
+        }
+      }
+    }
+    this.missing.delete(folderId)
+    this.rememberPlaces()
+    log.info(`${old}: the shared folder is at ${to}, the person said`)
+    return null
+  }
+
+  private moveWhole(folderId: string, to: string): void {
+    const folder = this.index.folder(folderId)
+    if (!folder) return
+    this.index.setFolder(folderId, { ...folder, path: to, updatedAt: Date.now() })
+    for (const { docId, entry } of this.index.live()) {
+      if (entry.folder === folderId && inside(entry.path, folder.path)) this.index.rename(docId, `${to}${entry.path.slice(folder.path.length)}`)
+    }
+    for (const { fileId, entry } of this.attachments?.liveFiles() ?? []) {
+      if (entry.folder?.id === folderId && inside(entry.path, folder.path)) this.attachments?.renameFromFolder(fileId, `${to}${entry.path.slice(folder.path.length)}`)
+    }
+  }
+
+  /** The person said it is still where it was: a folder is there again, for what comes back. False: none can be. */
+  async staysAt(folderId: string): Promise<boolean> {
+    const lay = this.layAt(folderId)
+    const folder = this.index.folder(folderId)
+    if (!folder || lay === null) return false
+    if (!(await this.store.makeFolder(lay)) && !(await this.store.makeFolder(folder.path))) return false
+    this.missing.delete(folderId)
+    this.rememberPlaces()
+    return true
+  }
+
+  /**
+   * The person said it was deleted: `remove` deletes what this vault still has of it, and its share ends - someone
+   * else's is left. False, with nothing done, while the server cannot be reached.
+   */
+  async deletedWhole(folderId: string, remove: () => Promise<void>): Promise<boolean> {
+    if (!(await this.ready(folderId))) return false
+    // Kept should the server fail now: a note's delete would be taken for one meant for everyone.
+    this.saidGone.add(folderId)
+    await remove()
+    await this.folderGone(folderId)
+    this.missing.delete(folderId)
+    this.saidGone.delete(folderId)
+    return true
   }
 
   /** The shared folders this vault owns. */
@@ -740,6 +831,7 @@ export class Folders {
     const write = this.mayWrite(folder)
     const me = this.keys.accountId
     if (!folder.owner && !fi.name) fi.setName(baseName(mount))
+    if (write) this.deleteEarly(folderId, fi)
 
     for (const { docId, entry } of fi.all()) {
       if (this.pending.has(docId) || this.asking.has(docId)) continue
@@ -809,8 +901,28 @@ export class Folders {
       }
       await this.files.reconcile(folderId, folder, fi, waits, await this.membersOf(folderId, folder))
     }
+    // Asked about: none of its notes lies in it, and none left it.
+    if (this.missing.has(folderId)) return
     const first = this.fresh.delete(folderId)
     if (write) this.checkStrays(folderId, folder, fi, first)
+  }
+
+  /**
+   * What was deleted here while the folder's document did not name it yet, deleted there now. A folder just shared is
+   * known from the vault's index first; marked in a document without the note, the delete said nothing, and another device
+   * of the account brought the note back for everyone (audit 17, L4).
+   */
+  private deleteEarly(folderId: string, fi: FolderIndex): void {
+    for (const [inFolder, early] of this.early) {
+      if (early.folderId !== folderId) continue
+      const note = early.kind === 'note'
+      if (!(note ? fi.note(inFolder) : fi.file(inFolder))) continue
+      this.early.delete(inFolder)
+      // Restored here meanwhile: it stays.
+      if (!(note ? this.index.entry(early.id)?.deletedAt : this.attachments?.entryOf(early.id)?.deletedAt)) continue
+      if (note) fi.markDeleted(inFolder, this.keys.accountId)
+      else fi.markFileDeleted(inFolder, this.keys.accountId)
+    }
   }
 
   private readonly refused = new Set<string>()
@@ -945,7 +1057,6 @@ export class Folders {
       return
     }
     if (this.pending.size === 0 && this.pendingFiles.size === 0) this.batchStart = Date.now()
-    if (change.kind === 'renamed' && change.unseen && !this.answeredFrom.has(change.docId)) this.answeredFrom.set(change.docId, change.lay)
     const before = this.pending.get(change.docId)
     this.pending.set(
       change.docId,
@@ -977,7 +1088,6 @@ export class Folders {
       return
     }
     if (this.pending.size === 0 && this.pendingFiles.size === 0) this.batchStart = Date.now()
-    if (change.kind === 'renamed' && change.unseen && !this.answeredFrom.has(change.fileId)) this.answeredFrom.set(change.fileId, change.lay)
     const before = this.pendingFiles.get(change.fileId)
     this.pendingFiles.set(
       change.fileId,
@@ -1032,6 +1142,7 @@ export class Folders {
   /** A folder renamed: the shared folders at it or in it move. One that lies here under another name than its record's (`here`) takes that. */
   private followFolderRename(from: string, to: string, here?: Map<string, string>): void {
     for (const { folderId, folder } of this.index.liveFolders()) {
+      if (this.missing.has(folderId)) continue
       const lay = [here?.get(folderId) ?? folder.path, folder.path].find((path) => path === from || inside(path, from))
       if (lay !== undefined) this.moveFolder(folderId, folder, `${to}${lay.slice(from.length)}`)
     }
@@ -1074,20 +1185,21 @@ export class Folders {
    * path in the folder - what a folder moving as a whole is told from. By where
    * it lay here: from where the index had one whose new name this device cannot
    * give, the folder counted as not moved, and every share in it ended (audit
-   * 13, M1). One that got its name back without moving says nothing.
+   * 13, M1). One that got its name back without moving says nothing, nor does what
+   * the person answered about later, one note at a time (`Moves`).
    */
   private folderMoves(changes: LocalChange[], fileChanges: LocalFileChange[]): FolderStep[] {
     const moves: FolderStep[] = []
     for (const change of changes) {
-      if (change.kind !== 'renamed' || change.lay === change.to) continue
+      if (change.kind !== 'renamed' || change.unseen || change.lay === change.to) continue
       const entry = this.index.entry(change.docId)
-      if (entry?.folder && entry.folderPath !== undefined) moves.push({ folderId: entry.folder, rel: entry.folderPath, from: change.lay, to: change.to, unseen: change.unseen === true })
+      if (entry?.folder && entry.folderPath !== undefined) moves.push({ folderId: entry.folder, rel: entry.folderPath, from: change.lay, to: change.to })
     }
     for (const change of fileChanges) {
-      if (change.kind !== 'renamed' || change.lay === change.to) continue
+      if (change.kind !== 'renamed' || change.unseen || change.lay === change.to) continue
       const link = this.attachments?.entryOf(change.fileId)?.folder
       const rel = link ? this.attachments?.folderBase(link.id, link.file)?.path : undefined
-      if (link && rel !== undefined) moves.push({ folderId: link.id, rel, from: change.lay, to: change.to, unseen: change.unseen === true })
+      if (link && rel !== undefined) moves.push({ folderId: link.id, rel, from: change.lay, to: change.to })
     }
     return moves
   }
@@ -1150,14 +1262,15 @@ export class Folders {
 
   private async weigh(changes: LocalChange[], fileChanges: LocalFileChange[], folderEvents: FolderEvent[]): Promise<void> {
     const here = this.placesHere()
-    const lost = this.findMovedFolders(this.folderMoves(changes, fileChanges), this.cameFrom([...changes, ...fileChanges]), here)
+    this.findMovedFolders(this.folderMoves(changes, fileChanges), this.cameFrom([...changes, ...fileChanges]), here)
     this.followKept(folderEvents, here)
     const gone = this.goneFolders(changes, fileChanges, folderEvents, here)
+    const whole = new Set([...gone, ...this.saidGone])
     const deleted = new Map<string, DeletedBatch>()
     for (const change of changes) {
       try {
         if (change.kind === 'renamed') await this.renamed(change, here)
-        else if (change.kind === 'deleted') this.deleted(change, gone, deleted)
+        else if (change.kind === 'deleted') this.deleted(change, whole, deleted)
       } catch (error) {
         log.error(`${change.kind === 'renamed' ? change.to : change.path}: changing it in its shared folder failed`, error)
       }
@@ -1165,7 +1278,7 @@ export class Folders {
     for (const change of fileChanges) {
       try {
         if (change.kind === 'renamed') await this.renamedFile(change, here)
-        else if (change.kind === 'deleted') this.deletedFile(change, gone, deleted)
+        else if (change.kind === 'deleted') this.deletedFile(change, whole, deleted)
       } catch (error) {
         log.error(`${change.kind === 'renamed' ? change.to : change.path}: changing it in its shared folder failed`, error)
       }
@@ -1178,12 +1291,6 @@ export class Folders {
         log.error('ending the share of a deleted folder failed', error)
       }
     }
-    for (const { folderId, to } of lost) {
-      const folder = this.index.folder(folderId)
-      if (gone.has(folderId) || this.toldNotFollowed.has(folderId) || !folder || folder.endedAt || this.isFolder(folder.path)) continue
-      this.toldNotFollowed.add(folderId)
-      this.news({ kind: 'not-followed', folderPath: folder.path, to })
-    }
   }
 
   /**
@@ -1195,33 +1302,20 @@ export class Folders {
    * is one whose notes went into a folder that was there before, or into one
    * of its own: they were put there, and what else that folder holds stays
    * nobody's but the person's.
-   * What the person said moved while Obsidian was closed is weighed once every note of the folder that may lie elsewhere
-   * was answered about: told one at a time, the last alone said where the folder went.
    * `here`: where each shared folder lay on this device (`placeHere`); `came`: where what moved lay here before.
-   * Returns the folders gone from their place that it could not follow, and where their notes lie, if in one.
    */
-  private findMovedFolders(moves: FolderStep[], came: Map<string, string>, here: Map<string, string>): Array<{ folderId: string; to: string | null }> {
-    const lost: Array<{ folderId: string; to: string | null }> = []
+  private findMovedFolders(moves: FolderStep[], came: Map<string, string>, here: Map<string, string>): void {
     for (const { folderId, folder } of this.index.liveFolders()) {
-      if (folder.owner) continue
+      if (folder.owner || this.missing.has(folderId)) continue
       const mount = here.get(folderId) ?? folder.path
-      const own = moves.filter((move) => move.folderId === folderId)
-      const answered = [...(this.answered.get(folderId) ?? []), ...own.filter((move) => move.unseen)]
-      const seen = own.filter((move) => !move.unseen)
-      if (answered.length + seen.length === 0) continue
-      if (answered.length > 0) this.answered.set(folderId, answered)
-      const unseen = seen.length === 0
-      if (unseen && this.liveIn(folderId).some(({ held }) => held === 'elsewhere')) continue
-      if (unseen) this.answered.delete(folderId)
       const targets = new Set<string>()
       const odd: string[] = []
-      let leftMount = false
-      for (const move of unseen ? answered : seen) {
+      for (const move of moves) {
+        if (move.folderId !== folderId) continue
         // Where it lay in the folder here, not where the folder has it: a note that lies
         // elsewhere than the folder has it - `Hub 2.md`, its name taken - moves along all the
         // same, and taken for one gone elsewhere it ended every share of a folder moving (0.9.11).
         const rel = inside(move.from, mount) ? move.from.slice(mount.length + 1) : null
-        leftMount ||= rel !== null
         if (rel === null || !move.to.endsWith(`/${rel}`)) {
           targets.add('')
           odd.push(`${move.from} -> ${move.to} (in the folder: ${move.rel})`)
@@ -1231,9 +1325,7 @@ export class Folders {
       }
       if (targets.size === 0) continue
       const moved = targets.size === 1 ? (Array.from(targets)[0]) : ''
-      const notFollowed = leftMount && !this.isFolder(mount)
       if (!moved || !this.isFolder(moved)) {
-        if (notFollowed) lost.push({ folderId, to: null })
         if (targets.size > 1) log.info(`${folder.path}: some of its notes went elsewhere than the rest (${odd.slice(0, 3).join('; ')}); not the folder moving`)
         continue
       }
@@ -1241,27 +1333,18 @@ export class Folders {
         log.info(`${folder.path}: its notes went into ${moved}, a folder of its own; not the folder moving`)
         continue
       }
-      // Answered about in an earlier start, say: what lies in neither place says that the folder did not go as a whole.
-      const live = this.liveIn(folderId)
-      const apart = live.filter(({ id, entry }) => !inside(entry.path, folder.path) && !inside(entry.path, moved) && this.isHere(id))
-      if (apart.length > 0) {
-        if (notFollowed) lost.push({ folderId, to: null })
-        log.info(`${folder.path}: its notes went to ${moved}, but ${apart.slice(0, 3).map(({ entry }) => entry.path).join(', ')} lies elsewhere; not the folder moving`)
-        continue
-      }
-      const others = this.othersIn(moved, folderId, mount, came, unseen ? 0 : this.batchStart)
+      const others = this.othersIn(moved, folderId, mount, came)
       if (others.length > 0) {
-        if (notFollowed) lost.push({ folderId, to: moved })
         log.info(`${folder.path}: its notes went to ${moved}, which holds ${others.slice(0, 3).join(', ')}; not the folder moving`)
         continue
       }
       // In a folder under another name here, only what lies in it here stays: the index also has in it what this device
-      // could never create, and what kept its place elsewhere. Nor does one that is gone here, and still asked about, or
-      // - the folder gone from here - one that never came: a file too large for this device.
+      // could never create, and what kept its place elsewhere. Nor does one that is gone here, and asked about, or - the
+      // folder gone from here - one that never came: a file too large for this device.
       const stays = (lay: string | undefined): boolean =>
         mount === folder.path ? lay !== undefined || this.isFolder(mount) : lay !== undefined && inside(lay, mount)
-      const stayed = live
-        .filter(({ entry, lay, held }) => inside(entry.path, folder.path) && entry.updatedAt < this.batchStart && held !== 'gone' && stays(lay))
+      const stayed = this.liveIn(folderId)
+        .filter(({ entry, lay, gone }) => inside(entry.path, folder.path) && entry.updatedAt < this.batchStart && !gone && stays(lay))
         .map(({ entry }) => entry.path)
       const leftEmpty = this.isFolder(mount) && !this.app.vault.getFiles().some((file) => inside(file.path, mount))
       if (stayed.length > 0 || leftEmpty) {
@@ -1271,22 +1354,28 @@ export class Folders {
         continue
       }
       log.info(`${folder.path}: the shared folder moved to ${moved}`)
-      this.followFolderRename(folder.path, moved)
+      // This one and those in it, not whatever has its path by now: of two that moved at once, one to the other's old
+      // place, the second took the first along, and the two were one (audit 17, M3).
+      for (const other of this.index.liveFolders()) {
+        if (other.folderId === folderId) this.moveFolder(folderId, other.folder, moved)
+        else if (inside(other.folder.path, folder.path) && !this.isFolder(other.folder.path)) {
+          this.moveFolder(other.folderId, other.folder, `${moved}${other.folder.path.slice(folder.path.length)}`)
+        }
+      }
       here.set(folderId, moved)
     }
-    return lost
   }
 
   /** The live notes and files of a shared folder: where each last lay here, and whether it is gone and still asked about (`Moves`). */
-  private liveIn(folderId: string): Array<{ id: string; entry: { path: string; updatedAt: number }; lay: string | undefined; held: 'gone' | 'elsewhere' | null }> {
+  private liveIn(folderId: string): Array<{ entry: { path: string; updatedAt: number }; lay: string | undefined; gone: boolean }> {
     const { attachments, store } = this
     const notes = this.index
       .live()
       .filter(({ entry }) => entry.folder === folderId)
-      .map(({ docId, entry }) => ({ id: docId, entry, lay: store.lastAt(docId), held: store.heldMove(docId) }))
+      .map(({ docId, entry }) => ({ entry, lay: store.lastAt(docId), gone: store.isMissing(docId) }))
     const files = (attachments?.liveFiles() ?? [])
       .filter(({ entry }) => entry.folder?.id === folderId)
-      .map(({ fileId, entry }) => ({ id: fileId, entry, lay: attachments?.lastAt(fileId), held: attachments?.heldMove(fileId) ?? null }))
+      .map(({ fileId, entry }) => ({ entry, lay: attachments?.lastAt(fileId), gone: attachments?.isMissing(fileId) ?? false }))
     return [...notes, ...files]
   }
 
@@ -1302,15 +1391,15 @@ export class Folders {
 
   /**
    * What a folder the notes of a shared one went to holds besides them: neither come along from `mount` with them, nor
-   * new on this device since `since`, when they came there. Taken for the shared folder moving, a private folder was the
+   * new on this device since these changes began. Taken for the shared folder moving, a private folder was the
    * shared one from then on - so what was there before counts however this device came to know it: a vault connected a
    * moment ago, a note written while Obsidian was closed (audit 16, M3).
    */
-  private othersIn(place: string, folderId: string, mount: string, came: Map<string, string>, since: number): string[] {
+  private othersIn(place: string, folderId: string, mount: string, came: Map<string, string>): string[] {
     const others: string[] = []
     const look = (id: string, path: string, of: string | undefined): void => {
-      if (of === folderId || !inside(path, place) || (this.arrived.get(id) ?? -1) >= since) return
-      const from = came.get(id) ?? this.answeredFrom.get(id)
+      if (of === folderId || !inside(path, place) || (this.arrived.get(id) ?? 0) >= this.batchStart) return
+      const from = came.get(id)
       if (from === undefined || !inside(from, mount)) others.push(path)
     }
     for (const { docId, entry } of this.index.live()) look(docId, this.store.pathOf(docId) ?? entry.path, entry.folder)
@@ -1327,7 +1416,7 @@ export class Folders {
       if (event.kind !== 'renamed') continue
       for (const { folderId, folder } of this.index.liveFolders()) {
         const lay = here.get(folderId) ?? folder.path
-        if (lay === folder.path || this.isFolder(folder.path) || (lay !== event.from && !inside(lay, event.from))) continue
+        if (this.missing.has(folderId) || lay === folder.path || this.isFolder(folder.path) || (lay !== event.from && !inside(lay, event.from))) continue
         const now = `${event.to}${lay.slice(event.from.length)}`
         this.moveFolder(folderId, folder, now)
         here.set(folderId, now)
@@ -1340,8 +1429,8 @@ export class Folders {
    * lay in the folder here: one that never came to this device, or whose notes someone keeps elsewhere, counted as
    * deleted with any one of its notes, and its share ended for everyone (audit 15, M1). Nor does the empty folder left
    * here under the name it kept say anything: what is in it by now, this device could never create. Nor a delete the
-   * person answered about later, while anything of the folder is here or may be: moved while Obsidian was closed, with one
-   * note deleted, the folder counted as deleted and its share ended for everyone (audit 16, M2).
+   * person answered about later, which is that note's alone - of the folder they are asked by itself (`Moves`): one note
+   * deleted while Obsidian was closed ended its share for everyone (audit 16, M2; audit 17, M2).
    */
   private goneFolders(
     changes: LocalChange[],
@@ -1352,27 +1441,16 @@ export class Folders {
     const gone = new Set<string>()
     for (const { folderId, folder } of this.index.liveFolders()) {
       const mount = here.get(folderId) ?? folder.path
-      if (this.isFolder(mount)) continue
+      if (this.isFolder(mount) || this.missing.has(folderId)) continue
       const lay = mount === folder.path && this.store.folderPlace(folderId) === mount
       const named = lay && events.some((event) => event.kind === 'deleted' && (event.path === mount || inside(mount, event.path)))
       const went = (change: LocalChange | LocalFileChange): boolean =>
-        change.kind === 'deleted' && inside(change.path, mount) && (!change.unseen || !this.liesHere(folderId))
+        change.kind === 'deleted' && !change.unseen && inside(change.path, mount)
       const notesWent = changes.some((change) => went(change) && this.index.entry(change.docId)?.folder === folderId)
       const filesWent = fileChanges.some((change) => went(change) && this.attachments?.entryOf(change.fileId)?.folder?.id === folderId)
       if (named || notesWent || filesWent) gone.add(folderId)
     }
     return gone
-  }
-
-  /** Whether anything of a shared folder is on this device, wherever, or may be: a file here of a name still asked about. */
-  private liesHere(folderId: string): boolean {
-    return this.liveIn(folderId).some(({ id, held }) => held === 'elsewhere' || this.isHere(id))
-  }
-
-  /** Whether a note or file has its file on this device. */
-  private isHere(id: string): boolean {
-    const path = this.store.pathOf(id) ?? this.attachments?.pathOf(id)
-    return path !== undefined && this.app.vault.getAbstractFileByPath(path) !== null
   }
 
   private async renamed(change: Extract<LocalChange, { kind: 'renamed' }>, here: Map<string, string>): Promise<void> {
@@ -1426,7 +1504,8 @@ export class Folders {
       log.info(`${change.path}: deleted here, so this account lets go of it in its shared folder`)
       return
     }
-    opened.index.markDeleted(change.docId, this.keys.accountId)
+    if (opened.index.note(change.docId)) opened.index.markDeleted(change.docId, this.keys.accountId)
+    else this.early.set(change.docId, { folderId, id: change.docId, kind: 'note' })
     const batch = this.batchOf(deleted, folderId)
     batch.names.push(baseName(change.path).replace(/\.md$/, ''))
     // By the index's path, which *Undo* measures against the folder's.
@@ -1507,6 +1586,7 @@ export class Folders {
     }
     const file = this.files.deleted(link.id, opened.index, change.fileId)
     if (!file) return
+    if (!opened.index.file(file)) this.early.set(file, { folderId: link.id, id: change.fileId, kind: 'file' })
     const batch = this.batchOf(deleted, link.id)
     batch.names.push(baseName(change.path))
     batch.files.push({ file, path: entry.path })
@@ -1831,9 +1911,10 @@ export class Folders {
     if (tie && tie.epoch < this.keys.epochFloor(folderRoom(tie.folder))) throw new FolderBehindError()
     const raw = await this.keys.noteKeyUnder(docId, epoch, tie)
     if (!raw) throw new Error('The key of the shared folder is not here yet.')
-    const state = await this.keys.packAsOwner(docRoom(docId), epoch, Date.now(), Y.encodeStateAsUpdate(handle.doc))
+    const { uptoSeq, update } = handle.startingState()
+    const state = await this.keys.packAsOwner(docRoom(docId), epoch, Date.now(), update)
     const data = await encrypt(await aesKey(raw), state, snapshotAad(docRoom(docId), epoch))
-    return { uptoSeq: handle.lastSeq, data: toBase64(data) }
+    return { uptoSeq, data: toBase64(data) }
   }
 
   /** The note's next key sealed for its own members - with certificates for its writers. */
@@ -2290,9 +2371,12 @@ export class Folders {
     const epoch = this.socket.epochOf(room)
     const key = await this.keys.folderRoomCrypto(folderId, null).key(epoch)
     if (!key) throw new Error('The key of the shared folder is not here yet.')
-    const state = await this.keys.packAsOwner(room, epoch, Date.now(), Y.encodeStateAsUpdate(opened.index.doc))
+    // Both at once, as `DocHandle.startingState`: the other devices write the folder's name in just now.
+    const uptoSeq = this.socket.lastSeqOf(room)
+    const update = Y.encodeStateAsUpdate(opened.index.doc)
+    const state = await this.keys.packAsOwner(room, epoch, Date.now(), update)
     const data = await encrypt(key, state, snapshotAad(room, epoch))
-    await this.api.startSnapshot(room, { epoch, uptoSeq: this.socket.lastSeqOf(room), data: toBase64(data) })
+    await this.api.startSnapshot(room, { epoch, uptoSeq, data: toBase64(data) })
   }
 
   /**

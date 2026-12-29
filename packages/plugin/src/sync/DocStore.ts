@@ -69,7 +69,7 @@ export type LocalChange =
   | { kind: 'created'; docId: string; path: string; found?: boolean }
   /**
    * `from`: where the index had it; `lay`: where it lay here, which differs under a name of its own here (`KeptNames`).
-   * `unseen`: no event said so, the person answered about it later (`Moves`), one note at a time - which says little of
+   * `unseen`: no event said so, the person answered about it later (`Moves`), one note at a time - which says nothing of
    * the folder it was in.
    */
   | { kind: 'renamed'; docId: string; from: string; lay: string; to: string; unseen?: boolean }
@@ -194,10 +194,12 @@ export class DocStore {
   /**
    * What a move nobody saw waits on until the person answered (`Moves`, docs/MOVES.md): notes gone from their place,
    * never pulled back meanwhile, and files of their name here by `pathKey`, never taken in - either would make the note
-   * twice on every device. Whether a file of its name is here: where it may have gone.
+   * twice on every device.
    */
-  private readonly heldMoves = new Map<string, boolean>()
+  private readonly heldMoves = new Set<string>()
   private readonly heldMovePaths = new Set<string>()
+  /** Shared folders gone from their place, asked about as a whole (`Moves`): none of their notes come here meanwhile. */
+  private readonly heldFolders = new Set<string>()
   /** Per note, the author's time of the newest change its document took since it was opened - for the windows. */
   private readonly lastChanged = new Map<string, number>()
   private readonly readyListeners = new Set<() => void>()
@@ -938,20 +940,54 @@ export class DocStore {
 
   // --- moves nobody saw (`Moves`, docs/MOVES.md) ------------------------------------
 
-  holdMoves(held: Array<{ id: string; elsewhere: boolean }>, paths: string[]): void {
-    for (const { id, elsewhere } of held) this.heldMoves.set(id, elsewhere)
+  holdMoves(docIds: string[], paths: string[]): void {
+    for (const docId of docIds) this.heldMoves.add(docId)
     for (const path of paths) this.heldMovePaths.add(pathKey(path))
   }
 
-  /** A note gone from its place while nobody looked, not answered about yet: `elsewhere` when a file here bears its name. */
-  heldMove(docId: string): 'gone' | 'elsewhere' | null {
-    const elsewhere = this.heldMoves.get(docId)
-    return elsewhere === undefined ? null : elsewhere ? 'elsewhere' : 'gone'
+  /** Whether a note is gone from its place since nobody looked, and not answered about yet. */
+  isMissing(docId: string): boolean {
+    return this.heldMoves.has(docId)
   }
 
   releaseMoves(docIds: string[], paths: string[]): void {
     for (const docId of docIds) this.heldMoves.delete(docId)
     for (const path of paths) this.heldMovePaths.delete(pathKey(path))
+  }
+
+  /**
+   * Nothing of a shared folder is pulled while the person is asked where it went: a note somebody else added made its old
+   * place a folder again, and every note that had moved then left its share (audit 17, M1).
+   */
+  holdFolder(folderId: string): void {
+    this.heldFolders.add(folderId)
+  }
+
+  releaseFolder(folderId: string): void {
+    this.heldFolders.delete(folderId)
+  }
+
+  private isHeld(docId: string): boolean {
+    const folderId = this.index.entry(docId)?.folder
+    return this.heldMoves.has(docId) || (folderId !== undefined && this.heldFolders.has(folderId))
+  }
+
+  /**
+   * A note of a shared folder found where the person said the folder went: the index names it there already
+   * (`Folders.movedTo`), so its file is taken for it, and the two reconciled as `takeMove` does.
+   */
+  async foundAt(docId: string, file: TFile): Promise<boolean> {
+    const to = this.index.pathFor(docId)
+    if (!this.ready || !to || this.index.entry(docId)?.deletedAt || !this.exists(file)) return false
+    await this.withLock(docId, async () => {
+      const known = this.state.get(docId)
+      if (known) this.state.set(docId, { ...known, path: file.path })
+    })
+    this.releaseMoves([docId], [file.path])
+    // Under another name than the index's, which this device could not give: tried again, or kept once more.
+    if (file.path !== to) await this.followRename(docId, to)
+    if (this.idAt(file.path) === docId) await this.syncFile(file)
+    return true
   }
 
   /**
@@ -1918,7 +1954,7 @@ export class DocStore {
         ({ docId, entry }) =>
           entry.path.endsWith('.md') &&
           !this.isExcluded(entry.path) &&
-          !this.heldMoves.has(docId) &&
+          !this.isHeld(docId) &&
           !this.app.vault.getAbstractFileByPath(entry.path)
       )
     await this.pool(missing, ({ docId }) => this.withLock(docId, () => this.pull(docId)))
@@ -1926,7 +1962,7 @@ export class DocStore {
 
   private async pull(docId: string): Promise<void> {
     const path = this.index.pathFor(docId)
-    if (!path || this.stopped || this.heldMoves.has(docId) || this.app.vault.getAbstractFileByPath(path)) return
+    if (!path || this.stopped || this.isHeld(docId) || this.app.vault.getAbstractFileByPath(path)) return
     // Here already, under a name this device could give it.
     if (this.fileFor(docId) || this.clashes(docId, path)) return
     const handle = await this.handleFor(docId)

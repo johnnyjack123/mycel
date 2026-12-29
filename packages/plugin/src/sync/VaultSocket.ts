@@ -901,6 +901,10 @@ export class VaultSocket {
             this.subscribe(registration)
             return
           }
+          // What could not be signed under the epoch before can be now, and never waits out its retry: a folder just shared
+          // moves on at once, and its first change reached the account's other devices five seconds late (audit 17, L4).
+          if (registration.sendTimer !== null) window.clearTimeout(registration.sendTimer)
+          registration.sendTimer = null
           this.scheduleSend(registration)
         })
         return
@@ -1299,12 +1303,15 @@ export class VaultSocket {
     }
     const plaintext = await registration.options.crypto.pack(epoch, authorTs, payload)
     if (!plaintext) {
-      // Kept until this device may sign it here; tried again a little later.
+      // Kept until this device may sign it here; tried again a little later - at once when the room moved on meanwhile.
       if (registration.sendTimer === null) {
-        registration.sendTimer = window.setTimeout(() => {
-          registration.sendTimer = null
-          this.scheduleSend(registration)
-        }, UNSIGNED_RETRY_MS)
+        registration.sendTimer = window.setTimeout(
+          () => {
+            registration.sendTimer = null
+            this.scheduleSend(registration)
+          },
+          cursor.epoch === epoch ? UNSIGNED_RETRY_MS : SEND_DELAY_MS
+        )
       }
       return
     }

@@ -34,7 +34,7 @@ second round, 0.8.13, U1 to U5, V1 to V6, W1 to W3) in **`docs/TIMEMACHINE.md`**
 A new milestone gets its design document written with the user before it is built: 0.9's
 is **`docs/PHASE8.md`** (decided 2026-11-03, built from 0.9.0 to 0.9.18); 1.1's, sharing a note or folder through a link
 opened in a browser, **`docs/PHASE9.md`** (decided 2026-12-06); moves made while Mycel was not running, found and asked
-about (1.0.7, decisions M1 to M8), **`docs/MOVES.md`**. **1.0.0 is released**
+about (1.0.7, decisions M1 to M9), **`docs/MOVES.md`**. **1.0.0 is released**
 (2026-12-05, tagged `1.0.0`; the user: bugs found from now on are fixed as they come), and **1.1.0**, the links (2026-12-15; **1.1.1** the same day, for the directory's review). What the user finds on their
 devices becomes the next patch; `docs/PROGRESS.md` says what is still to try. The README is for users - what Obsidian's
 community directory shows, with the warnings and the disclosures its policies require (a server and an account needed,
@@ -51,7 +51,8 @@ rounds before 1.0.0 (fixed in 0.9.46), **`docs/AUDIT10.md`**; the eleventh, of 1
 (fixed in 1.1.13), **`docs/AUDIT12.md`**; the thirteenth, of 1.1.13's fixes, with one medium and three low findings (fixed in
 1.1.14), **`docs/AUDIT13.md`**; the fourteenth, of 1.1.14's, with three medium and three low (fixed in 1.1.15), **`docs/AUDIT14.md`**;
 the fifteenth, of 1.1.15's, with four medium and two low (fixed in 1.1.16), **`docs/AUDIT15.md`**;
-the sixteenth, of 1.1.16's, with three medium and two low (fixed in 1.1.17), **`docs/AUDIT16.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
+the sixteenth, of 1.1.16's, with three medium and two low (fixed in 1.1.17), **`docs/AUDIT16.md`**;
+the seventeenth, of 1.1.17's, with four medium and four low (fixed in 1.1.18), **`docs/AUDIT17.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
 Licence: AGPL-3.0-or-later (`LICENSE.md`, the user, 2026-11-03).
 
 ## Non-negotiable invariants
@@ -298,11 +299,11 @@ someone's notes. Treat them as rules, not preferences.
     it kept in a private folder made that the shared one, and private notes went out. They only take it away: with other
     things in it and nothing of the folder, it is a private one by now (`holdsAt`, 1.1.17). For the same reason nothing takes a
     folder that held something else for the place one moved to (`othersIn`), and a rollback moves the record, before the
-    notes, only to where the folder was shared then and nothing else lies now (`Folders.rolledBack`). What the person answered about later (`Moves`; `unseen` in `LocalChange`)
-    says little of the folder: a delete counts for it only when nothing of it is left on the device, a move once every
-    note that may lie elsewhere was answered about - one note deleted while Obsidian was closed ended a whole share. And a
-    note moved in on another device of the account is left to that device for `decideMs`
-    before this one asks (`checkStrays`): asked on both, it was copied in twice.
+    notes, only to where the folder was shared then and nothing else lies now (`Folders.rolledBack`). A shared folder gone from its place while Mycel was not running is asked about as a whole,
+    before its notes (`Moves`, 1.1.18), and nothing of it is pulled meanwhile: what the person answers about a single note later
+    (`unseen` in `LocalChange`) says nothing
+    of the folder - concluded from those answers, each of four audits found another order of them that ended its share. And a note
+    moved in on another device of the account is left to that device for `decideMs` before this one asks (`checkStrays`): asked on both, it was copied in twice.
 30. **The past is written into the files only while the sync is stopped, and
     taken out before it starts again.** The Time Machine shows a moment in the
     vault's own files (`docs/TIMEMACHINE.md`); the sync would read every one of
@@ -611,6 +612,8 @@ open a connection at once. An answer late behind a long message doubles the wait
 judge a connection on time the device did not see (asleep, in the background, the thread busy): ask again instead.
 What a connection delivered still waits in a room's chain when it ends is dropped (`VaultSocket.connection`): applied, the
 last connection's `caughtUp` was taken for the next one's answer, and the note held as another log (audit 8, M3).
+The state a starting point is made of and its place in the log are read together, before anything is awaited
+(`DocHandle.startingState`, 1.1.18): a change arriving in between was counted and not in it, and the new member never got it.
 A whole log and `GET /times` are read at most 8 at a time per account and 24 in all, 256 waiting
 (`RoomHub.heavy`, 0.9.34): read whole, thousands asked for at once filled the server's memory.
 
@@ -682,7 +685,7 @@ lines both have (`alikeLines`), a file's by hash. What was found is **held** - t
 the file never fetched (`followOne`), the candidates never taken in (`syncFile`, `syncLocal`) - until the person answered
 in `history/MovesModal.ts`: moved (this device's place: the rename that never came; the server's: the file moved back,
 then reconciled three ways), deleted (the delete that never came), or brought back. Holds live in memory; a start finds
-the same again. A path any vault event named since the session was built is never taken for an unseen move (`saw`). A
+the same again. A shared folder gone as a whole comes before its notes, once (`answerFolder`, 1.1.18, M9; invariant 29). A path any vault event named since the session was built is never taken for an unseen move (`saw`). A
 device new to the vault gets the same matching in its joining window (`JoinPlan.moves`, `Joining.placeMoves`). A note's
 last change on the server (`DocStore.lastChange`) is shown there, in the joining window and in "Compare versions"
 (`Review.mineAt`, `theirsAt`).
@@ -1323,7 +1326,7 @@ npm run test:rollback  # rolling a vault or folder back from the history, the ga
 npm run test:timemachine # the past in one device's files, put back byte for byte (after a crash too, and at once while a read from the server hangs), a plugin folder whose folders refuse to go, the vault lock and the device taking it, a restore under it keeping what was written after it, a lock ended while a device was away, the editor read-only with its bar, a synced file's time, the notices, a mark's moment not shown twice beside a tick alike — in-process server
 npm run test:replace   # every key of an account replaced: the vaults and files written anew, the other device, a contact marked unconfirmed on both sides and confirming again with a code made for them, a replacement carried on by another device, then the vault deleted: the contact told, and after its week (`RunningServer.sweep`) keeping every note with what it wrote while unconfirmed — in-process server
 npm run test:join      # a device meeting a vault on the server for the first time: what the comparison finds and what merging will make of it, the copy of the vault, "Not now", the server's version, merging, overwriting the server with this vault, the explorer's marks, a note open in an editor while joining, notes to compare on every device, carrying on after a restart, disconnecting a vault and meeting it again, the local history giving way to its deletion (fake-indexeddb), one Obsidian vault per vault of the server, the server's file limit known before the comparison and raised while a device is connected, the files kept on the device listed, databases the system closed under a device joining and one syncing (fake-indexeddb) — in-process servers
-npm run test:moves     # notes and files moved or deleted while a device was stopped: found by name with how alike, held, kept here or at the server's place (merged three ways), deleted, brought back, "Later", a picture moved, a device joining with its note elsewhere; renames and deletes of another device that a file at the old place must not undo — in-process server
+npm run test:moves     # notes and files moved or deleted while a device was stopped: found by name with how alike, held, kept here or at the server's place (merged three ways), deleted, brought back, "Later", a picture moved, a shared folder gone as a whole (its owner's and a member's), a device joining with its note elsewhere; renames and deletes of another device that a file at the old place must not undo — in-process server
 npm run test:canvas    # a canvas two devices draw on: both away, both saving at the same moment (restarted in between too), a view saving over the other's version (with no network and a restart too), both drawing on for a while, anything at random over a slowed network (`MYCEL_CANVAS_SEED`), and how soon it arrives; `-- <case>` runs one — in-process server
 npm run test:security  # every attack of the audit (docs/AUDIT.md): the server attacked over HTTP and WebSocket, the plugin's paths, links, folders and gate, the backup task — in-process servers
 npm run test:audit2    # every attack of the second audit (docs/AUDIT2.md), a script each, one after another — servers of their own; MYCEL_RESTIC for the backup server's
@@ -1341,6 +1344,7 @@ npm run test:audit13   # every finding of the thirteenth audit (docs/AUDIT13.md)
 npm run test:audit14   # every finding of the fourteenth audit (docs/AUDIT14.md), of 1.1.14's fixes
 npm run test:audit15   # every finding of the fifteenth audit (docs/AUDIT15.md), of 1.1.15's fixes
 npm run test:audit16   # every finding of the sixteenth audit (docs/AUDIT16.md), of 1.1.16's fixes
+npm run test:audit17   # every finding of the seventeenth audit (docs/AUDIT17.md), of 1.1.17's fixes
 npm run test:link      # a note shared through a link (1.1): made, listed, read live by guests built from the page's code, a second link's rotation, revoked, expired, the token's scope, a link nobody recorded, the page's headers; a link that edits, carets both ways with their marks, a reader's forged push refused, an expired link revoked by the owner's other device; a note's pictures; a shared folder through a link: read, edited, notes created and renamed, its picture, the token's reach, revoked, expired, ended with the share; offline: the guest's rooms in fake-indexeddb, opened with no network, typed offline and sent later, a log not the one kept held, an ended link's unsent changes, a folder's note sent unopened, the service worker served; the pictures a print waits for — in-process server
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
                        # restic on the PATH or named by MYCEL_RESTIC (where it lies here: docs/PROGRESS.md)
@@ -1419,7 +1423,8 @@ the preview's workings tested in jsdom, `test:sync`); since 1.0.18 the Shared ta
 shares, `test:folders` and `test:link`); since 1.0.12 the
 installers with a real Docker (run with a stand-in for `docker` that logs its calls); since 1.0.6 the list of files that stay on the device in the settings, and since 1.0.8 its exclusions, folded; since 1.0.9
 WebKit closing the databases under Obsidian in the background (sent a `close` event or not), the sync started anew and its
-notice, and the window *Mycel stopped syncing*; since 1.0.7 the window of moves nobody saw, its *View*
+notice, and the window *Mycel stopped syncing*; since 1.0.7 the window of moves nobody saw (its card about a shared folder, 1.1.18,
+looked at in a headless Chrome), its *View*
 of two notes or pictures, the joining window's moved pairs, and the times in "Compare versions" (their workings are tested in
 jsdom, `test:sync`); since 0.9.45 the window asking about a contact's new keys, and the notice of a note
 moved into a folder that waits; since 0.9.41 a contact's mark and *New friend code* in Contacts, the orange
