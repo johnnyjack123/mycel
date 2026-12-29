@@ -83,7 +83,8 @@ ago the run ended (`untold`, 1.1.2).
 **Nothing is forgotten after a loss.** A run that finds less than half of the notes, or of the other files, of the week
 before still backs up, but lets go of no earlier backup, nor do the runs after it, until `mycel-backup server-confirm`.
 A server that lost its data would otherwise push every good backup out in time. Nor is any let go of while the last check
-of the repository found an error (1.1.13), nor ever one younger than 30 days (O5). Someone who holds the sync server for
+of the repository found an error (1.1.13; one that stays is repaired as `docs/BACKUP.md`, "When a check fails", says), nor
+ever one younger than 30 days (O5). Someone who holds the sync server for
 longer than that and damages nothing the checks see still outlasts the backups: look at `mycel backup status` now and then.
 
 ## Restoring

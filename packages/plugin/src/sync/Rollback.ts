@@ -6,6 +6,8 @@ import {
   INDEX_FIELD,
   docRoom,
   indexRoom,
+  pathKey,
+  portableName,
   type AttachmentEntry,
   type BackupListedEntry,
   type BackupSnapshotRef,
@@ -21,7 +23,7 @@ import type { AccountSettings, RollbackRecord } from './AccountSettings.js'
 import type { AttachmentStore } from './AttachmentStore.js'
 import type { DocStore } from './DocStore.js'
 import type { RoomCrypto } from './VaultSocket.js'
-import { besides } from './renames.js'
+import { besides, numbered } from './renames.js'
 import { log } from '../log.js'
 import { emptyFolder, makePluginFolder } from '../pluginFolder.js'
 
@@ -670,21 +672,33 @@ export class Rollback {
     const copied: Array<{ path: string; hash: string }> = []
     const made = new Set<string>()
     const ensure = (path: string): Promise<void> => makePluginFolder(adapter, this.deps.root, path, made)
-    const into = (path: string): string => `${dir}/${path}`
+    // A name this device cannot give stopped the rollback before it did anything (audit 13, L2): copied under one it can.
+    const used = new Set<string>()
+    const renamed: Array<{ path: string; at: string }> = []
+    const into = (path: string): string => {
+      const plain = portableName(path)
+      let at = plain
+      for (let n = 2; used.has(pathKey(at)); n += 1) at = numbered(plain, n)
+      used.add(pathKey(at))
+      if (at !== path) renamed.push({ path, at })
+      return `${dir}/${at}`
+    }
     for (const note of plan.notes) {
       if (!(note.trash || note.text) || note.pathNow === null || !note.docId) continue
       const text = (await store.currentText(note.docId)) ?? note.textNow
       if (text === undefined) continue
-      await ensure(parentOf(into(note.pathNow)))
-      await adapter.write(into(note.pathNow), text)
+      const at = into(note.pathNow)
+      await ensure(parentOf(at))
+      await adapter.write(at, text)
       copied.push({ path: note.pathNow, hash: await contentHash(utf8(text)) })
     }
     for (const file of plan.files) {
       if (!(file.trash || file.content) || file.pathNow === null || !file.fileId || !attachments) continue
       const data = await attachments.currentBytes(file.fileId)
       if (!data) continue
-      await ensure(parentOf(into(file.pathNow)))
-      await adapter.writeBinary(into(file.pathNow), buffer(data))
+      const at = into(file.pathNow)
+      await ensure(parentOf(at))
+      await adapter.writeBinary(at, buffer(data))
       copied.push({ path: file.pathNow, hash: await contentHash(bytes(data)) })
     }
     await ensure(dir)
@@ -704,7 +718,9 @@ export class Rollback {
         content,
         fromBackup
       })),
-      outOfReach: plan.outOfReach
+      outOfReach: plan.outOfReach,
+      // Copied under another name than they have.
+      ...(renamed.length > 0 ? { renamed } : {})
     }
     await adapter.write(`${dir}/rollback.json`, `${JSON.stringify(summary, null, 2)}\n`)
     return { dir, copied }
@@ -891,8 +907,13 @@ export class Rollback {
     const problems: string[] = []
     const pending = moves.slice()
     const holder = (path: string): Move | undefined => pending.find((move) => move.at === path)
-    // By a note, a file, or anything else in the vault - a file sync leaves alone.
-    const taken = (path: string): boolean => Boolean(store.docIdForPath(path) || attachments?.fileAt(path) || store.pathTaken(path))
+    // By a note, a file, or anything else in the vault - a file sync leaves alone. Never by the one that goes there: under
+    // a name this device kept for it, its file lies there already (audit 13, L2).
+    const taken = (path: string, item?: Move): boolean => {
+      const holds = store.docIdForPath(path) ?? attachments?.fileAt(path)?.fileId
+      if (item && holds === item.id) return false
+      return Boolean(holds || store.pathTaken(path))
+    }
     const move = async (item: Move, path: string): Promise<void> => {
       if (item.kind === 'note') await store.moveNote(item.id, path)
       else await attachments?.moveFile(item.id, path)
@@ -901,7 +922,7 @@ export class Rollback {
     for (let round = 0; pending.length > 0 && round < moves.length * 3 + 3; round += 1) {
       let moved = false
       for (const item of pending.slice()) {
-        if (taken(item.to)) continue
+        if (taken(item.to, item)) continue
         try {
           await move(item, item.to)
         } catch (error) {

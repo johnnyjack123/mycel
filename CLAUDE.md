@@ -48,7 +48,8 @@ ordinary use (0.9.39), **`docs/AUDIT7.md`**; the eighth, the one before 1.0.0 (0
 0.9.44's fixes (fixed in 0.9.45), **`docs/AUDIT9.md`**; the tenth, of 0.9.45's, which found nothing above low and ended the
 rounds before 1.0.0 (fixed in 0.9.46), **`docs/AUDIT10.md`**; the eleventh, of 1.0.0 to 1.0.20 and the links of 1.1 before
 1.1.0, with one medium and one low finding (fixed in 1.0.21), **`docs/AUDIT11.md`**; the twelfth, of 1.0.21 to 1.1.12 before 1.2.0
-(fixed in 1.1.13), **`docs/AUDIT12.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
+(fixed in 1.1.13), **`docs/AUDIT12.md`**; the thirteenth, of 1.1.13's fixes, with one medium and three low findings (fixed in
+1.1.14), **`docs/AUDIT13.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
 Licence: AGPL-3.0-or-later (`LICENSE.md`, the user, 2026-11-03).
 
 ## Non-negotiable invariants
@@ -129,7 +130,9 @@ someone's notes. Treat them as rules, not preferences.
     every note renamed while a device was off came back at its old place (1.1.12). A rename this device cannot carry out - a
     name it cannot give, `What now?.md` on Windows - is on its way for good: the note or file keeps its name here and syncs on
     under it (`KeptNames`, 1.1.13). So ask `DocStore.pathOf` and `docIdForPath` where a note lies *here*, never the index's
-    entry; left alone instead, it stopped syncing without a word.
+    entry; left alone instead, it stopped syncing without a word. A rename made here is told with both (`LocalChange`: `from` the
+    index's, `lay` where it lay here): a shared folder moving is told by the second, and by the first its record stayed behind
+    and every share in it ended (1.1.14).
 14. **Nothing readable leaves the device.** Frames, snapshots, presence, titles
     and keys are encrypted before they reach the socket or the REST API, and
     every ciphertext is bound to its room and epoch through the associated data
@@ -1322,6 +1325,7 @@ npm run test:audit9    # every attack of the ninth audit (docs/AUDIT9.md)
 npm run test:audit10   # every attack of the tenth audit (docs/AUDIT10.md)
 npm run test:audit11   # every attack of the eleventh audit (docs/AUDIT11.md), the audit before 1.1.0
 npm run test:audit12   # every attack of the twelfth audit (docs/AUDIT12.md), the audit before 1.2.0; MYCEL_RESTIC for the backup server's
+npm run test:audit13   # every finding of the thirteenth audit (docs/AUDIT13.md), of 1.1.13's fixes
 npm run test:link      # a note shared through a link (1.1): made, listed, read live by guests built from the page's code, a second link's rotation, revoked, expired, the token's scope, a link nobody recorded, the page's headers; a link that edits, carets both ways with their marks, a reader's forged push refused, an expired link revoked by the owner's other device; a note's pictures; a shared folder through a link: read, edited, notes created and renamed, its picture, the token's reach, revoked, expired, ended with the share; offline: the guest's rooms in fake-indexeddb, opened with no network, typed offline and sent later, a log not the one kept held, an ended link's unsent changes, a folder's note sent unopened, the service worker served; the pictures a print waits for — in-process server
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
                        # restic on the PATH or named by MYCEL_RESTIC (where it lies here: docs/PROGRESS.md)

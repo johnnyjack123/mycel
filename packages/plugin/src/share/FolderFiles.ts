@@ -122,8 +122,15 @@ export class FolderFiles {
     await this.api.attachBlobs(folderRoom(folderId), { attach: [{ account: this.keys.accountId, vault: this.keys.vaultId, blob }] })
     const file = entry.folder?.id === folderId ? entry.folder.file : await this.nextFileId(folderId, fi, rel)
     // Another device of the account changed the file or agreed on another version while this waited: the next pass weighs
-    // that. Put in all the same, it went out as made from a version it never saw (audit 12, M1).
-    if (this.attachments.entryOf(fileId)?.hash !== entry.hash || this.attachments.unseen(fileId, this.attachments.folderBase(folderId, file))) return
+    // that. Put in all the same, it went out as made from a version it never saw (audit 12, M1). Not where the folder has
+    // it deleted: nobody's version is there to protect, no pass would weigh it otherwise, and it was held back for good,
+    // shown as synced (audit 13, L3).
+    const stands = fi.file(file)
+    const live = stands !== undefined && !stands.deletedAt
+    if (this.attachments.entryOf(fileId)?.hash !== entry.hash || (live && this.attachments.unseen(fileId, this.attachments.folderBase(folderId, file)))) {
+      log.info(`${entry.path}: changed on another device while it was put into its folder; weighed again`)
+      return
+    }
     const listed: FolderFile = {
       path: rel,
       account: this.keys.accountId,

@@ -793,7 +793,7 @@ export class Folders {
     const before = this.pending.get(change.docId)
     this.pending.set(
       change.docId,
-      before?.kind === 'renamed' && change.kind === 'renamed' ? { ...change, from: before.from } : change
+      before?.kind === 'renamed' && change.kind === 'renamed' ? { ...change, from: before.from, lay: before.lay } : change
     )
     this.scheduleDecide()
     if (change.kind === 'renamed') this.askEarly(change)
@@ -823,7 +823,7 @@ export class Folders {
     const before = this.pendingFiles.get(change.fileId)
     this.pendingFiles.set(
       change.fileId,
-      before?.kind === 'renamed' && change.kind === 'renamed' ? { ...change, from: before.from } : change
+      before?.kind === 'renamed' && change.kind === 'renamed' ? { ...change, from: before.from, lay: before.lay } : change
     )
     this.scheduleDecide()
     if (change.kind !== 'renamed') return
@@ -894,20 +894,23 @@ export class Folders {
 
   /**
    * Where each note or file of a shared folder went in these renames, with its
-   * path in the folder - what a folder moving as a whole is told from.
+   * path in the folder - what a folder moving as a whole is told from. By where
+   * it lay here: from where the index had one whose new name this device cannot
+   * give, the folder counted as not moved, and every share in it ended (audit
+   * 13, M1). One that got its name back without moving says nothing.
    */
   private folderMoves(changes: LocalChange[], fileChanges: LocalFileChange[]): Array<{ folderId: string; rel: string; from: string; to: string }> {
     const moves: Array<{ folderId: string; rel: string; from: string; to: string }> = []
     for (const change of changes) {
-      if (change.kind !== 'renamed') continue
+      if (change.kind !== 'renamed' || change.lay === change.to) continue
       const entry = this.index.entry(change.docId)
-      if (entry?.folder && entry.folderPath !== undefined) moves.push({ folderId: entry.folder, rel: entry.folderPath, from: change.from, to: change.to })
+      if (entry?.folder && entry.folderPath !== undefined) moves.push({ folderId: entry.folder, rel: entry.folderPath, from: change.lay, to: change.to })
     }
     for (const change of fileChanges) {
-      if (change.kind !== 'renamed') continue
+      if (change.kind !== 'renamed' || change.lay === change.to) continue
       const link = this.attachments?.entryOf(change.fileId)?.folder
       const rel = link ? this.attachments?.folderBase(link.id, link.file)?.path : undefined
-      if (link && rel !== undefined) moves.push({ folderId: link.id, rel, from: change.from, to: change.to })
+      if (link && rel !== undefined) moves.push({ folderId: link.id, rel, from: change.lay, to: change.to })
     }
     return moves
   }
