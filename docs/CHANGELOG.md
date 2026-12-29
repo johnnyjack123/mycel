@@ -8,6 +8,20 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.14** (2026-12-29, branch `fix/audit-13`) - **The thirteenth audit's findings, fixed** (`docs/AUDIT13.md`: one medium, three
+  low; it read the fixes of 1.1.13). No text or file was lost by any of them. Three concern names one device gives and another cannot
+  (`What now?.md` on Windows and Android), where the note keeps its old name.
+  - **A shared folder moved on such a device** (M1) stayed shared at its old place when Obsidian did not name the folder among
+    what moved: new notes no longer arrived on either side, and with the next move the share of every note in it ended.
+  - **Such a note or file became two** (L1): a picture in a shared folder that moved, someone's note whose share ended, one
+    moved while Obsidian was closed. Moved or deleted then, it is found, and comes back under the name it has there.
+  - **The Time Machine and a rollback failed there for the whole vault** (L2). The past is shown in the note's own file now,
+    and a file that cannot be written is marked in the overview while the rest goes on - whatever the reason.
+  - **A shared folder's file could be held back for good**, shown as synced (L3): changed on one device of the one who shares
+    it, after someone else had changed and deleted it. Only in 1.1.13.
+  - Several such names bring one notice, not one each. The *Checks* card in *Backups* says that no older backup is let go of
+    while a check fails, and `docs/BACKUP.md` how a damaged repository is repaired.
+  - **Checked by** the audit's scripts (`test:audit13`, each failing on 1.1.13) and new checks in `test:moves`.
 - **1.1.13** (2026-12-29, branch `fix/audit-12`) - **The twelfth audit's findings, fixed** (`docs/AUDIT12.md`: one high, three
   medium, five low; the audit before 1.2.0).
   - **A canvas drawn on by two devices could lose a card** (H1): one that arrived while the other device wrote its merge into the

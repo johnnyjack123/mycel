@@ -467,9 +467,10 @@ export class SharedFiles {
     await this.api.attachBlobs(note.room, { attach: [{ account: this.keys.accountId, vault: this.keys.vaultId, blob }] })
     const key = await this.keys.blobKeyForShare(blob)
     // Another device of the account changed the file or agreed on another version while this waited: the next pass weighs
-    // that (as `FolderFiles.publishNow`).
+    // that (as `FolderFiles.publishNow`) - unless the list names nothing for the link: that pass would end here again.
     const agreed = this.attachments.sharedBase(note.docId, ref)
-    if (this.attachments.entryOf(local.fileId)?.hash !== hash || agreed?.hash !== was?.hash || this.attachments.unseen(local.fileId, agreed)) {
+    const live = note.list.has(ref)
+    if (this.attachments.entryOf(local.fileId)?.hash !== hash || agreed?.hash !== was?.hash || (live && this.attachments.unseen(local.fileId, agreed))) {
       this.schedule(note.docId)
       return
     }

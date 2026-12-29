@@ -2457,19 +2457,26 @@ export default class MycelPlugin extends Plugin {
     }
     const notes = store.allEntries()
     const owners = new Map(notes.map(({ docId, entry }) => [docId, entry.owner]))
+    const attachments = this.attachments
+    const files = attachments?.isReady ? attachments.allEntries() : []
+    // Asked now: the sync stops, and with it goes what it knows of names this device could not give.
+    const places = new Map<string, string | undefined>([
+      ...notes.map(({ docId }): [string, string | undefined] => [docId, store.pathOf(docId)]),
+      ...files.map(({ fileId }): [string, string | undefined] => [fileId, attachments?.pathOf(fileId)])
+    ])
     const readOnly = new Set(notes.filter(({ docId }) => store.isReadOnly(docId)).map(({ docId }) => docId))
     const shared = index
       .liveFolders()
       .filter(({ folder }) => folder.owner)
       .map(({ folder }) => ({ path: folder.path, owner: this.sharing?.nameOf(folder.owner as string) ?? (folder.owner as string) }))
-    const attachments = this.attachments
     const blobs = new Blobs(this.api, keys)
     return {
       vaultId: keys.vaultId,
       seal: new LockSeal(keys.settingsCrypto(), keys.vaultId),
       now: {
         notes,
-        files: attachments?.isReady ? attachments.allEntries() : [],
+        files,
+        placeOf: (id) => places.get(id),
         isExcluded: (path) => store.isExcluded(path),
         folderOwner: (path) => shared.filter((folder) => path.startsWith(`${folder.path}/`)).sort((a, b) => b.path.length - a.path.length)[0]?.owner ?? null,
         readOnly: (docId) => readOnly.has(docId)

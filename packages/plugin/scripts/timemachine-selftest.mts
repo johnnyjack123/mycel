@@ -90,7 +90,7 @@ function prepare(device: Device) {
   return {
     vaultId: keys.vaultId,
     seal: new LockSeal(keys.settingsCrypto(), keys.vaultId),
-    now: { notes, files: attachments.allEntries(), isExcluded: () => false, folderOwner: () => null, readOnly: () => false },
+    now: { notes, files: attachments.allEntries(), placeOf: (id: string) => store.pathOf(id) ?? attachments.pathOf(id), isExcluded: () => false, folderOwner: () => null, readOnly: () => false },
     source: {
       api: device.api,
       vaultId: keys.vaultId,

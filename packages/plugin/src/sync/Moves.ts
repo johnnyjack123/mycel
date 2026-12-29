@@ -80,6 +80,8 @@ export interface Gone {
   kind: MoveKind
   id: string
   path: string
+  /** Where it lay on this device, when that is under another name than the index's (`KeptNames`): its file bears that one. */
+  lay?: string
   foreign?: boolean
 }
 
@@ -119,7 +121,10 @@ export async function matchMoves(
   }
   const questions: MoveQuestion[] = []
   for (const item of gone) {
-    const named = (byName.get(nameKey(item.path)) ?? []).filter((file) => (file.extension === 'md') === (item.kind === 'note'))
+    const names = new Set([nameKey(item.path), nameKey(item.lay ?? item.path)])
+    const named = Array.from(names)
+      .flatMap((name) => byName.get(name) ?? [])
+      .filter((file) => (file.extension === 'md') === (item.kind === 'note'))
     const candidates: MoveCandidate[] = []
     let changedAt: number | null = null
     if (item.kind === 'note') {
@@ -184,13 +189,13 @@ export class Moves {
       const known = state.get(docId)
       // Never on this device, or here: nothing it could have moved.
       if (!known || holds(entry.path) || holds(known.path) || seen(entry.path) || seen(known.path)) continue
-      gone.push({ kind: 'note', id: docId, path: entry.path, foreign: Boolean(entry.owner) })
+      gone.push({ kind: 'note', id: docId, path: entry.path, lay: known.path, foreign: Boolean(entry.owner) })
     }
     for (const { fileId, entry } of attachmentIndex.live()) {
       if (attachments.isExcluded(entry.path)) continue
       const known = state.attachment(fileId)
       if (!known || holds(entry.path) || holds(known.path) || seen(entry.path) || seen(known.path)) continue
-      gone.push({ kind: 'file', id: fileId, path: entry.path })
+      gone.push({ kind: 'file', id: fileId, path: entry.path, lay: known.path })
     }
     if (gone.length === 0) return []
 
@@ -270,7 +275,7 @@ export class Moves {
               : `Not moved: the ${label} changed on the server meanwhile, or another one has ${answer.to}.`
         }
       }
-      const kept = answer.keep === 'here' ? answer.to : question.path
+      const kept = file.path
       log.info(`${question.path}: moved to ${answer.to} while Mycel was not running; kept at ${kept}`)
       return { ok: true, text: `One ${label}, at ${kept}${question.kind === 'note' ? ', the two versions merged' : ''}.` }
     }

@@ -66,6 +66,8 @@ const AGAIN_MS = 30_000
 const AGAIN_AT_MOST_MS = 60 * 60_000
 /** Failures of a name this device could have before the person hears of it: a file held open for a moment is no news. */
 const TELL_AFTER = 3
+/** How long names are gathered into one notice: a folder renamed so has one for every note in it. */
+const TELL_TOGETHER_MS = 1_000
 
 interface Kept {
   at: string
@@ -83,21 +85,42 @@ interface Kept {
 export class KeptNames {
   private readonly kept = new Map<string, Kept>()
   private timer: number | null = null
+  private untold: Array<{ at: string; to: string }> = []
+  private tellTimer: number | null = null
 
-  /** `indexed`: where the index has one now, undefined for one deleted. `again`: carries out the renames still to be made. */
+  /**
+   * `indexed`: where the index has one now, undefined for one deleted. `again`: carries out the renames still to be made.
+   * `tell`: the person is to hear of these.
+   */
   constructor(
     private readonly indexed: (id: string) => string | undefined,
-    private readonly again: () => void
+    private readonly again: () => void,
+    private readonly tell: (names: Array<{ at: string; to: string }>) => void
   ) {}
 
-  /** A rename that failed. True the one time the person is to hear of it. */
-  failed(id: string, at: string, to: string): boolean {
+  /** A rename that failed. */
+  failed(id: string, at: string, to: string): void {
     const before = this.kept.get(id)
     const tries = (before?.to === to ? before.tries : 0) + 1
     const wait = Math.min(AGAIN_MS * 2 ** (tries - 1), AGAIN_AT_MOST_MS)
     this.kept.set(id, { at, to, tries, again: Date.now() + wait })
     this.schedule()
-    return tries === (portablePathProblem(to) === null ? TELL_AFTER : 1)
+    if (tries !== (portablePathProblem(to) === null ? TELL_AFTER : 1)) return
+    this.untold.push({ at, to })
+    if (this.tellTimer !== null) window.clearTimeout(this.tellTimer)
+    this.tellTimer = window.setTimeout(() => {
+      this.tellTimer = null
+      this.tell(this.untold.splice(0))
+    }, TELL_TOGETHER_MS)
+  }
+
+  /** It carries on under another id - a share that ended -, its name here with it. */
+  handOver(id: string, next: string): void {
+    const kept = this.kept.get(id)
+    if (!kept) return
+    this.kept.delete(id)
+    this.kept.set(next, kept)
+    this.schedule()
   }
 
   /** Where one lies here instead of where the index has it - until the index has it elsewhere once more. */
@@ -138,6 +161,9 @@ export class KeptNames {
   stop(): void {
     if (this.timer !== null) window.clearTimeout(this.timer)
     this.timer = null
+    if (this.tellTimer !== null) window.clearTimeout(this.tellTimer)
+    this.tellTimer = null
+    this.untold = []
     this.kept.clear()
   }
 
@@ -156,7 +182,11 @@ export class KeptNames {
   }
 }
 
-/** What the person hears of a name this device could not give. */
-export function keptNameNotice(at: string, to: string): string {
-  return `"${at}" was renamed to "${to}" on another device, a name this device could not give it. It keeps its old name here and goes on syncing; renaming it here renames it on every device.`
+/** What the person hears of names this device could not give. `what`: notes or files. */
+export function keptNameNotice(names: Array<{ at: string; to: string }>, what: string): string {
+  const [{ at, to }] = names
+  if (names.length === 1) {
+    return `"${at}" was renamed to "${to}" on another device, a name this device could not give it. It keeps its old name here and goes on syncing; renaming it here renames it on every device.`
+  }
+  return `${names.length} ${what} were renamed on another device to names this device could not give them, "${at}" to "${to}" among them. They keep their old names here and go on syncing; renaming one here renames it on every device.`
 }

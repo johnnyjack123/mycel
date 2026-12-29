@@ -151,6 +151,8 @@ export interface PastSource {
 export interface NowSnapshot {
   notes: Array<{ docId: string; entry: IndexEntry }>
   files: Array<{ fileId: string; entry: AttachmentEntry }>
+  /** Where a note or file lies on this device: elsewhere than the index has it when this one cannot give it its name. */
+  placeOf(id: string): string | undefined
   isExcluded(path: string): boolean
   /** Whoever owns the shared folder a path lies in, when that is someone else. */
   folderOwner(path: string): string | null
@@ -205,8 +207,8 @@ export interface PastItem {
   unreadable?: string
 }
 
-/** What a path holds at a moment. */
-type Target = { kind: 'note'; id: string } | { kind: 'file'; id: string; hash: string; size: number }
+/** What a path holds at a moment. `named`: the path it had then, where that is a name this device keeps another for. */
+type Target = ({ kind: 'note'; id: string } | { kind: 'file'; id: string; hash: string; size: number }) & { named?: string }
 
 interface Present {
   kind: 'note' | 'file'
@@ -238,6 +240,8 @@ export class TimeMachineSession {
   private readonly listings = new Map<string, Promise<BackupListedEntry[]>>()
   private readonly nowByPath = new Map<string, Present>()
   private readonly nowById = new Map<string, string>()
+  /** By the index's path, the notes and files that lie here under another name, which the past is shown under too. */
+  private readonly keptNames = new Map<string, { id: string; path: string }>()
   private readonly nowTexts = new Map<string, Promise<string | null>>()
   /** What each path shows for the moment on screen. */
   private shown = new Map<string, Target>()
@@ -253,15 +257,20 @@ export class TimeMachineSession {
     private readonly now: NowSnapshot,
     private options: SessionOptions
   ) {
+    const placeOf = (id: string, named: string | null): string | null => {
+      const path = named === null ? null : (now.placeOf(id) ?? named)
+      if (named !== null && path !== null && path !== named) this.keptNames.set(named, { id, path })
+      return path
+    }
     for (const { docId, entry } of now.notes) {
-      const path = livePath(entry)
+      const path = placeOf(docId, livePath(entry))
       if (path) {
         this.nowByPath.set(path, { kind: 'note', id: docId })
         this.nowById.set(docId, path)
       }
     }
     for (const { fileId, entry } of now.files) {
-      const path = livePath(entry)
+      const path = placeOf(fileId, livePath(entry))
       if (path) {
         this.nowByPath.set(path, { kind: 'file', id: fileId, hash: entry.hash, size: entry.size })
         this.nowById.set(fileId, path)
@@ -514,28 +523,51 @@ export class TimeMachineSession {
       return targets
     }
     const past = (this.timeline as VaultTimeline).stateAt(at)
+    const found: Array<[string, Target]> = []
     for (const [docId, entry] of past.notes) {
       const path = livePath(entry)
-      if (path && this.inScope(path)) targets.set(path, { kind: 'note', id: docId })
+      if (path) found.push([path, { kind: 'note', id: docId }])
     }
     for (const [fileId, entry] of past.files) {
       const path = livePath(entry)
-      if (path && this.inScope(path)) targets.set(path, { kind: 'file', id: fileId, hash: entry.hash, size: entry.size })
+      if (path) found.push([path, { kind: 'file', id: fileId, hash: entry.hash, size: entry.size }])
+    }
+    return this.placed(found)
+  }
+
+  /**
+   * What a moment held, by where it goes on this device: a note or file this one keeps under another name is shown in
+   * its own file (audit 13, L2) - unless something else lay there then.
+   */
+  private placed(found: Array<[string, Target]>): Map<string, Target> {
+    const targets = new Map<string, Target>()
+    const kept = (path: string, target: Target): string | null => {
+      const name = this.keptNames.get(path)
+      return name && (target.id === '' || target.id === name.id) && this.nowByPath.get(name.path)?.kind === target.kind ? name.path : null
+    }
+    const waiting: Array<{ path: string; named: string; target: Target }> = []
+    for (const [named, target] of found) {
+      const path = kept(named, target)
+      if (path !== null) waiting.push({ path, named, target })
+      else if (this.inScope(named)) targets.set(named, target)
+    }
+    for (const { path, named, target } of waiting) {
+      if (targets.has(path)) targets.set(named, target)
+      else if (this.inScope(path)) targets.set(path, { ...target, id: this.nowByPath.get(path)?.id ?? target.id, named })
     }
     return targets
   }
 
   private async targetsAt(position: Position): Promise<Map<string, Target>> {
     if (!position.backup) return this.historyTargets(position.at)
-    const targets = new Map<string, Target>()
+    const found: Array<[string, Target]> = []
     for (const entry of await this.listing(position)) {
-      if (!this.inScope(entry.path)) continue
       // A backup knows paths, not ids: the note or file at that path now is taken for the same.
       const present = this.nowByPath.get(entry.path)
-      if (entry.path.endsWith('.md')) targets.set(entry.path, { kind: 'note', id: present?.kind === 'note' ? present.id : '' })
-      else targets.set(entry.path, { kind: 'file', id: present?.kind === 'file' ? present.id : '', hash: entry.hash, size: entry.size })
+      if (entry.path.endsWith('.md')) found.push([entry.path, { kind: 'note', id: present?.kind === 'note' ? present.id : '' }])
+      else found.push([entry.path, { kind: 'file', id: present?.kind === 'file' ? present.id : '', hash: entry.hash, size: entry.size }])
     }
-    return targets
+    return this.placed(found)
   }
 
   /** Whether a moment's paths differ from now - added, gone, moved, a file's content. Notes' texts are not read. */
@@ -601,6 +633,23 @@ export class TimeMachineSession {
   /** Starts writing: the journal is open, the sync stopped. */
   attach(files: PastFiles): void {
     this.files = files
+  }
+
+  /**
+   * Writes the past into a file. One that cannot be written - a name this device cannot give, a file another program
+   * holds - is marked, and the rest goes on: it ended the whole moment, and the notes showed the present under the
+   * past's time (audit 13, L2).
+   */
+  private async put(path: string, data: string | Uint8Array, mtime?: number): Promise<boolean> {
+    try {
+      await (this.files as PastFiles).show(path, data, mtime)
+      return true
+    } catch (error) {
+      if (error instanceof PastFilesClosed) throw error
+      log.warn(`${path}: the past could not be written into it`, error)
+      this.mark(path, { unreadable: 'could not be written on this device' })
+      return false
+    }
   }
 
   private fileAt(path: string): TFile | null {
@@ -743,16 +792,15 @@ export class TimeMachineSession {
       // Moved: what it holds now stands in until its content then is read; a note only back from the trash waits empty.
       const from = then.id ? this.nowById.get(then.id) : undefined
       if (then.kind === 'note') {
-        await files.show(path, from ? ((await this.currentText(from)) ?? '') : '')
+        await this.put(path, from ? ((await this.currentText(from)) ?? '') : '')
       } else if (from && this.nowByPath.get(from)?.hash === then.hash) {
         const data = await this.currentBytes(from)
-        if (data) await files.show(path, data)
+        if (data) await this.put(path, data)
         const queued = queue.indexOf(path)
         if (queued >= 0) queue.splice(queued, 1)
       } else if (then.size > BACKGROUND_FILE_MAX) {
         // In the explorer at once, its content when it is opened.
-        await files.show(path, new Uint8Array(0))
-        this.mark(path, { unreadable: 'its content comes when you open it' })
+        if (await this.put(path, new Uint8Array(0))) this.mark(path, { unreadable: 'its content comes when you open it' })
       }
     }
     // Folders of now the past has no file in, emptied: gone too, the deepest first - never the folder shown itself.
@@ -791,7 +839,7 @@ export class TimeMachineSession {
           this.mark(path, { unreadable: content.skip })
           continue
         }
-        if (content.data !== undefined) await (this.files as PastFiles).show(path, content.data, content.mtime)
+        if (content.data !== undefined && !(await this.put(path, content.data, content.mtime))) continue
         if (this.files?.leftEmpty(path)) {
           this.mark(path, { unreadable: 'reads as empty on this device, and was left as it is' })
           continue
@@ -822,7 +870,7 @@ export class TimeMachineSession {
   ): Promise<{ data?: string | Uint8Array; mtime?: number; changed?: boolean } | { skip: string } | null> {
     const pathNow = target.id ? this.nowById.get(target.id) : this.nowByPath.has(path) ? path : undefined
     if (target.kind === 'note') {
-      const then = await this.pastText(position, target.id, path)
+      const then = await this.pastText(position, target.id, target.named ?? path)
       if ('missing' in then) return { skip: then.missing }
       const current = await this.fileBytes(path)
       const now = pathNow ? await this.currentText(pathNow) : null
@@ -835,7 +883,7 @@ export class TimeMachineSession {
     if (target.size > this.options.fileLimit) return { skip: 'too large for this device' }
     const current = await this.fileBytes(path)
     if (current && (await contentHash(bytes(current))) === target.hash) return {}
-    const data = position.backup ? await this.backupBytes(position, path) : await this.source.download(target.hash)
+    const data = position.backup ? await this.backupBytes(position, target.named ?? path) : await this.source.download(target.hash)
     if (!data) return { skip: 'not on the server any more' }
     return { data, mtime: position.backup ? position.at : (this.timeline?.changedAt(target.id, position.at) ?? undefined) }
   }
@@ -845,7 +893,7 @@ export class TimeMachineSession {
     const position = this.position
     const target = this.shown.get(path)
     if (!position?.tick || target?.kind !== 'note') return null
-    const then = await this.pastText(position, target.id, path)
+    const then = await this.pastText(position, target.id, target.named ?? path)
     return 'missing' in then ? null : then.text
   }
 
@@ -854,7 +902,7 @@ export class TimeMachineSession {
     const position = this.position
     const target = this.shown.get(path)
     if (!position?.tick || target?.kind !== 'file') return null
-    const data = position.backup ? await this.backupBytes(position, path) : await this.source.download(target.hash)
+    const data = position.backup ? await this.backupBytes(position, target.named ?? path) : await this.source.download(target.hash)
     return data ? { data, hash: target.hash, size: target.size } : null
   }
 

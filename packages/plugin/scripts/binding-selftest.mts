@@ -1196,7 +1196,7 @@ check(
   const { checksCard } = await import('../src/backup/ChecksCard.js')
   const at = (day: number): number => Date.UTC(2026, 11, day, 3, 0)
   const said = (ms: number): string => `day ${new Date(ms).getUTCDate()}`
-  const task = { server: 'r', where: 'local' as const, password: 'p', everyHours: 24, decrypted: true, createdAt: 0, checkPercent: 25 }
+  const task = { server: 'r', where: 'local' as const, password: 'p', keep: { daily: 7 }, everyHours: 24, decrypted: true, createdAt: 0, checkPercent: 25 }
   const draw = (checks: Parameters<typeof checksCard>[1]): { card: HTMLElement; rows: Map<string, string>; set: number[] } => {
     const host = document.createElement('div')
     const set: number[] = []
@@ -1233,6 +1233,7 @@ check(
     good.rows.get('Decrypted copy') === 'Level with the vault since day 19: 120 files. 3 written then, each compared with the hash the vault names for it while written.' &&
       good.rows.get('Decrypted copy read again')?.startsWith('Part 2 of 4, day 15: no error. 1 of 4 parts read so far') === false &&
       good.rows.get('Decrypted copy read again')?.includes('30 file(s) read from the disk and compared with the hash each was written with') === true &&
+      !good.rows.has('Older backups') &&
       !good.card.classList.contains('is-failed'),
     'and when the decrypted copy was written and read again from the disk',
     Array.from(good.rows)
@@ -1252,8 +1253,9 @@ check(
     bad.card.classList.contains('is-failed') &&
       bad.rows.get('Repository read in full')?.startsWith('Part 3 of 4, day 19: FAILED - repository contains errors. 2 of 4 parts read so far') === true &&
       bad.rows.get('Decrypted copy read again')?.includes("1 damaged and 1 gone, written anew from the backup - the backup server's disk may be failing") === true &&
-      bad.card.querySelectorAll('.mycel-check-failed').length === 3,
-    'a failed check is marked in the card, and says what failed',
+      bad.rows.get('Older backups')?.startsWith('All kept, whatever the retention says, until the check that failed passes') === true &&
+      bad.card.querySelectorAll('.mycel-check-failed').length === 4,
+    'a failed check is marked in the card, and says what failed, and that no older backup goes meanwhile',
     Array.from(bad.rows)
   )
   const none = draw(undefined)

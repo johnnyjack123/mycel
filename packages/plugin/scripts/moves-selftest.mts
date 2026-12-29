@@ -176,10 +176,11 @@ async function names(): Promise<void> {
   await mac.vault.rename(mac.vault.file('What now.md'), 'What now?.md')
   await mac.vault.rename(mac.vault.file('pic.png'), 'Pic: one.png')
   await mac.vault.rename(mac.vault.file('Gone.md'), 'Gone?.md')
-  check(await eventually(() => told('"What now.md" was renamed to "What now?.md"') === 1 && told('"pic.png" was renamed to "Pic: one.png"') === 1), 'a name this device cannot give: said, once', [
-    told('What now?.md'),
-    told('Pic: one.png')
-  ])
+  check(
+    await eventually(() => told('2 notes were renamed on another device to names this device could not give') === 1 && told('"pic.png" was renamed to "Pic: one.png"') === 1),
+    'names this device cannot give: said once, those of one moment together (audit 13)',
+    notices.list().map((entry) => entry.text).filter((text) => text.includes('could not give'))
+  )
   await windows.vault.userWrite('What now.md', 'one\nwritten on Windows\n')
   check(await eventually(() => textOf(mac, 'What now?.md') === 'one\nwritten on Windows\n'), 'the note syncs on under its old name: out', textOf(mac, 'What now?.md'))
   await mac.vault.userWrite('What now?.md', 'one\nwritten on Windows\nand on the Mac\n')
@@ -209,6 +210,37 @@ async function names(): Promise<void> {
   await delay(700)
   check(places(windows) === 'Gone.md | Plan.md | What now 2.md | What now.md | pic.png', 'nothing twice after the start', places(windows))
   check(tries - before <= 6, 'and the rename is not tried again and again', tries - before)
+
+  // Moved, and then deleted, while Mycel was not running: found by the name they have here (audit 13, L1).
+  const macHas = places(mac)
+  const unseen = async (what: string, change: () => Promise<void>, answer: Device['moveAnswer']): Promise<void> => {
+    await windows.shutdown()
+    await change()
+    windows.moveAnswer = answer
+    const asked = windows.moveOutcomes.length
+    check(await windows.boot(), `${what}: the device starts`)
+    await windows.movesSettled
+    check(windows.moveOutcomes.slice(asked).length === 2 && windows.moveOutcomes.slice(asked).every((outcome) => outcome.ok), `${what}: both are asked about, and it is carried out`, [
+      windows.moveQuestions.at(-1),
+      windows.moveOutcomes.slice(asked)
+    ])
+    await delay(700)
+    check(places(mac) === macHas, `${what}: no rename for anyone else`, places(mac))
+    check(places(windows) === 'Gone.md | Plan.md | What now 2.md | What now.md | pic.png', `${what}: back under the names they have here`, places(windows))
+  }
+  const aside = async (): Promise<void> => {
+    await folder(windows, 'Aside')
+    for (const file of ['What now 2.md', 'pic.png']) await moveUnseen(windows, file, `Aside/${file}`)
+  }
+  await unseen("moved, the server's place kept", aside, (question) => (question.candidates[0] ? { kind: 'moved', to: question.candidates[0].path, keep: 'server' } : null))
+  await unseen(
+    'deleted, and brought back',
+    async () => {
+      for (const file of ['What now 2.md', 'pic.png']) await windows.vault.delete(windows.vault.getAbstractFileByPath(file) as never)
+    },
+    () => ({ kind: 'back' })
+  )
+  windows.moveAnswer = () => null
 
   // Renamed or deleted here, it is so for everyone.
   await windows.vault.rename(windows.vault.file('What now 2.md'), 'What then.md')

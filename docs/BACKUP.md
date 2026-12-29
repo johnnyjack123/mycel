@@ -397,6 +397,31 @@ the last one - every note and file, and the retention, as they were - starts no 
 at all and says so: the last snapshot holds the vault as it is (0.8.15). The log names
 how long each step of a run took, for a run that seems slow.
 
+### When a check fails
+
+A check that found an error is tried again with the next one - the repository's daily, a part read in full weekly -, and
+an error that does not come back (a cloud not reached) is over with it. Until then **no backup is let go of**, whatever
+the retention says (1.1.13): which of them still reads is not known. The backups go on, and the repository only grows.
+
+An error that stays is a damaged piece on the disk, and it is yours to repair. Look at the disk first, and copy the
+repository elsewhere if you can. Then see what restic says, as the user the backup server runs as (`PUID`:`PGID`). It
+asks for the repository's password: a vault's is in *Backups* on a device; the whole sync server's was shown when it was
+connected, and its repository is `/encrypted/server-<server id>`:
+
+```bash
+docker compose -f docker-compose.backup.yml exec -u 1000:1000 mycel-backup restic --no-cache -r /encrypted/<vault id> check --read-data
+```
+
+It names the damaged pack and the two commands that take it out of the repository, run in the same way:
+
+```bash
+… restic --no-cache -r /encrypted/<vault id> repair packs <pack id>
+… restic --no-cache -r /encrypted/<vault id> repair snapshots --forget
+```
+
+What only that piece held is gone from the older backups; everything else in them stays, and the next run
+stores anew what the vault holds now. Once the checks pass again, the retention goes on as set.
+
 ## Rolling back from Obsidian
 
 The plugin's *Time Machine* (for the vault, or a folder from its menu) takes the vault
