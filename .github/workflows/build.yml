@@ -150,14 +150,16 @@ jobs:
           # compared, through edits, deletions, a stream that breaks off and a sync server restored from a copy. And the
           # whole sync server backed up and restored, on the same machine and on an empty one.
           - group: backup
-            suites: test:backup test:server-backup
+            suites: test:backup
+          - group: server-backup
+            suites: test:server-backup
 
           # Every attack of the audits (docs/AUDIT2.md to docs/AUDIT17.md), each script against servers of its own:
-          # a FAIL means one works again. Split in two halves of about the same time.
+          # a FAIL means one works again. Split in two halves of about the same time, four scripts at once in each.
           - group: audits-a
-            suites: test:audit8 test:audit2 test:audit9 test:audit11 test:audit12 test:audit14 test:audit17
+            audits: 2 8 9 11 12 14 17
           - group: audits-b
-            suites: test:audit3 test:audit4 test:audit5 test:audit6 test:audit7 test:audit10 test:audit13 test:audit15 test:audit16
+            audits: 3 4 5 6 7 10 13 15 16
 
           # Everything else.
           # - files: nothing outside the folders the servers opened is read, written or deleted.
@@ -173,13 +175,16 @@ jobs:
           # - replace: every key of an account replaced, the vaults written anew, a contact confirming them again.
           # - join: a device meeting a vault on the server compares before it touches anything.
           # - link: a note shared through a link, read live by the web app's sync core as a guest; what a link may not do.
-          # - socket, vault, folders: against the live server started below - the encrypted transport; three devices
-          #   and a collaborator through the real store with Obsidian's save-and-reload modelled, the interplay that
-          #   doubled text; a shared folder's owner, writer and reader.
           - group: suites
             suites: >-
               test:files test:rooms test:security test:sync test:recovery test:account test:rollback test:timemachine
-              test:replace test:join test:moves test:canvas test:link test:socket test:vault test:folders
+              test:replace test:join test:moves test:canvas test:link
+
+          # Against the live server started below: the encrypted transport; three devices and a collaborator through the
+          # real store with Obsidian's save-and-reload modelled, the interplay that doubled text; a shared folder's
+          # owner, writer and reader.
+          - group: devices
+            suites: test:socket test:vault test:folders
 
     env:
       MYCEL_RESTIC: restic
@@ -208,7 +213,7 @@ jobs:
 
       # The end-to-end suites need a live server that lets them create accounts.
       - name: Start the sync server
-        if: matrix.group == 'suites'
+        if: matrix.group == 'devices'
         env:
           MYCEL_REGISTRATION: open
           MYCEL_JWT_SECRET: ci-only-secret-of-at-least-32-characters
@@ -228,7 +233,14 @@ jobs:
       - name: Run ${{ matrix.group }}
         env:
           SUITES: ${{ matrix.suites }}
+          AUDITS: ${{ matrix.audits }}
         run: |
+          # The attacks spend most of their time waiting for something not to happen, so four at once cost the runner little.
+          if [ -n "$AUDITS" ]; then
+            read -ra audits <<< "$AUDITS"
+            MYCEL_AT_ONCE=4 node scripts/test-audit.mjs "${audits[@]}"
+            exit
+          fi
           failed=()
           for suite in $SUITES; do
             case "$suite" in
@@ -252,7 +264,7 @@ jobs:
           fi
 
       - name: Server log
-        if: always() && matrix.group == 'suites'
+        if: always() && matrix.group == 'devices'
         run: tail -n 50 server.log || true
 
   # Releases only once the plugin built and every suite passed.

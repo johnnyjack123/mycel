@@ -1330,6 +1330,7 @@ npm run test:moves     # notes and files moved or deleted while a device was sto
 npm run test:canvas    # a canvas two devices draw on: both away, both saving at the same moment (restarted in between too), a view saving over the other's version (with no network and a restart too), both drawing on for a while, anything at random over a slowed network (`MYCEL_CANVAS_SEED`), and how soon it arrives; `-- <case>` runs one — in-process server
 npm run test:security  # every attack of the audit (docs/AUDIT.md): the server attacked over HTTP and WebSocket, the plugin's paths, links, folders and gate, the backup task — in-process servers
 npm run test:audit2    # every attack of the second audit (docs/AUDIT2.md), a script each, one after another — servers of their own; MYCEL_RESTIC for the backup server's
+                       # several audits, scripts side by side: MYCEL_AT_ONCE=4 node scripts/test-audit.mjs 2 8 9 (as CI does)
 npm run test:audit3    # every attack of the third audit (docs/AUDIT3.md), the same way (scripts/test-audit.mjs <N> runs any audit's)
 npm run test:audit4    # every attack of the fourth audit (docs/AUDIT4.md)
 npm run test:audit5    # every attack of the fifth audit (docs/AUDIT5.md)
