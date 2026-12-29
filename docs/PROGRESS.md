@@ -187,6 +187,8 @@ one's own replacement trusts the server's time (display only).
 
 - 2026-12-28, on an Android phone with a much smaller test vault: the settings drawn by Obsidian look much better, nothing
   lags any more, and the user found nothing wrong. A large vault on that phone has not been tried again since.
+- 2026-12-29, 1.1.12 on two devices: two cards of one canvas moved at the same time ended as one canvas with both moves; a
+  note renamed while Obsidian was closed on the other device was there once on both.
 
 ### Still to try on devices
 
@@ -195,11 +197,9 @@ What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newes
 The user tries 1.0.6 to 1.0.8 on a temporary server of the newest image (`edge`) first, never their productive one
 (2026-12-09). Their productive devices run only the release from the community directory (2026-12-10): 1.0.9 and the
 stages of 1.1 are tried together, before the audit before 1.1.0, so 1.1.0 brings the fixes out soon.
-- **1.1.12:** a canvas open on two devices, both drawing on it: what one does shows on the other about two to three
-  seconds later (Obsidian's own two before it saves are assumed from its text views), every card of both stays, no
-  `(conflict …)` file; whether the open canvas jumps, or drops a card being written in, when the other device's
-  version is read into it. One card moved on two devices while both are offline: the later move stays, whichever comes
-  back first. A note renamed on one device while Obsidian is closed on another: once on both after it starts.
+- **1.1.12** (two cards moved at once and the renamed note: confirmed 2026-12-29)**:** whether the open canvas jumps, or
+  drops a card being written in, when the other device's version is read into it. One card moved on two devices while
+  both are offline: the later move stays, whichever comes back first.
 - **1.1.11:** nothing on a device: the plugin is 1.1.10's. The servers' new images ran the whole server backup, end to end,
   on the test servers (2026-12-25, `e2e:server-backup`). Not tried: folders on a network share.
 - **1.1.10:** with 20 notes held open: whether opening a note not opened for long is felt, on a phone above all; the
