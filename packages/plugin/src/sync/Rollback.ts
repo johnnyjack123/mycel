@@ -918,6 +918,15 @@ export class Rollback {
       problems.push(`${move.from}: the shared folder keeps its name, this device cannot make a folder named ${move.to}`)
       log.warn(`rollback: the shared folder ${move.from} cannot go back to ${move.to} on this device`)
     }
+    // And one that would go where a folder stays now does not either, asked again for each that stays: two records named
+    // one folder, and the notes of one lost their share (audit 16, L2).
+    const blocks = (move: FolderMove): FolderMove | undefined => staying.find(({ from }) => inFolder(from, move.to) || inFolder(move.to, from))
+    for (let move = folders.find(blocks); move; move = folders.find(blocks)) {
+      problems.push(`${move.from}: the shared folder keeps its name, another shared folder stays at ${blocks(move)?.from ?? move.to}`)
+      log.warn(`rollback: the shared folder ${move.from} cannot go back to ${move.to}, where another one stays`)
+      folders.splice(folders.indexOf(move), 1)
+      staying.push(move)
+    }
     if (folders.length > 0) this.deps.movingFolders?.(folders)
     const lands = this.landing(staying)
     const moves: Move[] = [

@@ -3068,8 +3068,21 @@ export default class MycelPlugin extends Plugin {
         return
       case 'other-name':
         new Notice(
-          `"${name(news.path)}" is not in the shared folder "${name(news.folderPath)}": on this device that folder is still called "${name(news.here)}". Rename it here to a name every device can give, and it is the shared folder on all of them again.`,
+          news.emptied
+            ? `"${name(news.path)}" is not in the shared folder "${name(news.folderPath)}". That folder was still called "${name(news.here)}" on this device, but nothing of it was left there: "${name(news.here)}" is a folder of your own from now on.`
+            : `"${name(news.path)}" is not in the shared folder "${name(news.folderPath)}": on this device that folder is still called "${name(news.here)}". Rename it here to a name every device can give, and it is the shared folder on all of them again.`,
           15_000
+        )
+        return
+      case 'folder-deleted':
+        new Notice(`The shared folder "${name(news.path)}" was deleted here, so it is no longer shared. ${people(news.people)} keep${news.people.length === 1 ? 's' : ''} a copy.`, 12_000)
+        return
+      case 'not-followed':
+        new Notice(
+          news.to === null
+            ? `The shared folder "${name(news.folderPath)}" is gone here, and its notes lie in several folders. They stay shared, but a note you add next to them is not. Moved back into a folder "${news.folderPath}", they are the shared folder again.`
+            : `The notes of the shared folder "${name(news.folderPath)}" lie in "${news.to}" now, together with others. They stay shared, but "${news.to}" is not: a note you add there reaches nobody. To make it the shared folder, rename it to "${news.folderPath}" and back.`,
+          20_000
         )
         return
       case 'linked':

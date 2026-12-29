@@ -8,6 +8,20 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.17** (2026-12-29, branch `fix/audit-16`) - **The sixteenth audit's findings, fixed** (`docs/AUDIT16.md`: three medium, two
+  low; it read the fixes of 1.1.16). All concern when a shared folder counts as moved or deleted. No text was lost by any of them.
+  - **A private folder begun in the empty one a shared folder left behind** was marked as shared there, and renamed it was the shared
+    one (M1, new in 1.1.16). Such a folder is the vault's own now, and a notice says so with the first note made in it.
+  - **One note deleted while Obsidian was closed could end the share of its whole folder** (M2, since 1.0.7), when the folder had
+    moved meanwhile. Only a folder of which nothing is left on the device counts as deleted.
+  - **A private folder the notes of a shared one were put into** no longer becomes the shared one when its own notes were written
+    while Obsidian was closed, or the vault had just been connected (M3).
+  - **A shared folder renamed while Obsidian was closed** is followed again (L1): a note made in it before the question was answered,
+    or an old name kept on the device, stopped that in 1.1.16. The answers about its notes are weighed together, not one by one.
+  - **Two shared folders in one place after a rollback** (L2), when one of them had to keep its name.
+  - **Two notices more:** a shared folder deleted here is no longer shared; and one whose notes went where nothing says it moved
+    too, with how to make that the shared folder.
+  - **Checked by** the audit's scripts (`test:audit16`, each failing on 1.1.16) and new checks in `test:folders`.
 - **1.1.16** (2026-12-29, branch `fix/audit-15`) - **The fifteenth audit's findings, fixed** (`docs/AUDIT15.md`: four medium, two
   low; it read the fixes of 1.1.15). **1.1.15 could make a private folder a shared one** (M2, M3): it told where a shared folder
   lies by where its notes are, and new notes in that folder then reached the others unasked. No text was lost by any of them.

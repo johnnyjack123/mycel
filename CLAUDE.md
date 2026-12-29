@@ -50,7 +50,8 @@ rounds before 1.0.0 (fixed in 0.9.46), **`docs/AUDIT10.md`**; the eleventh, of 1
 1.1.0, with one medium and one low finding (fixed in 1.0.21), **`docs/AUDIT11.md`**; the twelfth, of 1.0.21 to 1.1.12 before 1.2.0
 (fixed in 1.1.13), **`docs/AUDIT12.md`**; the thirteenth, of 1.1.13's fixes, with one medium and three low findings (fixed in
 1.1.14), **`docs/AUDIT13.md`**; the fourteenth, of 1.1.14's, with three medium and three low (fixed in 1.1.15), **`docs/AUDIT14.md`**;
-the fifteenth, of 1.1.15's, with four medium and two low (fixed in 1.1.16), **`docs/AUDIT15.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
+the fifteenth, of 1.1.15's, with four medium and two low (fixed in 1.1.16), **`docs/AUDIT15.md`**;
+the sixteenth, of 1.1.16's, with three medium and two low (fixed in 1.1.17), **`docs/AUDIT16.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
 Licence: AGPL-3.0-or-later (`LICENSE.md`, the user, 2026-11-03).
 
 ## Non-negotiable invariants
@@ -294,9 +295,12 @@ someone's notes. Treat them as rules, not preferences.
     taken (`X 2.md`) was taken for one gone elsewhere, and every share ended (0.9.12). The folder itself may lie here under
     another name than its record's (`Folders.placeHere`): measured by the record alone, one note deleted in it was the
     whole folder deleted. Where it lies is remembered (`folders.json`, 1.1.16), never told by where its notes lie: one note of
-    it kept in a private folder made that the shared one, and private notes went out. For the same reason nothing takes a
+    it kept in a private folder made that the shared one, and private notes went out. They only take it away: with other
+    things in it and nothing of the folder, it is a private one by now (`holdsAt`, 1.1.17). For the same reason nothing takes a
     folder that held something else for the place one moved to (`othersIn`), and a rollback moves the record, before the
-    notes, only to where the folder was shared then and nothing else lies now (`Folders.rolledBack`). And a
+    notes, only to where the folder was shared then and nothing else lies now (`Folders.rolledBack`). What the person answered about later (`Moves`; `unseen` in `LocalChange`)
+    says little of the folder: a delete counts for it only when nothing of it is left on the device, a move once every
+    note that may lie elsewhere was answered about - one note deleted while Obsidian was closed ended a whole share. And a
     note moved in on another device of the account is left to that device for `decideMs`
     before this one asks (`checkStrays`): asked on both, it was copied in twice.
 30. **The past is written into the files only while the sync is stopped, and
@@ -1336,6 +1340,7 @@ npm run test:audit12   # every attack of the twelfth audit (docs/AUDIT12.md), th
 npm run test:audit13   # every finding of the thirteenth audit (docs/AUDIT13.md), of 1.1.13's fixes
 npm run test:audit14   # every finding of the fourteenth audit (docs/AUDIT14.md), of 1.1.14's fixes
 npm run test:audit15   # every finding of the fifteenth audit (docs/AUDIT15.md), of 1.1.15's fixes
+npm run test:audit16   # every finding of the sixteenth audit (docs/AUDIT16.md), of 1.1.16's fixes
 npm run test:link      # a note shared through a link (1.1): made, listed, read live by guests built from the page's code, a second link's rotation, revoked, expired, the token's scope, a link nobody recorded, the page's headers; a link that edits, carets both ways with their marks, a reader's forged push refused, an expired link revoked by the owner's other device; a note's pictures; a shared folder through a link: read, edited, notes created and renamed, its picture, the token's reach, revoked, expired, ended with the share; offline: the guest's rooms in fake-indexeddb, opened with no network, typed offline and sent later, a log not the one kept held, an ended link's unsent changes, a folder's note sent unopened, the service worker served; the pictures a print waits for — in-process server
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
                        # restic on the PATH or named by MYCEL_RESTIC (where it lies here: docs/PROGRESS.md)
