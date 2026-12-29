@@ -12,7 +12,7 @@ end-to-end encrypted, through a server you run yourself.
 - **Simple to set up.** The server is a single Docker container. An installer asks for every setting, explains it and
   hands you the first invite code.
 - **Backups built in.** An optional backup server of your own, configured from the plugin, makes incremental backups of your
-  vault on a schedule against data loss - every version kept, locally or in a cloud.
+  vault on a schedule against data loss - every version kept, locally or in a cloud. It can back up the whole sync server too.
 
 > [!WARNING]
 > **Still being tested - a backup first is mandatory.** Mycel is young and is still being tried on real devices.
@@ -33,7 +33,7 @@ end-to-end encrypted, through a server you run yourself.
   image - somewhere all your devices can reach. Without it the plugin does nothing.
 - **An account on that server.** Every feature needs one. You create it in the plugin, with an invite code from the
   server (or freely, if you open registration on your server).
-- **Obsidian 1.8.7 or newer**, on desktop or mobile.
+- **Obsidian 1.13.1 or newer**, on desktop or mobile. An older Obsidian gets the last version made for it, Mycel 1.1.1.
 
 **Network use.** The plugin connects to the sync server you enter, and to nothing else: to sync your vault, the notes
 shared with you and your contacts, over a WebSocket and HTTPS. If you set up a backup server of your own, it is reached
@@ -44,8 +44,8 @@ them, change nothing here: the browser opening one loads its page from your sync
 ## What it does
 
 - **Syncs your vault**: every note is a CRDT, so changes from several devices merge by themselves, offline too, and
-  nothing is overwritten. Pictures, PDFs and canvases sync as encrypted versions; a file changed in two places is kept
-  twice.
+  nothing is overwritten. Pictures, PDFs and canvases sync as encrypted versions. A canvas changed in two places is
+  merged card by card (since 1.2); any other file is kept twice then.
 - **Shares notes and folders** with contacts, to edit or only to read, with everyone's cursor in Obsidian's own
   editor. Contacts are added with one-time friend codes, so the server cannot slip in a key of its own. When a share
   ends, everyone keeps their copy.
@@ -55,7 +55,7 @@ them, change nothing here: the browser opening one loads its page from your sync
 - **Keeps the past**: the history of every note, a trash for notes and files, and a Time Machine that shows the vault,
   a folder or a note as it was - in your own files, read-only - and restores it.
 - **Backs up** to a backup server of your own, which keeps every version in a [restic](https://restic.net) repository,
-  locally or in a cloud.
+  locally or in a cloud, and reads its backups again in turn to find a damaged one early.
 - **Protects the account**: the password never leaves the device, a recovery code is the way back in, two-factor sign-in
   is optional, and *Replace all keys* is there after a device is stolen.
 
@@ -104,7 +104,9 @@ bash install-server.sh                                    # a release's new sett
 docker compose logs -f mycel                              # follow its log
 ```
 
-Back up the folder `./data` with `.env`: it is everything the server holds. Names are never listed - everyone finds
+Back up the folder `./data` with `.env`: it is everything the server holds. A backup server does it on a schedule (since 1.2),
+without being able to read anything in it - connected with `mycel backup connect <invitation>` on the sync server, restored
+as a whole: [`docs/SERVER.md`](docs/SERVER.md), "Backing up the whole server". Names are never listed - everyone finds
 their account id and vault id in the plugin's settings. Quotas, what the server can see, and running it without Docker:
 [`docs/SERVER.md`](docs/SERVER.md).
 
@@ -167,6 +169,8 @@ Its folders, a cloud through rclone, and restoring with restic on any computer, 
 - **Two versions of a note**: what you type merges by itself. Both versions are kept only when a note changed as a
   file in two places at once (another program, two existing vaults meeting); *Compare versions* in the note's menu
   puts it together.
+- **Names one device cannot use**: a note named `What now?` on a Mac keeps its old name on Windows and Android, which allow
+  no `?` in a file's name, and goes on syncing there. A notice says so.
 - **The cloud in the status bar** shows where the note in front of you stands - green when the server has everything,
   red while something waits to be sent, orange when it cannot sync and says why. Click it for the note's menu.
 - **Everything else** is in the note's "…" menu, the right-click menu under *Mycel*, the command palette and the
