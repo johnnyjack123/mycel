@@ -129,6 +129,8 @@ export class PastFiles {
   /** Past files someone else wrote over since: kept aside before they are written again. */
   private readonly foreign = new Set<string>()
   private readonly asideKept: string[] = []
+  /** Files left as they are (`leftEmpty`). */
+  private readonly left = new Set<string>()
   private copies = 0
   /**
    * Set once the files go back: no past is written after that. What is being
@@ -146,7 +148,8 @@ export class PastFiles {
     private readonly vault: PastVault,
     private readonly adapter: DataAdapter,
     private readonly root: string,
-    readonly start: PastStart & { at: number }
+    readonly start: PastStart & { at: number },
+    private readonly emptyOnPurpose: ReadonlySet<string> = new Set()
   ) {}
 
   private static dir(root: string): string {
@@ -166,12 +169,19 @@ export class PastFiles {
    * Starts a journal; refused while one waits. Its folders stay from one opening to the next:
    * removing a folder may never work (`clearLeftovers`), and nothing waits for leftovers here.
    */
-  static async begin(vault: PastVault, adapter: DataAdapter, root: string, start: PastStart): Promise<PastFiles> {
+  static async begin(
+    vault: PastVault,
+    adapter: DataAdapter,
+    root: string,
+    start: PastStart,
+    /** Files this device last agreed on as empty: any other that reads so is left alone (`leftEmpty`). */
+    emptyOnPurpose: ReadonlySet<string> = new Set()
+  ): Promise<PastFiles> {
     if (await PastFiles.pending(adapter, root)) throw new Error('the past of an earlier Time Machine still waits to be put back')
     const dir = PastFiles.dir(root)
     if (!(await adapter.exists(dir))) await adapter.mkdir(dir)
     if (!(await adapter.exists(`${dir}/copies`))) await adapter.mkdir(`${dir}/copies`)
-    const files = new PastFiles(vault, adapter, root, { ...start, at: Date.now() })
+    const files = new PastFiles(vault, adapter, root, { ...start, at: Date.now() }, emptyOnPurpose)
     live.add(files.start.at)
     await adapter.write(`${dir}/${JOURNAL}`, `${JSON.stringify({ t: 'start', at: files.start.at, ...start } satisfies Line)}\n`)
     return files
@@ -226,6 +236,11 @@ export class PastFiles {
     return Array.from(this.originals.keys())
   }
 
+  /** Whether the file at this path reads as empty and was left as it is (`write`). */
+  leftEmpty(path: string): boolean {
+    return this.left.has(path)
+  }
+
   /** Whether a vault event at this path is the Time Machine's own. */
   isOwn(path: string): boolean {
     const at = this.own.get(path)
@@ -254,14 +269,23 @@ export class PastFiles {
   /**
    * Copies what lies at a path before it is first replaced, and checks the copy
    * by reading it back: a file is only ever replaced or taken away once its
-   * content is safe.
+   * content is safe. False for one that reads as empty, though it was not meant
+   * to be: Android reports a file written new so now and then (invariant 37),
+   * what lies behind it cannot be read, and the past written over it - or the
+   * emptiness put back - would end it for good (audit 12, L1).
    */
-  private async keep(path: string): Promise<void> {
-    if (this.originals.has(path)) return
+  private async keep(path: string): Promise<boolean> {
+    if (this.originals.has(path)) return true
     const file = this.fileAt(path)
     let original: Original | null = null
     if (file) {
       const data = new Uint8Array(await this.vault.readBinary(file))
+      if (data.length === 0 && !this.emptyOnPurpose.has(path)) {
+        if (!this.left.has(path)) log.warn(`${path}: reads as empty on this device - left as it is, the Time Machine shows nothing in it`)
+        this.left.add(path)
+        return false
+      }
+      this.left.delete(path)
       const hash = await contentHash(bytes(data))
       this.copies += 1
       // Named per opening: a copy an earlier one left, still held by the system, is never written over.
@@ -273,6 +297,7 @@ export class PastFiles {
     }
     await this.append({ t: 'path', path, original })
     this.originals.set(path, original)
+    return true
   }
 
   private async ensureFolder(path: string): Promise<void> {
@@ -306,7 +331,7 @@ export class PastFiles {
   }
 
   private async write(path: string, content: string | Uint8Array | null, mtime?: number): Promise<void> {
-    await this.keep(path)
+    if (!(await this.keep(path))) return
     const data = content === null ? null : typeof content === 'string' ? utf8(content) : bytes(content)
     const hash = data ? await contentHash(data) : null
     const file = this.fileAt(path)

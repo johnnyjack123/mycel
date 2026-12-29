@@ -20,6 +20,8 @@ Taken without asking:
   into one to have it there too.
 - **O5. The schedule and what is kept are set on the sync server** (`mycel backup set`), where the operator is; the
   repository's password is made by the backup server, shown once, and kept there - it has to open the repository.
+  Whatever is set, the backup server lets go of nothing younger than 30 days (1.1.13): the setting comes from the machine
+  the backups are for, and whoever took that over had every earlier backup forgotten within two runs.
 - **O6. The secret that signs tokens is never handed out** (`jwt-secret`). With it, whoever takes the backup server over
   could act as any device and delete what the server holds; without it they can read what the server can read, and
   nothing else: one break-in must not cost both. A server restored on its own data folder keeps the secret it has; one
@@ -80,7 +82,9 @@ ago the run ended (`untold`, 1.1.2).
 
 **Nothing is forgotten after a loss.** A run that finds less than half of the notes, or of the other files, of the week
 before still backs up, but lets go of no earlier backup, nor do the runs after it, until `mycel-backup server-confirm`.
-A server that lost its data would otherwise push every good backup out in time.
+A server that lost its data would otherwise push every good backup out in time. Nor is any let go of while the last check
+of the repository found an error (1.1.13), nor ever one younger than 30 days (O5). Someone who holds the sync server for
+longer than that and damages nothing the checks see still outlasts the backups: look at `mycel backup status` now and then.
 
 ## Restoring
 
@@ -100,7 +104,9 @@ had, holds what it wrote since, and asks (invariant 19, `docs/PHASE3.md`).
 **What comes back with it:** the server as it was. An account made since is gone, and its person makes a new one; their
 notes are on their devices. A password changed since is the old one again, someone removed from a note since is a member
 again until removed once more (what was written since stays closed to them: no device writes under an epoch below the
-one it knew, invariant 33), and an invite code used since works again.
+one it knew, invariant 33), and an invite code used since works again. A device signed out since - by a password change, say,
+after a theft - is signed in again on a server restored on its own data folder, which keeps the secret its tokens were
+signed with: change the password once more after such a restore.
 
 ## Checked by
 

@@ -620,6 +620,20 @@ try {
       brokenRepo
     )
     check(runLogLines().some((line) => / ERROR checked: repository check with part 1 of 1 of its data failed/.test(line)) && runLogLines().some((line) => / ERROR\s+restic: /.test(line)), "the log names it, with restic's own words", runLogLines().filter((line) => line.includes('ERROR')).slice(-6))
+
+    // Until a check passes again no backup is let go of: which of them still read is not known (audit 12, L4).
+    const snapshotsOf = (): string[] => (JSON.parse(restic(checksRepo, 'password c', ['snapshots', '--json', '--no-lock']).stdout.toString('utf8') || '[]') as Array<{ id: string }>).map(({ id }) => id)
+    const before = snapshotsOf()
+    const checked = checksJob(100)
+    const strict = { ...checked, config: { ...checked.config, destinations: checked.config.destinations.map((destination) => ({ ...destination, keep: { last: 1 } })) } }
+    checkClock += 60 * 60_000
+    const unread = await runBackup(strict, checksOptions)
+    const left = snapshotsOf()
+    check(
+      before.length > 1 && before.every((id) => left.includes(id)) && runLogLines().some((line) => / WARN .*checked: no earlier backup is let go of/.test(line)),
+      'while the last check found an error, no earlier backup is let go of, whatever the retention',
+      { ok: unread.ok, error: unread.destinations[0]?.error, before: before.length, left: left.length }
+    )
   }
 
   // --- a note changes, one is added ---------------------------------------------------

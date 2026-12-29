@@ -6,7 +6,7 @@ import { ApiError } from '../account/api.js'
 import type { AttachmentIndex, SharedBase } from './AttachmentIndex.js'
 import { BlobMissing, type Blobs } from './Blobs.js'
 import { matchesGlob } from './glob.js'
-import { besides, renameInRounds } from './renames.js'
+import { besides, KeptNames, keptNameNotice, numbered, renameInRounds } from './renames.js'
 import { vaultFind, vaultHolds } from './vaultPaths.js'
 import type { AttachmentState, StateStore } from './StateStore.js'
 import type { EmptyReads } from './EmptyReads.js'
@@ -250,6 +250,11 @@ export class AttachmentStore {
    */
   private readonly heldMoves = new Set<string>()
   private readonly heldMovePaths = new Set<string>()
+  /** Files another device gave a name this one cannot, as notes have them (`DocStore`). */
+  private readonly oldNames = new KeptNames(
+    (fileId) => this.indexedPath(fileId),
+    () => void this.applyRemoteChanges()
+  )
   private applying: Promise<void> = Promise.resolve()
   private scanning: Promise<void> | null = null
   private retryTimer: number | null = null
@@ -357,6 +362,27 @@ export class AttachmentStore {
   }
 
   /** Offline or a blob not there yet: the next pass tries again. */
+  private indexedPath(fileId: string): string | undefined {
+    const entry = this.index.entry(fileId)
+    return entry && !entry.deletedAt ? entry.path : undefined
+  }
+
+  /** Where a file lies here: where the index has it, but for one this device could not give its new name. */
+  private pathOf(fileId: string): string | undefined {
+    return this.oldNames.placeOf(fileId) ?? this.indexedPath(fileId)
+  }
+
+  /** The file a path of this vault is, by the same rule. */
+  private idAt(path: string): string | undefined {
+    return this.oldNames.idAt(path) ?? this.index.idForPath(path)
+  }
+
+  private fileFor(fileId: string): TFile | null {
+    const path = this.pathOf(fileId)
+    const file = path === undefined ? null : this.app.vault.getAbstractFileByPath(path)
+    return file instanceof TFile ? file : null
+  }
+
   private failed(error: unknown): void {
     if (error instanceof ApiError && error.status === 0) log.debug('attachment transfer postponed: the server is not reachable')
     // Signed out elsewhere - a password change, a recovery, 2FA turned on. Said
@@ -426,6 +452,12 @@ export class AttachmentStore {
 
   private emptyReads: EmptyReads | null = null
 
+  /** Whether file and entry last agreed on no content at all: a file that reads as empty then is. */
+  agreedEmpty(path: string): boolean {
+    const fileId = this.state.attachmentAt(path)
+    return fileId !== undefined && this.state.attachment(fileId)?.size === 0
+  }
+
   /** A file held as read empty reads whole again, or is meant to be empty: taken up as an event would. */
   recheckEmpty(path: string): void {
     const file = this.app.vault.getAbstractFileByPath(path)
@@ -443,7 +475,7 @@ export class AttachmentStore {
     const stat = { mtime: file.stat.mtime, size: file.stat.size }
     const data = new Uint8Array(await this.app.vault.readBinary(file))
     if (file.stat.mtime !== stat.mtime || file.stat.size !== stat.size || data.length !== stat.size) return null
-    if (data.length === 0 && !overwritten && this.heldEmpty(file)) return null
+    if (data.length === 0 && (!overwritten || this.emptyReads?.writtenOverToo) && this.heldEmpty(file)) return null
     return { data, hash: await contentHash(data), stat }
   }
 
@@ -534,6 +566,7 @@ export class AttachmentStore {
 
   async stop(): Promise<void> {
     this.stopped = true
+    this.oldNames.stop()
     this.copied.clear()
     for (const timer of this.settling.values()) window.clearTimeout(timer)
     this.settling.clear()
@@ -572,7 +605,7 @@ export class AttachmentStore {
     const held = new Map<string, string>()
     for (const { fileId, entry } of this.index.live()) {
       const known = this.state.attachment(fileId)
-      if (known && known.hash === entry.hash && known.path === entry.path) held.set(entry.hash, fileId)
+      if (known && known.hash === entry.hash && known.path === this.pathOf(fileId)) held.set(entry.hash, fileId)
     }
     if (held.size === 0) return 0
     let missing: string[]
@@ -645,7 +678,7 @@ export class AttachmentStore {
   async syncLocal(file: TFile, changed = false): Promise<void> {
     if (!this.tracks(file) || this.aside.has(file.path) || this.heldMovePaths.has(pathKey(file.path))) return
     const path = file.path
-    const fileId = this.index.idForPath(path) ?? this.state.attachmentAt(path) ?? (await this.index.nextId(path))
+    const fileId = this.idAt(path) ?? this.state.attachmentAt(path) ?? (await this.index.nextId(path))
     const bytes = Math.max(file.stat.size, this.index.entry(fileId)?.size ?? 0)
     await this.guarded(fileId, bytes, () => this.takeIn(fileId, file, path, changed))
   }
@@ -654,7 +687,7 @@ export class AttachmentStore {
     if (this.stopped || file.path !== path || !this.exists(file)) return
     // A live entry appeared at this path while this waited: the file is
     // that one's now, and is taken in under its id - after this lock is let go.
-    const claimant = this.index.idForPath(path)
+    const claimant = this.idAt(path)
     if (claimant && claimant !== fileId && !this.index.entry(fileId)) {
       this.settle(file)
       return
@@ -739,7 +772,7 @@ export class AttachmentStore {
         return
       }
       this.written.delete(fileId)
-      this.index.setContent(fileId, hash, data.length, read.stat.mtime)
+      this.index.setContent(fileId, entry.hash, hash, data.length, read.stat.mtime)
       this.agree(fileId, path, read.stat, hash)
       log.debug(`${path}: changed here, ${data.length} bytes`)
       return
@@ -870,12 +903,17 @@ export class AttachmentStore {
       this.agree(fileId, file.path, read.stat, hash, parents)
       this.written.delete(fileId)
     } else await this.overwrite(fileId, file, data, hash, read, parents)
-    this.index.setMerged(fileId, hash, data.length, Math.max(mineAt, theirsAt), {
-      hash: read.hash,
-      size: read.data.length,
-      since: read.stat.mtime,
-      from: from === read.hash ? before : [from]
-    })
+    const mineFrom = from === read.hash ? before : [from]
+    const over = { hash: read.hash, size: read.data.length, since: read.stat.mtime, from: mineFrom }
+    // Another version came in while the merge was written into the file: the index keeps that one, and the merge, which
+    // the file holds, is merged with it next. Named as replaced by a merge that never had it, a card drawn on the other
+    // device in that moment was gone on both (audit 12, H1).
+    if (!this.index.setMerged(fileId, entry.hash, hash, data.length, Math.max(mineAt, theirsAt), over)) {
+      if (read.hash !== hash) this.index.recordLost(fileId, read.hash, read.data.length, read.stat.mtime, mineFrom)
+      log.info(`${file.path}: changed again elsewhere while two versions were merged - merged once more`)
+      this.settle(file)
+      return true
+    }
     if (result.conflicts > 0) {
       log.error(`${file.path}: changed here and elsewhere, merged; ${result.conflicts} card(s) changed in the same lines on both keep both versions of those lines`)
       new Notice(
@@ -945,7 +983,7 @@ export class AttachmentStore {
    */
   private async keepTheirsAside(fileId: string, file: TFile, read: Read, entry: AttachmentEntry): Promise<void> {
     const theirs = await this.download(entry.hash)
-    if (!(await this.stillHolds(file, read))) {
+    if (!(await this.stillHolds(file, read)) || this.index.entry(fileId)?.hash !== entry.hash) {
       this.settle(file)
       return
     }
@@ -953,10 +991,14 @@ export class AttachmentStore {
     const copy = await this.app.vault.createBinary(copyPath, buffer(theirs))
     const copyId = await this.index.add(copyPath, entry.hash, theirs.length)
     this.agree(copyId, copyPath, { mtime: copy.stat.mtime, size: theirs.length }, entry.hash)
-    this.index.setContent(fileId, read.hash, read.data.length, read.stat.mtime)
-    this.agree(fileId, file.path, read.stat, read.hash)
-    this.written.delete(fileId)
     this.created(copyId, copyPath)
+    this.written.delete(fileId)
+    // Yet another version came in while the copy was written: decided anew, against that one.
+    if (!this.index.setContent(fileId, entry.hash, read.hash, read.data.length, read.stat.mtime)) {
+      this.settle(file)
+      return
+    }
+    this.agree(fileId, file.path, read.stat, read.hash)
     log.error(`${file.path}: two versions kept - saved by its open view over another device's version, which is ${copyPath}`)
     new Notice(
       `${file.name} was saved here just as another device's version arrived. Both are kept: the other version is ${nameOf(copyPath)}.`,
@@ -1030,19 +1072,23 @@ export class AttachmentStore {
     }
     // Moved out of another's way by `followRenames`, which keeps the state itself.
     if (this.aside.has(file.path)) return
+    // Out of the way of another file, under a name of its own here (`makeWay`): nobody's rename.
+    if (this.oldNames.idAt(file.path)) return
     // Too large under its old name, it is read again under the new one.
     this.tooLarge.delete(oldPath)
     // The new path first, for the reason notes look it up first: a rename this
     // device applied for another one arrives here too.
-    const fileId = this.index.idForPath(file.path) ?? this.index.idForPath(oldPath)
+    const fileId = this.index.idForPath(file.path) ?? this.idAt(oldPath)
     if (!fileId) {
       this.settle(file)
       return
     }
+    // Where the index had it, which for a file under an old name here is elsewhere.
+    const from = this.indexedPath(fileId) ?? oldPath
     const renamed = this.index.rename(fileId, file.path)
     const known = this.state.attachment(fileId)
     if (known) this.state.setAttachment(fileId, { ...known, path: file.path })
-    if (renamed) for (const listener of this.fileListeners) listener({ kind: 'renamed', fileId, from: oldPath, to: file.path })
+    if (renamed) for (const listener of this.fileListeners) listener({ kind: 'renamed', fileId, from, to: file.path })
   }
 
   async onDelete(path: string): Promise<void> {
@@ -1060,7 +1106,7 @@ export class AttachmentStore {
     // event for a delete made here deleted it once more, for everyone in its
     // shared folder.
     if (this.trashing.delete(path)) return
-    const fileId = this.index.idForPath(path)
+    const fileId = this.idAt(path)
     if (!fileId) return
     const entry = this.index.entry(fileId)
     await this.withLock(fileId, async () => {
@@ -1081,8 +1127,9 @@ export class AttachmentStore {
       return
     }
     const prefix = `${path}/`
-    for (const { entry } of this.index.live()) {
-      if (entry.path.startsWith(prefix) && !this.app.vault.getAbstractFileByPath(entry.path)) await this.onDelete(entry.path)
+    for (const { fileId } of this.index.live()) {
+      const at = this.pathOf(fileId)
+      if (at?.startsWith(prefix) && !this.app.vault.getAbstractFileByPath(at)) await this.onDelete(at)
     }
   }
 
@@ -1215,20 +1262,52 @@ export class AttachmentStore {
    * (`renameInRounds`).
    */
   private async followRenames(): Promise<void> {
-    const pending = this.index.live().flatMap(({ fileId, entry }) => {
-      const known = this.state.attachment(fileId)
-      return known && known.path !== entry.path && !this.isExcluded(entry.path) ? [{ id: fileId, at: known.path, to: entry.path }] : []
-    })
-    await renameInRounds(pending, {
-      taken: (path) => Boolean(this.app.vault.getAbstractFileByPath(path)),
-      claimed: (path) => Boolean(this.index.idForPath(path)),
-      move: (fileId, to, aside) =>
-        this.withLock(fileId, () => this.renameTo(fileId, to, aside)).catch((error: unknown) => {
-          this.failed(error)
-          return false
-        }),
-      stopped: () => this.stopped
-    })
+    do {
+      const pending = this.index.live().flatMap(({ fileId, entry }) => {
+        const known = this.state.attachment(fileId)
+        const follows = known && known.path !== entry.path && !this.isExcluded(entry.path) && !this.oldNames.waits(fileId)
+        return follows ? [{ id: fileId, at: known.path, to: entry.path }] : []
+      })
+      await renameInRounds(pending, {
+        taken: (path) => Boolean(this.app.vault.getAbstractFileByPath(path)),
+        claimed: (path) => Boolean(this.idAt(path)),
+        move: (fileId, to, aside) =>
+          this.withLock(fileId, () => this.renameTo(fileId, to, aside)).catch((error: unknown) => {
+            this.failed(error)
+            return false
+          }),
+        stopped: () => this.stopped
+      })
+    } while (await this.makeWay())
+  }
+
+  /** A file under an old name here goes to a free one once the index gives that name to another (`DocStore.makeWay`). */
+  private async makeWay(): Promise<boolean> {
+    let moved = false
+    for (const { id, at } of this.oldNames.inTheWay((path) => this.index.idForPath(path))) {
+      if (this.stopped) return false
+      moved =
+        (await this.withLock(id, async () => {
+          const known = this.state.attachment(id)
+          const file = this.app.vault.getAbstractFileByPath(at)
+          if (!known || !(file instanceof TFile) || this.oldNames.placeOf(id) !== at) return false
+          let free = numbered(at, 2)
+          for (let n = 3; vaultHolds(this.app.vault, free) || this.index.pathTaken(free); n += 1) free = numbered(at, n)
+          // Before the rename, whose event must find it.
+          this.oldNames.moved(id, free)
+          try {
+            await this.app.vault.rename(file, free)
+          } catch (error) {
+            this.oldNames.moved(id, at)
+            log.error(`${at}: moving it out of another file's way failed`, error)
+            return false
+          }
+          this.state.setAttachment(id, { ...known, path: free })
+          log.info(`${at}: another file has this name now; the one here lies at ${free}`)
+          return true
+        })) || moved
+    }
+    return moved
   }
 
   /** Moves a file where the index has it - or, `aside`, out of another's way for a moment. */
@@ -1237,17 +1316,24 @@ export class AttachmentStore {
     const file = known ? this.app.vault.getAbstractFileByPath(known.path) : null
     if (!known || !(file instanceof TFile) || this.app.vault.getAbstractFileByPath(target)) return false
     if (!aside && this.index.entry(fileId)?.path !== target) return false
-    await this.ensureFolder(parentOf(target))
-    // Before the rename: its event must find the name taken already.
-    if (aside) this.aside.add(target)
-    else this.aside.delete(known.path)
     try {
+      await this.ensureFolder(parentOf(target))
+      // Before the rename: its event must find the name taken already.
+      if (aside) this.aside.add(target)
+      else this.aside.delete(known.path)
       // Not `fileManager.renameFile`: links travel inside the notes (invariant 22).
       await this.app.vault.rename(file, target)
     } catch (error) {
-      if (aside) this.aside.delete(target)
-      throw error
+      if (aside) {
+        this.aside.delete(target)
+        throw error
+      }
+      const first = this.oldNames.placeOf(fileId) === undefined
+      if (this.oldNames.failed(fileId, known.path, target)) new Notice(keptNameNotice(known.path, target), 15_000)
+      log[first ? 'error' : 'debug'](`renaming ${known.path} to ${target} failed; it keeps its name here`, error)
+      return false
     }
+    this.oldNames.drop(fileId)
     this.state.setAttachment(fileId, { ...known, path: target })
     log.info(aside ? `${known.path}: out of the way at ${target}, two files swap names` : `${known.path}: renamed on another device to ${target}`)
     return true
@@ -1267,16 +1353,9 @@ export class AttachmentStore {
       await this.pull(fileId, true)
       return
     }
-    if (known.path !== entry.path && !this.isExcluded(entry.path)) {
-      if (this.app.vault.getAbstractFileByPath(entry.path)) {
-        log.warn(`${known.path}: renamed elsewhere to ${entry.path}, which is taken here`)
-      } else {
-        await this.ensureFolder(parentOf(entry.path))
-        // Not `fileManager.renameFile`: links travel inside the notes (invariant 22).
-        await this.app.vault.rename(file, entry.path)
-        this.state.setAttachment(fileId, { ...known, path: entry.path })
-        log.info(`${known.path}: renamed on another device to ${entry.path}`)
-      }
+    if (known.path !== entry.path && !this.isExcluded(entry.path) && !this.oldNames.waits(fileId)) {
+      if (this.app.vault.getAbstractFileByPath(entry.path)) log.warn(`${known.path}: renamed elsewhere to ${entry.path}, which is taken here`)
+      else await this.renameTo(fileId, entry.path)
       file = this.app.vault.getAbstractFileByPath(this.state.attachment(fileId)?.path ?? '')
     }
     if (file instanceof TFile && entry.hash !== known.hash) await this.takeIn(fileId, file, file.path)
@@ -1473,7 +1552,7 @@ export class AttachmentStore {
 
   /** The live file at a path, as the index has it. */
   fileAt(path: string): { fileId: string; entry: AttachmentEntry } | null {
-    const fileId = this.index.idForPath(path)
+    const fileId = this.idAt(path)
     const entry = fileId ? this.index.entry(fileId) : undefined
     return fileId && entry ? { fileId, entry } : null
   }
@@ -1496,6 +1575,11 @@ export class AttachmentStore {
 
   sharedAt(path: string): Array<{ docId: string; ref: string }> {
     return this.index.sharedAt(path)
+  }
+
+  /** What a file's version here is known to come from, when it never saw the one a share's base names; null otherwise. */
+  unseen(fileId: string, base: SharedBase | undefined): string[] | null {
+    return base && this.index.unseen(fileId, base) ? this.index.lineage(fileId) : null
   }
 
   decline(docId: string, ref: string): void {
@@ -1634,8 +1718,7 @@ export class AttachmentStore {
       await this.copyIn(source, room)
       // Another device of the account may have changed it while this copied.
       if (!replaces()) return false
-      this.index.setContent(fileId, source.hash, source.size, savedTime(source))
-      return true
+      return this.index.setContent(fileId, source.prev as string, source.hash, source.size, savedTime(source))
     })
   }
 
@@ -1643,22 +1726,25 @@ export class AttachmentStore {
    * Both this vault and the shared note changed a file: this vault's version
    * is kept as a file of its own next to it, the note's takes the file. The
    * copy's content is on the server already; only the index has to name it.
-   * Returns where the copy went.
+   * `path`: where the copy went, null when none was needed. `moved`: the file changed on another device meanwhile, and
+   * the next pass weighs that.
    */
-  async keepAsideAndAdopt(fileId: string, source: SharedAttachment, room: string): Promise<string | null> {
+  async keepAsideAndAdopt(fileId: string, source: SharedAttachment, room: string): Promise<{ moved: boolean; path: string | null }> {
     const entry = this.index.entry(fileId)
-    if (!entry || entry.deletedAt) return null
+    if (!entry || entry.deletedAt) return { moved: true, path: null }
     return this.guarded(fileId, Math.max(entry.size, source.size), async () => {
       const current = this.index.entry(fileId)
+      if (!current || current.deletedAt) return { moved: true, path: null }
       // Another device of the account got there first.
-      if (!current || current.deletedAt || current.hash === source.hash) return null
+      if (current.hash === source.hash) return { moved: false, path: null }
       await this.copyIn(source, room)
-      const copyPath = this.freeConflictPath(current.path, new Date())
-      const copyId = await this.index.add(copyPath, current.hash, current.size)
-      this.index.setContent(fileId, source.hash, source.size, savedTime(source))
+      // Named by when the version was made: two devices of the account that decide the same at once make one copy.
+      const copyPath = this.freeConflictPath(current.path, new Date(current.updatedAt))
+      const copyId = await this.index.setContentKeeping(fileId, current.hash, copyPath, source.hash, source.size, savedTime(source))
+      if (copyId === null) return { moved: true, path: null }
       this.created(copyId, copyPath)
       log.error(`${current.path}: two versions kept - changed here and in a shared note; this vault's version is ${copyPath}`)
-      return copyPath
+      return { moved: false, path: copyPath }
     })
   }
 
@@ -1706,7 +1792,7 @@ export class AttachmentStore {
       if (!(await this.blobs.keep(hash))) await this.upload(data, hash)
       // Changed here meanwhile, on another device of the account: the next pass weighs that.
       if (!holds()) return { kind: 'moved' }
-      this.index.setMerged(fileId, hash, data.length, Math.max(mineAt, theirsAt), { hash: source.hash, size: theirsData.length, since: theirsAt })
+      this.index.setMerged(fileId, mine, hash, data.length, Math.max(mineAt, theirsAt), { hash: source.hash, size: theirsData.length, since: theirsAt })
       if (result.conflicts > 0) {
         log.error(`${entry.path}: changed here and in a share, merged; ${result.conflicts} card(s) changed in the same lines on both keep both versions of those lines`)
       } else log.info(`${entry.path}: changed here and in a share, merged card by card`)
@@ -1766,7 +1852,7 @@ export class AttachmentStore {
 
   /** Whether the file is one this store syncs and the index knows. */
   knows(file: TFile): boolean {
-    return this.isReady && file.extension !== 'md' && Boolean(this.index.idForPath(file.path))
+    return this.isReady && file.extension !== 'md' && Boolean(this.idAt(file.path))
   }
 
   /**
@@ -1788,7 +1874,7 @@ export class AttachmentStore {
 
   /** Earlier contents of a file that the server keeps, newest first. */
   versionsOf(file: TFile, since = 0): FileVersion[] {
-    const fileId = this.index.idForPath(file.path)
+    const fileId = this.idAt(file.path)
     const entry = fileId ? this.index.entry(fileId) : undefined
     if (!fileId || !entry) return []
     return this.index
@@ -1810,23 +1896,31 @@ export class AttachmentStore {
    * file holds now becomes a version in turn, and every device follows.
    */
   async restoreVersion(file: TFile, hash: string): Promise<void> {
-    const fileId = this.index.idForPath(file.path)
+    const fileId = this.idAt(file.path)
     const entry = fileId ? this.index.entry(fileId) : undefined
     if (!fileId || !entry) throw new Error('This file is not synced.')
     await this.guarded(fileId, Math.max(entry.size, file.stat.size), async () => {
       const read = await this.read(file)
       if (!read) throw new Error('The file is being written; try again in a moment.')
+      const known = this.state.attachment(fileId)?.hash
+      let over = this.index.entry(fileId)?.hash ?? ''
       // What it holds now - perhaps a change not taken in yet - becomes a
-      // version first, so the restore replaces nothing that is not kept.
-      if (read.hash !== this.index.entry(fileId)?.hash) {
+      // version first, so the restore replaces nothing that is not kept. A file only behind the index holds none.
+      if (read.hash !== over && read.hash !== known) {
         await this.upload(read.data, read.hash)
-        this.index.setContent(fileId, read.hash, read.data.length, read.stat.mtime)
+        // Changed on another device too: which of the two stays is decided first, as for every file.
+        if (over !== known || !this.index.setContent(fileId, over, read.hash, read.data.length, read.stat.mtime)) {
+          this.settle(file)
+          throw new Error('The file was changed here and on another device; try again in a moment.')
+        }
+        over = read.hash
       }
       const data = await this.download(hash)
-      if (!(await this.stillHolds(file, read))) throw new Error('The file changed meanwhile; try again.')
+      if (!(await this.stillHolds(file, read)) || this.index.entry(fileId)?.hash !== over) throw new Error('The file changed meanwhile; try again.')
       await this.app.vault.modifyBinary(file, buffer(data))
-      this.index.setContent(fileId, hash, data.length)
-      this.agree(fileId, file.path, { mtime: file.stat.mtime, size: data.length }, hash)
+      // Another device's version came in while this was written: the file holds a change made here now, and both are weighed.
+      if (this.index.setContent(fileId, over, hash, data.length)) this.agree(fileId, file.path, { mtime: file.stat.mtime, size: data.length }, hash)
+      else this.settle(file)
     })
     log.info(`${file.path}: an earlier version restored`)
   }
@@ -1872,9 +1966,8 @@ export class AttachmentStore {
 
   /** What this device holds of a file, for a rollback's copy; null when it is on the server only. */
   async currentBytes(fileId: string): Promise<Bytes | null> {
-    const entry = this.index.entry(fileId)
-    const file = entry && !entry.deletedAt ? this.app.vault.getAbstractFileByPath(entry.path) : null
-    return file instanceof TFile ? new Uint8Array(await this.app.vault.readBinary(file)) : null
+    const file = this.fileFor(fileId)
+    return file ? new Uint8Array(await this.app.vault.readBinary(file)) : null
   }
 
   /**
@@ -1885,20 +1978,20 @@ export class AttachmentStore {
   async trashFile(fileId: string): Promise<void> {
     const entry = this.index.entry(fileId)
     if (!entry || entry.deletedAt) return
-    const file = this.app.vault.getAbstractFileByPath(entry.path)
-    await this.guarded(fileId, file instanceof TFile ? file.stat.size : 0, async () => {
-      if (file instanceof TFile) {
+    const file = this.fileFor(fileId)
+    await this.guarded(fileId, file ? file.stat.size : 0, async () => {
+      if (file) {
         const read = await this.read(file)
         if (!read) throw new Error(`${entry.path} is being written; try again in a moment`)
         if (!(await this.blobs.keep(read.hash))) await this.upload(read.data, read.hash)
-        if (read.hash !== entry.hash) this.index.setContent(fileId, read.hash, read.data.length, read.stat.mtime)
-        if (!(await this.stillHolds(file, read))) throw new Error(`${entry.path} changed meanwhile; try again`)
+        const named = this.index.setContent(fileId, entry.hash, read.hash, read.data.length, read.stat.mtime)
+        if (!named || !(await this.stillHolds(file, read)) || this.index.entry(fileId)?.hash !== read.hash) throw new Error(`${entry.path} changed meanwhile; try again`)
       }
       this.index.markDeleted(fileId)
       this.state.seenDeleted(fileId)
       this.state.forgetAttachment(fileId)
       // Its delete event then finds nothing left to do.
-      if (file instanceof TFile) await this.app.fileManager.trashFile(file)
+      if (file) await this.app.fileManager.trashFile(file)
     })
     log.info(`${entry.path}: moved to the trash by a rollback`)
     for (const listener of this.localListeners) listener({ kind: 'deleted', entry })
@@ -1908,8 +2001,8 @@ export class AttachmentStore {
   async moveFile(fileId: string, path: string): Promise<void> {
     const entry = this.index.entry(fileId)
     if (!entry || entry.deletedAt || entry.path === path) return
-    const file = this.app.vault.getAbstractFileByPath(entry.path)
-    if (!(file instanceof TFile)) {
+    const file = this.fileFor(fileId)
+    if (!file || file.path === path) {
       this.index.rename(fileId, path)
       return
     }
@@ -1966,9 +2059,9 @@ export class AttachmentStore {
   async setFileContent(fileId: string, hash: string, size: number): Promise<void> {
     const entry = this.index.entry(fileId)
     if (!entry || entry.deletedAt) return
-    const file = this.app.vault.getAbstractFileByPath(entry.path)
-    if (file instanceof TFile) await this.restoreVersion(file, hash)
-    else this.index.setContent(fileId, hash, size)
+    const file = this.fileFor(fileId)
+    if (file) await this.restoreVersion(file, hash)
+    else this.index.setContent(fileId, entry.hash, hash, size)
   }
 
   /**

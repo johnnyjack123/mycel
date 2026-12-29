@@ -103,6 +103,12 @@ export class AttachmentIndex {
       this.rebuild()
       for (const listener of this.listeners) listener()
     })
+    // What another device of the account agreed on with a share says something of the entry beside it (`unseen`).
+    for (const bases of [this.sharedMap, this.folderMap]) {
+      bases.observe((event) => {
+        if (!event.transaction.local) for (const listener of this.listeners) listener()
+      })
+    }
     this.rebuild()
   }
 
@@ -363,15 +369,40 @@ export class AttachmentIndex {
     this.doc.transact(() => this.keepVersion(version), 'local')
   }
 
-  /** New content for a file, which replaced what this device knew it as. `savedAt`: when it was saved, if not just now. */
-  setContent(fileId: string, hash: string, size: number, savedAt = Date.now()): void {
+  /**
+   * New content for a file, in place of `over`: the version the caller decided against. False, and nothing written, when
+   * the index names another by now, or the file is deleted: that one came in while the caller waited for a disk or the
+   * network, and written over it would count as replaced knowingly - gone on every device (audit 12, H1). `savedAt`:
+   * when it was saved, if not just now.
+   */
+  setContent(fileId: string, over: string, hash: string, size: number, savedAt = Date.now()): boolean {
     const entry = this.files.get(fileId)
-    if (!entry || entry.deletedAt || entry.hash === hash) return
+    if (!entry || entry.deletedAt) return false
+    if (entry.hash === hash) return true
+    if (entry.hash !== over) return false
     const now = Date.now()
     this.doc.transact(() => {
       this.recordVersion(fileId, entry, now)
       this.files.set(fileId, renewed(entry, hash, size, now, savedAt))
     }, 'local')
+    return true
+  }
+
+  /**
+   * As `setContent`, the version replaced kept as a file of its own at `copyPath` - both in one write, so no version comes
+   * in between. The copy's id; null when the index names another version by now, or the place is taken.
+   */
+  async setContentKeeping(fileId: string, over: string, copyPath: string, hash: string, size: number, savedAt: number): Promise<string | null> {
+    const copyId = await this.nextId(copyPath)
+    const entry = this.files.get(fileId)
+    if (!entry || entry.deletedAt || entry.hash !== over || this.pathTaken(copyPath) || this.files.has(copyId)) return null
+    const now = Date.now()
+    this.doc.transact(() => {
+      this.files.set(copyId, { path: copyPath, hash: entry.hash, size: entry.size, updatedAt: now })
+      this.recordVersion(fileId, entry, now)
+      this.files.set(fileId, renewed(entry, hash, size, now, savedAt))
+    }, 'local')
+    return copyId
   }
 
   /**
@@ -379,11 +410,12 @@ export class AttachmentIndex {
    * never named - this device's, or a shared note's or folder's (1.1.6). Both stay in the version history,
    * restorable; the merge names the index's as what it replaced, so every device that has that one takes the merge as
    * news - and the one that made it, since it made it. `other.from`: what that one was made from, where this vault
-   * knows; `savedAt`: the later of the two's times, which the next merge weighs.
+   * knows; `savedAt`: the later of the two's times, which the next merge weighs. `over`: the index's version merged; false,
+   * and nothing written, when the index names another by now (as `setContent`).
    */
-  setMerged(fileId: string, hash: string, size: number, savedAt: number, other: { hash: string; size: number; since: number; from?: string[] }): void {
+  setMerged(fileId: string, over: string, hash: string, size: number, savedAt: number, other: { hash: string; size: number; since: number; from?: string[] }): boolean {
     const entry = this.files.get(fileId)
-    if (!entry || entry.deletedAt) return
+    if (!entry || entry.deletedAt || entry.hash !== over) return false
     const now = Date.now()
     this.doc.transact(() => {
       if (other.hash !== hash && other.hash !== entry.hash) {
@@ -398,6 +430,7 @@ export class AttachmentIndex {
       if (other.hash !== hash && other.hash !== entry.hash) next.merged = other.hash
       this.files.set(fileId, next)
     }, 'local')
+    return true
   }
 
   /** `hash` and every version it was made from, as far as the index still says, the nearest first. */
@@ -412,6 +445,31 @@ export class AttachmentIndex {
       for (const parent of at === hash ? [...parents, ...known] : parents) if (parent) found.add(parent)
     }
     return Array.from(found)
+  }
+
+  /** The version the index names and every one it was made from, as far as the index still says. */
+  lineage(fileId: string): string[] {
+    const entry = this.files.get(fileId)
+    return entry ? this.madeFrom(fileId, entry.hash) : []
+  }
+
+  /**
+   * Whether the version the index names never saw the one this vault and a share last agreed on (audit 12, M1). The two
+   * lie in maps of their own: one device of the account took someone else's version - entry and base -, another saved its
+   * own at that moment, and of the two entries the index kept the second, beside the base of the first. Told by what the
+   * base's version was made from: this one comes from that as well, and not from the base's. Without such a trace -
+   * records go with the retention, and older ones name nothing - it is taken to come from it, as ever.
+   */
+  unseen(fileId: string, base: SharedBase): boolean {
+    const entry = this.files.get(fileId)
+    if (!entry || entry.hash === base.hash) return false
+    const older = [base.parent, base.prev, ...(base.holds ?? [])].filter((hash) => hash !== undefined)
+    // Only a canvas's records name what a version was made from.
+    if (isCanvasPath(entry.path)) {
+      const from = this.lineage(fileId)
+      if (!from.includes(base.hash) && older.some((hash) => from.includes(hash))) return true
+    }
+    return !this.replaced(fileId, base.hash) && older.some((hash) => this.replaced(fileId, hash))
   }
 
   /**

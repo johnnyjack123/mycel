@@ -117,7 +117,7 @@ export function requireApiVersion(_version: string): boolean {
 }
 
 /** A desktop, as the tests run. */
-export const Platform = { isMobile: false, isDesktop: true }
+export const Platform = { isMobile: false, isDesktop: true, isAndroidApp: false }
 
 export function setIcon(el: HTMLElement, icon: string): void {
   el.setAttribute('data-icon', icon)

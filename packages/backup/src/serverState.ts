@@ -58,7 +58,7 @@ function readLog(raw: Buffer): { first: number | null; last: number | null; prob
 async function checkRoom(root: string, dir: string, findings: StateFinding[]): Promise<void> {
   const at = join(root, ...dir.split('/'))
   const metaRaw = await readIfThere(join(at, 'meta.json'))
-  const meta = metaRaw ? (parsed(metaRaw) as { room?: unknown; compactedUpTo?: unknown; snapshots?: unknown } | undefined) : undefined
+  const meta = metaRaw ? (parsed(metaRaw) as { room?: unknown; compactedUpTo?: unknown; snapshots?: unknown; oldestFrameTs?: unknown } | undefined) : undefined
   if (!meta || typeof meta !== 'object' || typeof meta.room !== 'string' || typeof meta.compactedUpTo !== 'number' || !Array.isArray(meta.snapshots)) {
     findings.push({ level: 'error', path: `${dir}/meta.json`, what: metaRaw ? 'does not read as a room' : 'is missing' })
     return
@@ -70,8 +70,17 @@ async function checkRoom(root: string, dir: string, findings: StateFinding[]): P
     }
   }
   const raw = await readIfThere(join(at, 'log.bin'))
-  if (!raw) return
+  // The server names the time of its oldest frame while it keeps one: a room that names one has a log, with frames in
+  // it. Emptied or gone, there was nothing in it to find damaged (audit 12, L3).
+  const keepsFrames = typeof meta.oldestFrameTs === 'number'
+  if (!raw) {
+    if (keepsFrames) findings.push({ level: 'error', path: `${dir}/log.bin`, what: 'is missing, though the room keeps frames in it' })
+    return
+  }
   const log = readLog(raw)
+  if (log.first === null && !log.problem && keepsFrames) {
+    findings.push({ level: 'error', path: `${dir}/log.bin`, what: 'holds no frame, though the room keeps some in it' })
+  }
   if (log.problem) findings.push({ level: log.problem, path: `${dir}/log.bin`, what: log.what })
   const covered = Math.max(meta.compactedUpTo, ...(meta.snapshots as Array<{ uptoSeq?: number }>).map((snapshot) => snapshot.uptoSeq ?? 0))
   // Frames folded into a snapshot may stay in the log; what is not folded must follow on without a gap.

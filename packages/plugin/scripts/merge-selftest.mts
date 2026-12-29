@@ -1516,6 +1516,17 @@ async function rejects(task: () => Promise<unknown>): Promise<boolean> {
     late.map(([label, here, base, listed]) => `${label}: ${step(here, base, listed, true)}`)
   )
 
+  check(
+    versionStep('mine', { hash: 'theirs', prev: 'v0' }, { hash: 'theirs', prev: 'v0' }, false, true).step === 'keep-both' &&
+      versionStep('mine', { hash: 'theirs', prev: 'v0' }, { hash: 'mine', prev: 'v0' }, false, true).step === 'agree',
+    "a version here that never saw the one agreed on is not sent out as made from it: both are kept (audit 12, M1)"
+  )
+  check(
+    mergeBases({ hash: 'theirs', prev: 'v0' }, { hash: 'theirs', prev: 'v0' }, false, ['mine', 'v0']).join() === 'v0' &&
+      mergeBases({ hash: 'theirs', prev: 'v0' }, { hash: 'theirs', prev: 'v0' }, false, ['mine', 'other']).length === 0,
+    'and a canvas is merged against what it did come from, or not at all'
+  )
+
   // What a canvas both changed is merged against: the version both were made from, or none (1.1.6).
   const bases: Array<[string, { hash: string; prev?: string; parent?: string; holds?: string[] } | undefined, { hash: string; prev?: string; holds?: string[] }, string | null]> = [
     ["the list's version is a merge that holds what this vault agreed on, made from another side", { hash: 'm', parent: 'p', holds: ['p', 'o'] }, { hash: 'f', prev: 'n', holds: ['n', 'm', 'o'] }, 'm'],
@@ -1837,6 +1848,13 @@ async function rejects(task: () => Promise<unknown>): Promise<boolean> {
   check(canvasShown([v0, v1, v2], canvas([card('a', 'one'), card('b', 'beta', 777), card('c', 'added there')])) === 1, 'the newest change is missing, the one before is there: made from the version in between')
   check(canvasShown([v1, v2], canvas([card('a', 'one two three'), card('b', 'beta', 300), card('c', 'added there')])) === 1, 'a text written on from what the other device wrote: made from that')
   check(canvasShown([v1, v2], canvas([card('a', 'one, mine'), card('b', 'beta', 300), card('c', 'added there')])) === 0, 'the same text changed another way: made from the version before')
+  // Two people tick one box, and the other one adds a card besides (audit 12, L2).
+  const ticked = canvas([card('a', 'one'), { ...card('b', 'beta', 300), color: '1' }])
+  const tickedMore = canvas([card('a', 'one'), { ...card('b', 'beta', 300), color: '1' }, card('c', 'added there')])
+  check(canvasShown([v0, tickedMore], ticked) === 0, "the same change made here by itself is no sign that the other device's version was on screen")
+  const there = canvas([card('a', 'one'), card('b', 'beta', 400), card('c', 'added there')])
+  check(canvasShown([v0, v1, there, v1], canvas([card('a', 'one'), card('b', 'beta', 300), card('c', 'added there'), card('m', 'mine')])) === 3, 'a card moved there and back in between: made from the newest all the same')
+  check(canvasShown([v1, v0, v1], v0) === 1 && canvasShown([v1, v0, v1], canvas([card('a', 'one'), card('b', 'beta', 300), card('m', 'mine')])) === 1, 'a view that puts back what it held in between: made from that, not from the newest, which looks like the oldest')
   check(canvasShown([v0, v1], '{ no') === 0 && canvasShown(['{ no', v1], v1) === 0, 'what is no canvas tells nothing: the oldest')
 }
 
@@ -1855,9 +1873,9 @@ async function rejects(task: () => Promise<unknown>): Promise<boolean> {
   const id = await A.index.add('plan.canvas', 'h0', 1)
   const B = device(A.doc)
   // Both write at the same moment, A twice: one entry stays.
-  A.index.setContent(id, 'a1', 1)
-  A.index.setContent(id, 'a2', 1)
-  B.index.setContent(id, 'b1', 1)
+  A.index.setContent(id, 'h0', 'a1', 1)
+  A.index.setContent(id, 'a1', 'a2', 1)
+  B.index.setContent(id, 'h0', 'b1', 1)
   exchange(A.doc, B.doc)
   const aLost = A.index.entry(id)?.hash === 'b1'
   const [loser, own, parent] = aLost ? [A, 'a2', 'a1'] : [B, 'b1', 'h0']
@@ -1867,13 +1885,35 @@ async function rejects(task: () => Promise<unknown>): Promise<boolean> {
   loser.index.recordLost(id, own, 1, 1, [parent])
   check(!loser.index.replaced(id, own), 'nor once it is recorded as lost')
   const stands = loser.index.entry(id)?.hash as string
-  loser.index.setMerged(id, 'merged', 2, 5, { hash: 'more', size: 1, since: 1, from: [own] })
+  check(
+    !loser.index.setMerged(id, 'older', 'merged', 2, 5, { hash: own, size: 1, since: 1 }) && !loser.index.setContent(id, 'older', 'mine', 1) && loser.index.entry(id)?.hash === stands,
+    'a merge or a change decided against a version the index no longer names is not written: the newer one stays'
+  )
+  loser.index.setMerged(id, stands, 'merged', 2, 5, { hash: 'more', size: 1, since: 1, from: [own] })
   const merged = loser.index.entry(id)
   check(merged?.prev === stands && merged.merged === 'more' && merged.saved?.hash === 'merged' && merged.saved.at === 5, 'a merge names both it was made from, and the later time of the two', merged)
   check(loser.index.replaced(id, own) && loser.index.mergeBases(id, own, [parent])[0] === own, 'what was made from the lost version holds it from then on')
-  loser.index.setContent(id, 'next', 1, Date.now() + 60_000)
+  loser.index.setContent(id, 'merged', 'next', 1, Date.now() + 60_000)
   const next = loser.index.entry(id)
   check(next?.merged === undefined && (next?.saved?.at ?? 0) <= Date.now(), 'an edit after it names only what it replaced, and no time to come', next)
+
+  // A share's base and the entry lie in two maps: one device took someone else's version, the other changed the file at
+  // that moment, and of their two entries the second stayed.
+  for (const path of ['shared.canvas', 'shared.png']) {
+    const one = device()
+    const file = await one.index.add(path, 'v0', 1)
+    const two = device(one.doc)
+    one.index.setContent(file, 'v0', 'theirs', 1)
+    two.index.setContent(file, 'v0', 'mine', 1)
+    exchange(one.doc, two.doc)
+    const kept = one.index.entry(file)?.hash as string
+    const [seen, notSeen] = [kept, kept === 'mine' ? 'theirs' : 'mine']
+    check(
+      one.index.unseen(file, { hash: notSeen, prev: 'v0' }) && !one.index.unseen(file, { hash: seen, prev: 'v0' }) && !one.index.unseen(file, { hash: 'v0' }),
+      `${path}: an entry made from the version before the one a share's base names never saw that one`
+    )
+    check(!one.index.unseen(file, { hash: notSeen }) && !one.index.unseen(file, { hash: notSeen, prev: 'gone' }), `${path}: without a trace of where the base's version came from, nothing is said of it`)
+  }
 
   // Records of before 1.1.12 name nothing they were made from.
   const old = device()

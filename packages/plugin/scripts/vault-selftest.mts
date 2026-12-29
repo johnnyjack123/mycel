@@ -7,6 +7,7 @@
 //
 //   PORT=1235 MYCEL_REGISTRATION=open MYCEL_DATA_DIR=<scratch> npm run start:server
 //   npm run test:vault -- ws://localhost:1235
+import { Platform } from 'obsidian'
 import { canvasCard, canvasCards, canvasFile, canvasSays, check, delay, Device, eventually, failures, holdPushes, slowed, useServer } from './harness.mjs'
 
 // Imported after the harness set up the DOM; CodeMirror reads it at module scope.
@@ -1882,6 +1883,20 @@ try {
       check(N1.vault.text('Held/Gone.md') === 'meant to go\n', 'and not emptied elsewhere yet')
       N2.sync?.emptyReads?.meantEmpty('Held/Gone.md')
       check(await eventually(() => N1.vault.text('Held/Gone.md') === '', 15_000), 'said to be meant empty, it is emptied everywhere', N1.vault.text('Held/Gone.md'))
+
+      // An app that saves by writing a new file and renaming it over the old one: Obsidian reports it written over, and on
+      // Android it may read as empty all the same (audit 12, L5).
+      await N2.shutdown()
+      Platform.isAndroidApp = true
+      check(await N2.boot().finally(() => (Platform.isAndroidApp = false)), 'N2 starts as a phone with Android')
+      check(await eventually(() => N2.socket?.allSettled() === true, 15_000), 'and is settled')
+      N2.vault.offlineReplace('Held/Shown.md', `${N2.vault.text('Held/Shown.md') ?? ''}saved by another app\n`)
+      await N2.store?.onModify(N2.vault.file('Held/Shown.md') as never)
+      check(await eventually(() => held('Held/Shown.md'), 5_000), 'a file replaced whole while Obsidian runs, reading as empty, is held there too')
+      await delay(500)
+      check(shownBoth(N1.vault.text('Held/Shown.md')), 'and not emptied elsewhere', N1.vault.text('Held/Shown.md'))
+      N2.vault.heal('Held/Shown.md')
+      check(await eventually(() => Boolean(N1.vault.text('Held/Shown.md')?.includes('saved by another app')), 15_000), 'read whole again, what the app saved arrives', N1.vault.text('Held/Shown.md'))
       console.log(`Android's fault hit ${N1.vault.faultsHit + N2.vault.faultsHit} file(s) of N1 and N2`)
     } finally {
       await N1.shutdown()

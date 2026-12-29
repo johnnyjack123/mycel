@@ -274,11 +274,14 @@ export function canvasShown(versions: string[], saved: string): number {
   const had = versions.map(parse)
   if (!now || had.some((version) => version === null)) return 0
   let shown = 0
-  // A card or edge just as one of the versions brought it: the view showed that one, or a later one.
+  // A card or edge one of the versions brought: the view showed that one, or a later one, since nobody else makes its id.
+  // Never a card the view merely holds alike: the same change made on both devices - two people ticking one box - told
+  // of a version the view never showed, and the card that one brought besides counted as deleted here (audit 12, L2).
   for (const list of ['nodes', 'edges']) {
     const lists = (had as Canvas[]).map((version) => byId(items(version, list)))
-    for (const [id, item] of byId(items(now, list))) shown = Math.max(shown, lists.findIndex((version) => same(version.get(id), item)))
+    for (const id of byId(items(now, list)).keys()) shown = Math.max(shown, lists.findIndex((version) => version.has(id)))
   }
-  for (let next = shown + 1; next < had.length && shows(had[shown] as Canvas, had[next] as Canvas, now); next += 1) shown = next
+  // From that one on, each whose every change is there; one whose change was changed over again in the next is passed over.
+  for (let next = shown + 1; next < had.length; next += 1) if (shows(had[shown] as Canvas, had[next] as Canvas, now)) shown = next
   return shown
 }

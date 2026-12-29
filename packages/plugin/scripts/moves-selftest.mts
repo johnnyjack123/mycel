@@ -146,7 +146,92 @@ async function elsewhere(): Promise<void> {
   )
 }
 
-const beside = elsewhere().catch((error: unknown) => check(false, 'elsewhere: ran to the end', error instanceof Error ? error.stack : String(error)))
+/**
+ * Names one device gives that the other cannot (audit 12, M2): `What now?.md`, made on a Mac, is none on Windows or
+ * Android. The note and the file keep their old name there and go on syncing; renamed there, they are renamed for everyone.
+ */
+async function names(): Promise<void> {
+  const account = `nm${run}`
+  const mac = new Device(account, true, { 'What now.md': 'one\n', 'Plan.md': 'plan\n', 'pic.png': PIC, 'Gone.md': 'gone\n' })
+  const windows = new Device(account, false, {})
+  devices.push(mac, windows)
+  const refused = /[?:]/
+  const vault = windows.vault as unknown as Record<string, (...args: never[]) => Promise<unknown>>
+  let tries = 0
+  for (const [method, at] of [['rename', 1], ['create', 0], ['createBinary', 0], ['createFolder', 0]] as const) {
+    const real = vault[method]?.bind(windows.vault) as (...args: unknown[]) => Promise<unknown>
+    vault[method] = (async (...args: unknown[]) => {
+      if (!refused.test(String(args[at]))) return real(...args)
+      tries += 1
+      throw new Error(`EINVAL: invalid argument, ${method} '${String(args[at])}'`)
+    }) as never
+  }
+  const { notices } = await import('../src/notices.js')
+  const told = (words: string): number => notices.list().filter((entry) => entry.text.includes(words)).length
+  const places = (device: Device): string => [...device.vault.paths(), ...device.vault.attachmentPaths()].sort().join(' | ')
+  check((await mac.boot()) && (await windows.boot()), 'names: two devices start')
+  check(await eventually(() => places(windows) === places(mac) && textOf(windows, 'Gone.md') === 'gone\n'), 'names: with the same vault')
+  await delay(500)
+
+  await mac.vault.rename(mac.vault.file('What now.md'), 'What now?.md')
+  await mac.vault.rename(mac.vault.file('pic.png'), 'Pic: one.png')
+  await mac.vault.rename(mac.vault.file('Gone.md'), 'Gone?.md')
+  check(await eventually(() => told('"What now.md" was renamed to "What now?.md"') === 1 && told('"pic.png" was renamed to "Pic: one.png"') === 1), 'a name this device cannot give: said, once', [
+    told('What now?.md'),
+    told('Pic: one.png')
+  ])
+  await windows.vault.userWrite('What now.md', 'one\nwritten on Windows\n')
+  check(await eventually(() => textOf(mac, 'What now?.md') === 'one\nwritten on Windows\n'), 'the note syncs on under its old name: out', textOf(mac, 'What now?.md'))
+  await mac.vault.userWrite('What now?.md', 'one\nwritten on Windows\nand on the Mac\n')
+  check(await eventually(() => textOf(windows, 'What now.md') === 'one\nwritten on Windows\nand on the Mac\n'), 'and in', textOf(windows, 'What now.md'))
+  const [out, back] = [new Uint8Array([1, 2, 3, 4]), new Uint8Array([4, 3, 2, 1, 0])]
+  await windows.vault.userWriteBinary('pic.png', out)
+  check(await eventually(() => String(mac.vault.bytes('Pic: one.png')) === String(out)), 'the picture too: out', mac.vault.bytes('Pic: one.png'))
+  await mac.vault.userWriteBinary('Pic: one.png', back)
+  check(await eventually(() => String(windows.vault.bytes('pic.png')) === String(back)), 'and in', windows.vault.bytes('pic.png'))
+  check(windows.store?.noteState(windows.vault.file('What now.md') as never) === 'synced', 'its cloud says so', windows.store?.noteState(windows.vault.file('What now.md') as never))
+
+  // The old name given to another note meanwhile: that one has to come here too.
+  await mac.vault.userCreate('What now.md', 'another note\n')
+  check(
+    await eventually(() => textOf(windows, 'What now.md') === 'another note\n' && (textOf(windows, 'What now 2.md') ?? '').includes('and on the Mac')),
+    'another note takes the old name: the one here makes way, and both are here',
+    places(windows)
+  )
+  await delay(700)
+  check(places(mac) === 'Gone?.md | Pic: one.png | Plan.md | What now.md | What now?.md', 'which is no rename for anyone else', places(mac))
+
+  const before = tries
+  await windows.shutdown()
+  windows.vault.offlineWrite('What now 2.md', 'one\nwritten on Windows\nand on the Mac\nwhile off\n')
+  check(await windows.boot(), 'names: the device starts again')
+  check(await eventually(() => (textOf(mac, 'What now?.md') ?? '').endsWith('while off\n')), 'and what was written into the note while it was off arrives', textOf(mac, 'What now?.md'))
+  await delay(700)
+  check(places(windows) === 'Gone.md | Plan.md | What now 2.md | What now.md | pic.png', 'nothing twice after the start', places(windows))
+  check(tries - before <= 6, 'and the rename is not tried again and again', tries - before)
+
+  // Renamed or deleted here, it is so for everyone.
+  await windows.vault.rename(windows.vault.file('What now 2.md'), 'What then.md')
+  await windows.vault.rename(windows.vault.file('pic.png'), 'picture.png')
+  await windows.vault.trash(windows.vault.file('Gone.md'))
+  check(
+    await eventually(() => [mac, windows].every((device) => places(device) === 'Plan.md | What now.md | What then.md | picture.png')),
+    'renamed and deleted on this device, they are so on the other',
+    [places(mac), places(windows)]
+  )
+  // And the other device gives a name this one can give after all.
+  await mac.vault.rename(mac.vault.file('Plan.md'), 'Plan?.md')
+  await delay(700)
+  await mac.vault.rename(mac.vault.file('Plan?.md'), 'Plans.md')
+  await eventually(() => places(windows) === places(mac))
+  await delay(700)
+  check([mac, windows].every((device) => places(device) === 'Plans.md | What now.md | What then.md | picture.png'), 'a name both can give is followed again', [places(mac), places(windows)])
+}
+
+const beside = Promise.all([
+  elsewhere().catch((error: unknown) => check(false, 'elsewhere: ran to the end', error instanceof Error ? error.stack : String(error))),
+  names().catch((error: unknown) => check(false, 'names: ran to the end', error instanceof Error ? error.stack : String(error)))
+])
 
 try {
   // --- the line percentage -----------------------------------------------------------

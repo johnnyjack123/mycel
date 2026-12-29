@@ -121,6 +121,9 @@ export class FolderFiles {
     const blob = await this.keys.blobId(entry.hash)
     await this.api.attachBlobs(folderRoom(folderId), { attach: [{ account: this.keys.accountId, vault: this.keys.vaultId, blob }] })
     const file = entry.folder?.id === folderId ? entry.folder.file : await this.nextFileId(folderId, fi, rel)
+    // Another device of the account changed the file or agreed on another version while this waited: the next pass weighs
+    // that. Put in all the same, it went out as made from a version it never saw (audit 12, M1).
+    if (this.attachments.entryOf(fileId)?.hash !== entry.hash || this.attachments.unseen(fileId, this.attachments.folderBase(folderId, file))) return
     const listed: FolderFile = {
       path: rel,
       account: this.keys.accountId,
@@ -288,7 +291,8 @@ export class FolderFiles {
     const now = this.attachments.entryOf(local.fileId) as AttachmentEntry
     const agree = (): void => this.attachments.setFolderBase(folderId, file, agreed())
     const had = this.attachments.hadBefore(local.fileId, listed.hash) || (base?.holds ?? []).includes(listed.hash)
-    const next = versionStep(now.hash, base, listed, had)
+    const unseen = this.attachments.unseen(local.fileId, base)
+    const next = versionStep(now.hash, base, listed, had, unseen !== null)
     if (isCanvasPath(now.path) && base?.hash !== listed.hash && (next.step === 'agree' || next.step === 'adopt' || next.step === 'wait')) {
       log.info(`${now.path}: ${next.step} ${write ? 'by a writer' : 'by a reader'} - ${versionsText(now.hash, base, listed, had)}`)
     }
@@ -315,7 +319,7 @@ export class FolderFiles {
         // A canvas is merged where it is known what both were made from (1.1.6): this vault then agrees on the
         // folder's version, which the merge knew, and someone who may write puts the merge into the folder in its
         // place. A reader's merge stays here, as a reader's change does.
-        const from = mergeBases(base, listed, had)
+        const from = mergeBases(base, listed, had, unseen ?? undefined)
         if (from.length === 0 && isCanvasPath(now.path)) log.info(`${now.path}: changed here and in its folder, and no version both were made from is known`)
         const merged = from.length > 0 && isCanvasPath(now.path) ? await this.attachments.mergeShared(local.fileId, listed, room, from) : null
         if (merged?.kind === 'moved') return
@@ -329,23 +333,24 @@ export class FolderFiles {
           return
         }
         if (isCanvasPath(now.path)) log.info(`${now.path}: kept twice ${write ? 'by a writer' : 'by a reader'} - ${versionsText(now.hash, base, listed, had)}`)
-        await this.keepAside(local.fileId, listed, room, mount)
-        agree()
+        if (await this.keepAside(local.fileId, listed, room, mount)) agree()
       }
     }
   }
 
   /**
    * Both kept: the copy is a file new here, and goes into the folder as one
-   * (`Folders.createdFile`) when this account may write.
+   * (`Folders.createdFile`) when this account may write. False when the file changed on another device meanwhile.
    */
-  private async keepAside(fileId: string, listed: FolderFile, room: string, mount: string): Promise<void> {
-    const copy = await this.attachments.keepAsideAndAdopt(fileId, listed, room)
-    if (!copy) return
-    new Notice(
-      `${listed.path} was changed here and in the shared folder ${baseName(mount)}. Both are kept: this vault's version is ${baseName(copy)}.`,
-      12_000
-    )
+  private async keepAside(fileId: string, listed: FolderFile, room: string, mount: string): Promise<boolean> {
+    const { moved, path } = await this.attachments.keepAsideAndAdopt(fileId, listed, room)
+    if (path !== null) {
+      new Notice(
+        `${listed.path} was changed here and in the shared folder ${baseName(mount)}. Both are kept: this vault's version is ${baseName(path)}.`,
+        12_000
+      )
+    }
+    return !moved
   }
 
   /**

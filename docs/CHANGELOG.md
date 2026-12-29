@@ -8,6 +8,23 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.13** (2026-12-29, branch `fix/audit-12`) - **The twelfth audit's findings, fixed** (`docs/AUDIT12.md`: one high, three
+  medium, five low; the audit before 1.2.0).
+  - **A canvas drawn on by two devices could lose a card** (H1): one that arrived while the other device wrote its merge into the
+    file counted as replaced by that merge. 13 of 300 cards were gone with nothing arranged, none now.
+  - **A file in a shared folder or note could lose someone's version** (M1), when the one who shares it has two devices and one
+    of them saved within the same half second. Both are kept now, a canvas merged. In every version since 0.8.1.
+  - **A note renamed to a name another device cannot use stopped syncing there** (M2): `What now?.md`, named on a Mac, on
+    Windows and Android. It keeps its old name there now, goes on syncing, and a notice says so; renamed there, it is
+    renamed everywhere. The same for every other file. Only since 1.1.12.
+  - **The backup server lets go of no backup of a sync server younger than 30 days** (M3), whatever that server says is to be
+    kept: someone who took it over could have every earlier backup forgotten.
+  - The Time Machine leaves a file alone that reads as empty on Android (L1), and such a file is held also when another app
+    replaced it whole (L5). The same change made to a card on both devices no longer hides a card the other one added (L2).
+  - The backup server finds a note's log that was emptied or is gone (L3), and lets go of no backup while the last check of
+    the repository found an error (L4).
+  - **Checked by** the audit's scripts (`test:audit12`, each failing on 1.1.12), new checks in `test:merge`, `test:moves`,
+    `test:vault`, `test:backup` and `test:server-backup`.
 - **1.1.12** (2026-12-28, branch `fix/canvas-sooner`) - **A canvas on two devices at once** (the user: closer to live than it
   is; `docs/PHASE4.md`, "Two devices drawing at the same time").
   - **Sent 0.2 s after Obsidian saved it**, not 2 s. Obsidian's own two seconds before it saves stay.

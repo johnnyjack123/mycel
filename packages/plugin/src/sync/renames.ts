@@ -1,3 +1,4 @@
+import { portablePathProblem } from '@mycel/shared'
 /** `path` with ` (label)` - from the second on ` (label n)` - before its extension. */
 export function besides(path: string, label: string, n: number): string {
   const slash = path.lastIndexOf('/')
@@ -58,4 +59,104 @@ export async function renameInRounds(pending: PendingRename[], moves: RenameMove
     if (!(await moves.move(occupant.id, aside, true))) return
     occupant.at = aside
   }
+}
+
+/** How long until a rename that failed is tried again: twice as long each time, up to an hour. */
+const AGAIN_MS = 30_000
+const AGAIN_AT_MOST_MS = 60 * 60_000
+/** Failures of a name this device could have before the person hears of it: a file held open for a moment is no news. */
+const TELL_AFTER = 3
+
+interface Kept {
+  at: string
+  to: string
+  tries: number
+  again: number
+}
+
+/**
+ * Notes and files another device renamed to a name this one could not give them: `What now?.md`, made on a Mac, is no
+ * name on Windows or Android. Each keeps the name it has here and goes on syncing under it. Before, it was left alone as
+ * one whose rename is on its way (1.1.12) - for good, and nothing said so (audit 12, M2). Held for the run alone: a start
+ * tries the rename first and finds the same again.
+ */
+export class KeptNames {
+  private readonly kept = new Map<string, Kept>()
+  private timer: number | null = null
+
+  /** `indexed`: where the index has one now, undefined for one deleted. `again`: carries out the renames still to be made. */
+  constructor(
+    private readonly indexed: (id: string) => string | undefined,
+    private readonly again: () => void
+  ) {}
+
+  /** A rename that failed. True the one time the person is to hear of it. */
+  failed(id: string, at: string, to: string): boolean {
+    const before = this.kept.get(id)
+    const tries = (before?.to === to ? before.tries : 0) + 1
+    const wait = Math.min(AGAIN_MS * 2 ** (tries - 1), AGAIN_AT_MOST_MS)
+    this.kept.set(id, { at, to, tries, again: Date.now() + wait })
+    this.schedule()
+    return tries === (portablePathProblem(to) === null ? TELL_AFTER : 1)
+  }
+
+  /** Where one lies here instead of where the index has it - until the index has it elsewhere once more. */
+  placeOf(id: string): string | undefined {
+    const kept = this.kept.get(id)
+    return kept && this.indexed(id) === kept.to ? kept.at : undefined
+  }
+
+  /** Which one lies at a path under the name it kept. */
+  idAt(path: string): string | undefined {
+    for (const id of this.kept.keys()) if (this.placeOf(id) === path) return id
+    return undefined
+  }
+
+  /** Whether its rename is not tried again yet. */
+  waits(id: string): boolean {
+    return this.placeOf(id) !== undefined && (this.kept.get(id)?.again ?? 0) > Date.now()
+  }
+
+  /** Those whose place here the index gives to another by now: each has to make way. */
+  inTheWay(claimant: (path: string) => string | undefined): Array<{ id: string; at: string }> {
+    return Array.from(this.kept.keys()).flatMap((id) => {
+      const at = this.placeOf(id)
+      const other = at === undefined ? undefined : claimant(at)
+      return at !== undefined && other !== undefined && other !== id ? [{ id, at }] : []
+    })
+  }
+
+  moved(id: string, at: string): void {
+    const kept = this.kept.get(id)
+    if (kept) kept.at = at
+  }
+
+  drop(id: string): void {
+    this.kept.delete(id)
+  }
+
+  stop(): void {
+    if (this.timer !== null) window.clearTimeout(this.timer)
+    this.timer = null
+    this.kept.clear()
+  }
+
+  private schedule(): void {
+    if (this.timer !== null) window.clearTimeout(this.timer)
+    this.timer = null
+    const due = Array.from(this.kept).flatMap(([id, kept]) => (this.placeOf(id) === undefined ? [] : [kept.again]))
+    if (due.length === 0) return
+    this.timer = window.setTimeout(
+      () => {
+        this.timer = null
+        this.again()
+      },
+      Math.max(Math.min(...due) - Date.now(), 0) + 50
+    )
+  }
+}
+
+/** What the person hears of a name this device could not give. */
+export function keptNameNotice(at: string, to: string): string {
+  return `"${at}" was renamed to "${to}" on another device, a name this device could not give it. It keeps its old name here and goes on syncing; renaming it here renames it on every device.`
 }
