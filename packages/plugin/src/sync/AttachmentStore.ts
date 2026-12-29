@@ -81,9 +81,9 @@ export type AttachmentSyncState = 'synced' | 'unsent' | 'waiting' | 'local' | 'u
 export type LocalFileChange =
   /** `found`: a scan came across it, no event said it was made here - a folder asks before it takes it in. */
   | { kind: 'created'; fileId: string; path: string; found?: boolean }
-  /** `lay`: where it lay here, which for one under a name of its own is not where the index had it (`LocalChange`). */
-  | { kind: 'renamed'; fileId: string; from: string; lay: string; to: string }
-  | { kind: 'deleted'; fileId: string; path: string }
+  /** `lay`: where it lay here, which for one under a name of its own is not where the index had it; `since` as a note's (`LocalChange`). */
+  | { kind: 'renamed'; fileId: string; from: string; lay: string; to: string; since: number }
+  | { kind: 'deleted'; fileId: string; path: string; since: number }
 
 export interface Transfers {
   uploads: number
@@ -254,6 +254,7 @@ export class AttachmentStore {
   /** Files another device gave a name this one cannot, as notes have them (`DocStore`). */
   private readonly oldNames = new KeptNames(
     (fileId) => this.indexedPath(fileId),
+    (fileId) => this.state.attachment(fileId)?.path,
     () => void this.applyRemoteChanges(),
     (names) => void new Notice(keptNameNotice(names, 'files'), 15_000)
   )
@@ -374,9 +375,20 @@ export class AttachmentStore {
     return this.oldNames.placeOf(fileId) ?? this.indexedPath(fileId)
   }
 
+  /** Where this device last had a file, wherever the index has it by now; undefined for one it never had. */
+  lastAt(fileId: string): string | undefined {
+    return this.state.attachment(fileId)?.path
+  }
+
   /** The file a path of this vault is, by the same rule. */
   private idAt(path: string): string | undefined {
     return this.oldNames.idAt(path) ?? this.index.idForPath(path)
+  }
+
+  /** A file this device has no more: what it agreed on, and the name it kept here. */
+  private forget(fileId: string): void {
+    this.state.forgetAttachment(fileId)
+    this.oldNames.drop(fileId)
   }
 
   private fileFor(fileId: string): TFile | null {
@@ -1087,10 +1099,12 @@ export class AttachmentStore {
       return
     }
     const from = this.indexedPath(fileId) ?? oldPath
+    const since = this.index.entry(fileId)?.updatedAt ?? 0
     const renamed = this.index.rename(fileId, file.path)
+    this.oldNames.drop(fileId)
     const known = this.state.attachment(fileId)
     if (known) this.state.setAttachment(fileId, { ...known, path: file.path })
-    if (renamed) for (const listener of this.fileListeners) listener({ kind: 'renamed', fileId, from, lay, to: file.path })
+    if (renamed) for (const listener of this.fileListeners) listener({ kind: 'renamed', fileId, from, lay, to: file.path, since })
   }
 
   /**
@@ -1124,11 +1138,11 @@ export class AttachmentStore {
     await this.withLock(fileId, async () => {
       this.index.markDeleted(fileId)
       this.state.seenDeleted(fileId)
-      this.state.forgetAttachment(fileId)
+      this.forget(fileId)
     })
     log.info(`${path}: attachment deleted here`)
     if (entry) for (const listener of this.localListeners) listener({ kind: 'deleted', entry })
-    for (const listener of this.fileListeners) listener({ kind: 'deleted', fileId, path })
+    for (const listener of this.fileListeners) listener({ kind: 'deleted', fileId, path, since: entry?.updatedAt ?? 0 })
   }
 
   /** Obsidian may report only the folder; whatever lay in it is deleted too. */
@@ -1212,14 +1226,14 @@ export class AttachmentStore {
     if (!known || !entry?.deletedAt) return
     const file = this.app.vault.getAbstractFileByPath(known.path)
     if (!(file instanceof TFile)) {
-      this.state.forgetAttachment(fileId)
+      this.forget(fileId)
       return
     }
     // The same content under another id at the same path: nothing to delete.
     const claimant = this.index.idForPath(known.path)
     if (claimant && claimant !== fileId && this.index.entry(claimant)?.hash === known.hash && !this.state.attachment(claimant)) {
       this.state.setAttachment(claimant, known)
-      this.state.forgetAttachment(fileId)
+      this.forget(fileId)
       return
     }
     const read = await this.read(file)
@@ -1244,7 +1258,7 @@ export class AttachmentStore {
       this.settle(file)
       return
     }
-    this.state.forgetAttachment(fileId)
+    this.forget(fileId)
     log.info(`${known.path}: attachment deleted on another device, moved to the trash here`)
     this.trashing.add(file.path)
     const path = file.path
@@ -1307,14 +1321,15 @@ export class AttachmentStore {
           for (let n = 3; vaultHolds(this.app.vault, free) || this.index.pathTaken(free); n += 1) free = numbered(at, n)
           // Before the rename, whose event must find it.
           this.oldNames.moved(id, free)
+          this.state.setAttachment(id, { ...known, path: free })
           try {
             await this.app.vault.rename(file, free)
           } catch (error) {
             this.oldNames.moved(id, at)
+            this.state.setAttachment(id, known)
             log.error(`${at}: moving it out of another file's way failed`, error)
             return false
           }
-          this.state.setAttachment(id, { ...known, path: free })
           log.info(`${at}: another file has this name now; the one here lies at ${free}`)
           return true
         })) || moved
@@ -2027,7 +2042,7 @@ export class AttachmentStore {
       }
       this.index.markDeleted(fileId)
       this.state.seenDeleted(fileId)
-      this.state.forgetAttachment(fileId)
+      this.forget(fileId)
       // Its delete event then finds nothing left to do.
       if (file) await this.app.fileManager.trashFile(file)
     })
@@ -2043,7 +2058,7 @@ export class AttachmentStore {
     if (!file || file.path === path) {
       const from = entry.path
       this.index.rename(fileId, path)
-      if (file) for (const listener of this.fileListeners) listener({ kind: 'renamed', fileId, from, lay: path, to: path })
+      if (file) for (const listener of this.fileListeners) listener({ kind: 'renamed', fileId, from, lay: path, to: path, since: entry.updatedAt })
       return
     }
     const from = file.path

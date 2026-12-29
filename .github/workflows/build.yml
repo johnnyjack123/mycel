@@ -152,10 +152,10 @@ jobs:
           - group: backup
             suites: test:backup test:server-backup
 
-          # Every attack of the audits (docs/AUDIT2.md to docs/AUDIT13.md), each script against servers of its own:
+          # Every attack of the audits (docs/AUDIT2.md to docs/AUDIT14.md), each script against servers of its own:
           # a FAIL means one works again. Split in two halves of about the same time.
           - group: audits-a
-            suites: test:audit8 test:audit2 test:audit9 test:audit11 test:audit12
+            suites: test:audit8 test:audit2 test:audit9 test:audit11 test:audit12 test:audit14
           - group: audits-b
             suites: test:audit3 test:audit4 test:audit5 test:audit6 test:audit7 test:audit10 test:audit13
 

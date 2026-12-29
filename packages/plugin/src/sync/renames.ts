@@ -89,11 +89,13 @@ export class KeptNames {
   private tellTimer: number | null = null
 
   /**
-   * `indexed`: where the index has one now, undefined for one deleted. `again`: carries out the renames still to be made.
-   * `tell`: the person is to hear of these.
+   * `indexed`: where the index has one now, undefined for one deleted. `lies`: where this device last had its file,
+   * undefined for one it has none of. `again`: carries out the renames still to be made. `tell`: the person is to hear
+   * of these.
    */
   constructor(
     private readonly indexed: (id: string) => string | undefined,
+    private readonly lies: (id: string) => string | undefined,
     private readonly again: () => void,
     private readonly tell: (names: Array<{ at: string; to: string }>) => void
   ) {}
@@ -123,10 +125,14 @@ export class KeptNames {
     this.schedule()
   }
 
-  /** Where one lies here instead of where the index has it - until the index has it elsewhere once more. */
+  /**
+   * Where one lies here instead of where the index has it - until the index has it elsewhere once more, or its file here
+   * moved on. By the index alone, a name kept once came back with the odd name given a second time: the note was looked
+   * for at its first place, and the note lying there by then was taken for it (audit 14, M3).
+   */
   placeOf(id: string): string | undefined {
     const kept = this.kept.get(id)
-    return kept && this.indexed(id) === kept.to ? kept.at : undefined
+    return kept && this.indexed(id) === kept.to && (this.lies(id) ?? kept.at) === kept.at ? kept.at : undefined
   }
 
   /** Which one lies at a path under the name it kept. */

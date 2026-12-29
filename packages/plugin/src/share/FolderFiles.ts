@@ -118,16 +118,19 @@ export class FolderFiles {
   private async publishNow(folderId: string, fi: FolderIndex, fileId: string, rel: string, prev?: string, merged?: string): Promise<void> {
     const entry = this.attachments.entryOf(fileId)
     if (!entry || entry.deletedAt) return
+    const began = entry.folder?.id === folderId ? this.attachments.folderBase(folderId, entry.folder.file)?.hash : undefined
     const blob = await this.keys.blobId(entry.hash)
     await this.api.attachBlobs(folderRoom(folderId), { attach: [{ account: this.keys.accountId, vault: this.keys.vaultId, blob }] })
     const file = entry.folder?.id === folderId ? entry.folder.file : await this.nextFileId(folderId, fi, rel)
     // Another device of the account changed the file or agreed on another version while this waited: the next pass weighs
     // that. Put in all the same, it went out as made from a version it never saw (audit 12, M1). Not where the folder has
     // it deleted: nobody's version is there to protect, no pass would weigh it otherwise, and it was held back for good,
-    // shown as synced (audit 13, L3).
+    // shown as synced (audit 13, L3) - unless what this vault agreed on moved on meanwhile, as in a shared note's files.
     const stands = fi.file(file)
     const live = stands !== undefined && !stands.deletedAt
-    if (this.attachments.entryOf(fileId)?.hash !== entry.hash || (live && this.attachments.unseen(fileId, this.attachments.folderBase(folderId, file)))) {
+    const agreed = this.attachments.folderBase(folderId, file)
+    const movedOn = entry.folder?.id === folderId && agreed?.hash !== began
+    if (this.attachments.entryOf(fileId)?.hash !== entry.hash || movedOn || (live && this.attachments.unseen(fileId, agreed))) {
       log.info(`${entry.path}: changed on another device while it was put into its folder; weighed again`)
       return
     }

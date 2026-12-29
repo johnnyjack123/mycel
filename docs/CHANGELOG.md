@@ -8,6 +8,19 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.15** (2026-12-29, branch `fix/audit-14`) - **The fourteenth audit's findings, fixed** (`docs/AUDIT14.md`: three medium, three
+  low; it read the fixes of 1.1.14). Most concern names one device gives and another cannot (`Team?` on Windows and Android).
+  - **A shared folder with such a name**, renamed on the device that kept its old one, was not recognised as moving, and the share
+    of its notes ended (M1, new in 1.1.14). Found besides: one note deleted in it there ended the share of the whole folder.
+  - **Rolling back a shared folder's rename ended the share of every note in it** (M2, since 0.9.12, with any name). The folder
+    goes back as one now and stays shared, and the window says before it runs which notes leave a shared folder.
+  - **Two notes could be mixed** (M3, new in 1.1.13): named so a second time after it was renamed or deleted on the other device,
+    a note was looked for at its old place, where another one lay by then, and in one order took that one's text.
+  - **A file another program holds open** (L1) no longer stops the Time Machine, nor leaves the rest in the past at *Now*. It is named.
+  - ***Undo…*, the marks and *Restore this version*** (L2) work for notes and folders under a name of their own on the device.
+  - **A note made in such a folder** (L3) is not shared until the folder has a name every device can give; a notice says so.
+  - **Checked by** the audit's scripts (`test:audit14`, each failing on 1.1.14) and new checks in `test:folders` ("kept
+    folder", 12 of 18 failing on 1.1.14, nothing else) and `test:rollback` ("folder").
 - **1.1.14** (2026-12-29, branch `fix/audit-13`) - **The thirteenth audit's findings, fixed** (`docs/AUDIT13.md`: one medium, three
   low; it read the fixes of 1.1.13). No text or file was lost by any of them. Three concern names one device gives and another cannot
   (`What now?.md` on Windows and Android), where the note keeps its old name.

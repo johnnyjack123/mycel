@@ -167,9 +167,11 @@ export class VaultTimeline {
   /**
    * The ticks of the vault, or of `folder`: every moment a note or file in it
    * changed, those less than `gapMs` apart as one, oldest first. Where the
-   * history begins later than the vault, that is a tick too.
+   * history begins later than the vault, that is a tick too. `named`: what
+   * the index calls the folder, where that is another name than the one here.
    */
-  ticks(folder = '', gapMs = TICK_GAP_MS): Tick[] {
+  ticks(folder = '', gapMs = TICK_GAP_MS, named = folder): Tick[] {
+    const within = (path: string | null): boolean => inFolder(path, folder) || inFolder(path, named)
     const moments: Array<{ ts: number; id: string }> = []
     const notes = new Map<string, IndexEntry | AttachmentEntry>(this.initial.notes)
     const files = new Map<string, IndexEntry | AttachmentEntry>(this.initial.files)
@@ -179,7 +181,7 @@ export class VaultTimeline {
       if (event.entry) entries.set(event.id, event.entry)
       else entries.delete(event.id)
       if (!differs(before, event.entry, event.kind)) continue
-      if (inFolder(livePath(before), folder) || inFolder(livePath(event.entry), folder)) moments.push({ ts: event.ts, id: `${event.kind}:${event.id}` })
+      if (within(livePath(before)) || within(livePath(event.entry))) moments.push({ ts: event.ts, id: `${event.kind}:${event.id}` })
     }
     // Edits of notes, by when the server took them; where the note lay then, by the index.
     for (const [room, minutes] of this.minutes) {
@@ -188,7 +190,7 @@ export class VaultTimeline {
       for (const minute of minutes) {
         const ts = minute * MINUTE_MS
         if (ts + MINUTE_MS <= this.reach) continue
-        if (inFolder(this.pathAt(docId, ts + MINUTE_MS - 1), folder)) moments.push({ ts, id: `note:${docId}` })
+        if (within(this.pathAt(docId, ts + MINUTE_MS - 1))) moments.push({ ts, id: `note:${docId}` })
       }
     }
     moments.sort((a, b) => a.ts - b.ts)

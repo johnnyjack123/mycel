@@ -67,9 +67,12 @@ export type LocalChange =
    * brought by a device meeting the vault. A folder asks before it takes it in (audit 3, H4).
    */
   | { kind: 'created'; docId: string; path: string; found?: boolean }
-  /** `from`: where the index had it; `lay`: where it lay here, which differs under a name of its own here (`KeptNames`). */
-  | { kind: 'renamed'; docId: string; from: string; lay: string; to: string }
-  | { kind: 'deleted'; docId: string; path: string }
+  /**
+   * `from`: where the index had it; `lay`: where it lay here, which differs under a name of its own here (`KeptNames`).
+   * `since`: when the index took it there - the change made here says its own time by now.
+   */
+  | { kind: 'renamed'; docId: string; from: string; lay: string; to: string; since: number }
+  | { kind: 'deleted'; docId: string; path: string; since: number }
 
 export type NoteSyncState = 'synced' | 'unsent' | 'waiting' | 'held' | 'untracked'
 
@@ -212,6 +215,7 @@ export class DocStore {
   /** Notes another device gave a name this one cannot: each goes on syncing under the name it has here. */
   private readonly oldNames = new KeptNames(
     (docId) => this.index.pathFor(docId),
+    (docId) => this.state.get(docId)?.path,
     () => void this.applyRemoteIndexChanges(),
     (names) => void new Notice(keptNameNotice(names, 'notes'), 15_000)
   )
@@ -998,6 +1002,7 @@ export class DocStore {
   private forget(docId: string): void {
     this.state.forget(docId)
     this.agreed.delete(docId)
+    this.oldNames.drop(docId)
   }
 
   // --- file <-> document -----------------------------------------------------
@@ -1005,6 +1010,11 @@ export class DocStore {
   /** Where a note lies here: where the index has it, but for one this device could not give its new name. */
   pathOf(docId: string): string | undefined {
     return this.oldNames.placeOf(docId) ?? this.index.pathFor(docId)
+  }
+
+  /** Where this device last had a note's file, wherever the index has the note by now; undefined for one it never had. */
+  lastAt(docId: string): string | undefined {
+    return this.state.get(docId)?.path
   }
 
   /** The note a path of this vault is, by the same rule. */
@@ -1584,10 +1594,12 @@ export class DocStore {
     // The identity is the document, not the path, so a rename is a rename -
     // not a delete plus a new note that has lost its history.
     const from = this.index.pathFor(docId) ?? oldPath
+    const since = this.index.entry(docId)?.updatedAt ?? 0
     const renamed = this.index.rename(docId, file.path)
+    this.oldNames.drop(docId)
     const known = this.state.get(docId)
     if (known) this.state.set(docId, { ...known, path: file.path })
-    if (renamed) this.told({ kind: 'renamed', docId, from, lay, to: file.path })
+    if (renamed) this.told({ kind: 'renamed', docId, from, lay, to: file.path, since })
   }
 
   async onDelete(path: string): Promise<void> {
@@ -1604,6 +1616,7 @@ export class DocStore {
     const docId = this.idAt(path)
     if (!docId) return
     const foreign = Boolean(this.index.entry(docId)?.owner)
+    const since = this.index.entry(docId)?.updatedAt ?? 0
     await this.withLock(docId, async () => {
       const handle = this.handles.get(docId)
       if (handle) {
@@ -1616,7 +1629,7 @@ export class DocStore {
       this.state.seenDeleted(docId)
       this.forget(docId)
     })
-    this.told({ kind: 'deleted', docId, path })
+    this.told({ kind: 'deleted', docId, path, since })
     log.info(`${path}: deleted here${foreign ? ', leaving its share' : ''}`)
     // Deleting a note someone else owns only removes it from this vault. The
     // document stays theirs; this account just leaves the share.
@@ -1818,14 +1831,15 @@ export class DocStore {
           for (let n = 3; vaultHolds(this.app.vault, free) || this.index.pathTaken(free); n += 1) free = numbered(at, n)
           // Before the rename, whose event must find it.
           this.oldNames.moved(id, free)
+          this.state.set(id, { ...known, path: free })
           try {
             await this.app.vault.rename(file, free)
           } catch (error) {
             this.oldNames.moved(id, at)
+            this.state.set(id, known)
             log.error(`${at}: moving it out of another note's way failed`, error)
             return false
           }
-          this.state.set(id, { ...known, path: free })
           log.info(`${at}: another note has this name now; the one here lies at ${free}`)
           return true
         })) || moved
@@ -2073,7 +2087,9 @@ export class DocStore {
       const base =
         this.editorOwned.has(docId) && file instanceof TFile ? await this.app.vault.read(file) : await this.state.baseText(docId)
       const state = await this.localState(docId, true)
-      this.forget(docId)
+      // Not `forget`: the name it kept here goes on with the new note, once the index has that one.
+      this.state.forget(docId)
+      this.agreed.delete(docId)
       await this.history.clear(docRoom(docId))
       if (current) this.index.replace(docId, newDocId, current)
       this.oldNames.handOver(docId, newDocId)
@@ -2298,9 +2314,10 @@ export class DocStore {
     if (!indexed || indexed === path) return
     const file = this.fileFor(docId)
     if (!file || file.path === path) {
+      const since = this.index.entry(docId)?.updatedAt ?? 0
       this.index.rename(docId, path)
       // Back to the name it kept here: no file moves, but its shared folder hears of it as of any move.
-      if (file) this.told({ kind: 'renamed', docId, from: indexed, lay: path, to: path })
+      if (file) this.told({ kind: 'renamed', docId, from: indexed, lay: path, to: path, since })
       return
     }
     const from = file.path

@@ -154,6 +154,8 @@ export interface RollbackRecord {
   folder: string
   /** A note restored on its own, its path in `folder`; absent for the vault or a folder. */
   kind?: 'note'
+  /** That note's id: its path here, and later, may be another. */
+  docId?: string
   /** `running` on a record whose device went away meanwhile: it broke off. */
   state: 'running' | 'done' | 'failed'
   notes: number
