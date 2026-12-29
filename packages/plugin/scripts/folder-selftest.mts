@@ -993,6 +993,104 @@ try {
     await mac.vault.userCreate('Papers/Private.md', 'private\n')
     await delay(2_500)
     check(place(mac, /Papers/) === '' && !reaches('Private.md') && !reaches('Bill.md'), 'its notes moved into a private folder and it deleted at once, the private one is not shared', { place: place(mac, /Papers/), pia: piaMac.vault.paths() })
+    check(mac.folderNews.some((news) => news.kind === 'folder-deleted' && news.path === 'Choir'), 'and its owner hears that its share ended', mac.folderNews.slice(-3))
+
+    // What happened to a shared folder while Obsidian was closed is told by the person, one note at a time (audit 16).
+    const shareNew = async (folder: string, names: string[]): Promise<void> => {
+      for (const name of names) await mac.vault.userCreate(`${folder}/${name}.md`, `${name}\n`)
+      await delay(1_000)
+      await mac.folders?.share(folder, piaMac.accountId, 'write', false)
+      check(await eventually(() => names.every((name) => reaches(`${name}.md`)), 20_000), `closed: "${folder}" is shared`, piaMac.vault.paths())
+      await delay(1_500)
+    }
+    const heard = (kind: string, folder: string): (typeof mac.folderNews)[number] | undefined =>
+      mac.folderNews.find((news) => news.kind === kind && (news.path === folder || news.folderPath === folder))
+    const answerHere = async (path: string): Promise<void> => {
+      const question = mac.sync!.moves!.waiting.find((each) => each.path === path)
+      const [candidate] = question?.candidates ?? []
+      if (question && candidate) await mac.sync!.moves!.answer(question, { kind: 'moved', to: candidate.path, keep: 'here' })
+      else check(false, `closed: ${path} is asked about`, mac.sync!.moves!.waiting)
+      // Longer than changes take to settle: each answer is weighed by itself.
+      await delay(800)
+    }
+
+    await shareNew('Band', ['Ada', 'Bob'])
+    await mac.shutdown()
+    await mac.vault.trashFolder('Band')
+    check(await mac.boot(), 'closed: the folder deleted, Obsidian starts again')
+    for (const path of ['Band/Ada.md', 'Band/Bob.md']) {
+      const question = mac.sync!.moves!.waiting.find((each) => each.path === path)
+      check(question?.candidates.length === 0, `closed: ${path} is asked about as gone`, mac.sync!.moves!.waiting)
+      if (question) await mac.sync!.moves!.answer(question, { kind: 'deleted' })
+      await delay(1_500)
+    }
+    check(place(mac, /Band/) === '' && heard('folder-deleted', 'Band') !== undefined, 'closed: a whole folder deleted ends its share, as with Obsidian open, and its owner hears so', mac.folderNews.slice(-3))
+    check(reaches('Ada.md') && reaches('Bob.md'), 'closed: and everyone else keeps every note of it', piaMac.vault.paths())
+
+    await shareNew('Duo', ['Ann', 'Ben', 'Cid'])
+    await mac.shutdown()
+    for (const folder of ['Flat', 'Attic']) await mac.vault.createFolder(folder)
+    for (const name of ['Ann', 'Ben']) await mac.vault.rename(mac.vault.file(`Duo/${name}.md`), `Flat/${name}.md`)
+    await mac.vault.rename(mac.vault.file('Duo/Cid.md'), 'Attic/Cid.md')
+    await mac.vault.trashFolder('Duo')
+    check(await mac.boot(), 'closed: its notes put into two folders, Obsidian starts again')
+    for (const name of ['Ann', 'Ben']) await answerHere(`Duo/${name}.md`)
+    // The last one "Later", and answered after another start.
+    await mac.shutdown()
+    check(await mac.boot(), 'closed: and once more')
+    await answerHere('Duo/Cid.md')
+    await delay(1_000)
+    check(place(mac, /Flat|Attic/) === '' && heard('not-followed', 'Duo')?.to === null, 'closed: the last one answered about does not say where the folder went; its owner hears that nothing does', {
+      place: place(mac, /./),
+      news: mac.folderNews.slice(-3)
+    })
+    await mac.vault.renameFolder('Flat', 'Duo')
+    await mac.vault.rename(mac.vault.file('Attic/Cid.md'), 'Duo/Cid.md')
+    await delay(1_500)
+    await mac.vault.userCreate('Duo/Dan.md', 'Dan\n')
+    check(await eventually(() => reaches('Dan.md'), 15_000), 'closed: put back into a folder of its name, it is the shared folder again', piaMac.vault.paths())
+    check(['Ann.md', 'Ben.md', 'Cid.md'].every(reaches), 'closed: with every note of it', piaMac.vault.paths())
+
+    await shareNew('Trio', ['Eva', 'Fay'])
+    await mac.shutdown()
+    for (const name of ['Eva', 'Fay']) await mac.vault.rename(mac.vault.file(`Trio/${name}.md`), `Papers/${name}.md`)
+    await mac.vault.trashFolder('Trio')
+    check(await mac.boot(), 'closed: its notes put into a private folder, Obsidian starts again')
+    for (const name of ['Eva', 'Fay']) await answerHere(`Trio/${name}.md`)
+    await delay(1_000)
+    await mac.vault.userCreate('Papers/Hidden.md', 'hidden\n')
+    await delay(2_500)
+    check(place(mac, /Papers/) === '' && !reaches('Hidden.md') && heard('not-followed', 'Trio')?.to === 'Papers', 'closed: the private folder is not the shared one, and its owner hears so', {
+      place: place(mac, /./),
+      news: mac.folderNews.slice(-3)
+    })
+    mac.moveInAnswer = null
+    await mac.vault.renameFolder('Papers', 'Trio')
+    await delay(1_500)
+    await mac.vault.renameFolder('Trio', 'Papers')
+    await delay(1_500)
+    await mac.vault.userCreate('Papers/Gil.md', 'Gil\n')
+    check(await eventually(() => reaches('Gil.md'), 15_000) && place(mac, /Papers/) === 'Papers', 'closed: renamed to the old name and back, as the notice says, it is', { place: place(mac, /./), pia: piaMac.vault.paths() })
+    check(!reaches('Hidden.md') && !reaches('Bill.md'), 'closed: and what was private there is asked about, not sent', piaMac.vault.paths())
+    mac.moveInAnswer = 'share'
+
+    // A folder left behind empty under the name it kept is this vault's own with the first note put into it.
+    await shareNew('Solo', ['One'])
+    check(await eventually(() => windows.vault.text('Solo/One.md') === 'One\n', 15_000), 'left behind: the folder is on the Windows computer', windows.vault.paths())
+    await mac.vault.renameFolder('Solo', 'Solo?')
+    check(await eventually(() => place(windows, /Solo/) === 'Solo?'), 'left behind: renamed to what it cannot call it')
+    await delay(1_500)
+    await mac.vault.trash(mac.vault.file('Solo?/One.md'))
+    check(await eventually(() => windows.vault.text('Solo/One.md') === undefined, 15_000), 'left behind: its only note deleted', windows.vault.paths())
+    await delay(1_500)
+    await windows.vault.userCreate('Solo/Own.md', 'my own\n')
+    check(await eventually(() => windows.folderNews.some((news) => news.kind === 'other-name' && news.emptied === true && news.here === 'Solo')), 'left behind: a note made in it is said to be this vault\'s own', windows.folderNews.slice(-3))
+    await delay(1_500)
+    await windows.vault.renameFolder('Solo', 'Mine')
+    await delay(1_500)
+    await windows.vault.userCreate('Mine/More.md', 'more of my own\n')
+    await delay(2_500)
+    check(place(mac, /Solo|Mine/) === 'Solo?' && !reaches('More.md') && !reaches('Own.md'), 'left behind: renamed there, it is not the shared folder', { place: place(mac, /./), pia: piaMac.vault.paths() })
   }
 } catch (error) {
   check(false, 'the scenario ran to the end', error instanceof Error ? error.stack : String(error))

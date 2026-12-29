@@ -215,11 +215,11 @@ export class Moves {
     const questions = await matchMoves({ app, store, attachmentIndex }, gone, fresh)
     this.open = questions
     store.holdMoves(
-      questions.filter((q) => q.kind === 'note').map((q) => q.id),
+      questions.filter((q) => q.kind === 'note').map((q) => ({ id: q.id, elsewhere: q.candidates.length > 0 })),
       questions.filter((q) => q.kind === 'note').flatMap((q) => q.candidates.map((c) => c.path))
     )
     attachments.holdMoves(
-      questions.filter((q) => q.kind === 'file').map((q) => q.id),
+      questions.filter((q) => q.kind === 'file').map((q) => ({ id: q.id, elsewhere: q.candidates.length > 0 })),
       questions.filter((q) => q.kind === 'file').flatMap((q) => q.candidates.map((c) => c.path))
     )
     const moved = questions.filter((q) => q.candidates.length > 0).length
@@ -288,7 +288,8 @@ export class Moves {
     const back = question.kind === 'note' ? await store.bringBack(question.id) : await attachments.bringBack(question.id)
     if (!back) return { ok: false, text: `Not brought back: the server's version could not be had, or the ${label} was deleted meanwhile.` }
     log.info(`${question.path}: gone while Mycel was not running; brought back from the server`)
-    return { ok: true, text: `Brought back at ${question.path}.` }
+    // Its shared folder may have been found to have moved meanwhile, and the note with it.
+    return { ok: true, text: `Brought back at ${(question.kind === 'note' ? store.pathOf(question.id) : attachments.pathOf(question.id)) ?? question.path}.` }
   }
 
   /** The question's candidates that no open question names any more: notes and files of their own from now on. */

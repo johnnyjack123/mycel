@@ -131,6 +131,9 @@ that nothing of these syncs until decided, and everything else syncs as usual. I
 - **Moved, the server's place:** the file is moved back to the index's path (`vault.rename`, invariant 22 - links stay as
   they are), the record's path moved, then reconciled the same way. If another file took the place meanwhile, nothing
   is done and the card says so.
+- **A shared folder** hears each answer as such, not as something Obsidian reported (1.1.17, `docs/AUDIT16.md`): where the
+  folder went is decided once every note of it that may lie elsewhere was answered about, and it counts as deleted only
+  when nothing of it is left on this device. Where nothing says where it went, a notice says that, and what to do.
 - **Deleted:** the delete event that never came (`onDelete(the index's path)`). The note gets a tombstone and is
   restorable from the trash; the text this device held is backed up first. A file's content stays on the server as a
   version.

@@ -81,9 +81,9 @@ export type AttachmentSyncState = 'synced' | 'unsent' | 'waiting' | 'local' | 'u
 export type LocalFileChange =
   /** `found`: a scan came across it, no event said it was made here - a folder asks before it takes it in. */
   | { kind: 'created'; fileId: string; path: string; found?: boolean }
-  /** `lay`: where it lay here, which for one under a name of its own is not where the index had it (`LocalChange`). */
-  | { kind: 'renamed'; fileId: string; from: string; lay: string; to: string }
-  | { kind: 'deleted'; fileId: string; path: string }
+  /** `lay`: where it lay here, which for one under a name of its own is not where the index had it. `unseen`: as a note's (`LocalChange`). */
+  | { kind: 'renamed'; fileId: string; from: string; lay: string; to: string; unseen?: boolean }
+  | { kind: 'deleted'; fileId: string; path: string; unseen?: boolean }
 
 export interface Transfers {
   uploads: number
@@ -247,9 +247,9 @@ export class AttachmentStore {
   private readonly trashing = new Set<string>()
   /**
    * What a move nobody saw waits on until the person answered (`Moves`, docs/MOVES.md): files gone from their place,
-   * never fetched again meanwhile, and files of their name here by `pathKey`, never taken in.
+   * never fetched again meanwhile, and files of their name here by `pathKey`, never taken in. Whether there is one.
    */
-  private readonly heldMoves = new Set<string>()
+  private readonly heldMoves = new Map<string, boolean>()
   private readonly heldMovePaths = new Set<string>()
   /** Files another device gave a name this one cannot, as notes have them (`DocStore`). */
   private readonly oldNames = new KeptNames(
@@ -1073,11 +1073,11 @@ export class AttachmentStore {
     log.info(`${file.path}: changed on another device, ${data.length} bytes`)
   }
 
-  /** `lay`: where the file lay here, when `oldPath` is where the index had it (`takeMove`). */
-  async onRename(file: TFile, oldPath: string, lay = oldPath): Promise<void> {
+  /** `lay`: where the file lay here, when `oldPath` is where the index had it; `unseen`: answered about later (`takeMove`). */
+  async onRename(file: TFile, oldPath: string, lay = oldPath, unseen = false): Promise<void> {
     if (this.stopped) return
     if (!this.ready) {
-      this.early.push(() => this.onRename(file, oldPath, lay))
+      this.early.push(() => this.onRename(file, oldPath, lay, unseen))
       return
     }
     if (file.extension === 'md') {
@@ -1103,7 +1103,7 @@ export class AttachmentStore {
     this.oldNames.drop(fileId)
     const known = this.state.attachment(fileId)
     if (known) this.state.setAttachment(fileId, { ...known, path: file.path })
-    if (renamed) for (const listener of this.fileListeners) listener({ kind: 'renamed', fileId, from, lay, to: file.path })
+    if (renamed) for (const listener of this.fileListeners) listener({ kind: 'renamed', fileId, from, lay, to: file.path, ...(unseen ? { unseen } : {}) })
   }
 
   /**
@@ -1116,7 +1116,8 @@ export class AttachmentStore {
     return fileId !== undefined && this.indexedPath(fileId) !== undefined ? fileId : undefined
   }
 
-  async onDelete(path: string): Promise<void> {
+  /** `unseen`: where the file lay here, for a delete no event told, answered about later (`deleteUnseen`). */
+  async onDelete(path: string, unseen?: string): Promise<void> {
     if (this.stopped) return
     if (!this.ready) {
       this.early.push(() => this.onDelete(path))
@@ -1141,7 +1142,7 @@ export class AttachmentStore {
     })
     log.info(`${path}: attachment deleted here`)
     if (entry) for (const listener of this.localListeners) listener({ kind: 'deleted', entry })
-    for (const listener of this.fileListeners) listener({ kind: 'deleted', fileId, path })
+    for (const listener of this.fileListeners) listener(unseen === undefined ? { kind: 'deleted', fileId, path } : { kind: 'deleted', fileId, path: unseen, unseen: true })
   }
 
   /** Obsidian may report only the folder; whatever lay in it is deleted too. */
@@ -1420,9 +1421,15 @@ export class AttachmentStore {
     return this.started
   }
 
-  holdMoves(fileIds: string[], paths: string[]): void {
-    for (const fileId of fileIds) this.heldMoves.add(fileId)
+  holdMoves(held: Array<{ id: string; elsewhere: boolean }>, paths: string[]): void {
+    for (const { id, elsewhere } of held) this.heldMoves.set(id, elsewhere)
     for (const path of paths) this.heldMovePaths.add(pathKey(path))
+  }
+
+  /** As a note's (`DocStore.heldMove`). */
+  heldMove(fileId: string): 'gone' | 'elsewhere' | null {
+    const elsewhere = this.heldMoves.get(fileId)
+    return elsewhere === undefined ? null : elsewhere ? 'elsewhere' : 'gone'
   }
 
   releaseMoves(fileIds: string[], paths: string[]): void {
@@ -1450,7 +1457,7 @@ export class AttachmentStore {
     if (keep === 'here' && this.index.pathTaken(at)) return false
     this.releaseMoves([fileId], [at])
     if (keep === 'here') {
-      await this.onRename(file, from, lay)
+      await this.onRename(file, from, lay, true)
     } else {
       const moved = await this.withLock(fileId, async () => {
         if (this.stopped || vaultHolds(this.app.vault, from) || !this.exists(file)) return false
@@ -1484,8 +1491,9 @@ export class AttachmentStore {
   async deleteUnseen(fileId: string): Promise<boolean> {
     const entry = this.index.entry(fileId)
     if (!this.isReady || !entry || entry.deletedAt || vaultHolds(this.app.vault, entry.path)) return false
+    const lay = this.lastAt(fileId) ?? entry.path
     this.heldMoves.delete(fileId)
-    await this.onDelete(entry.path)
+    await this.onDelete(entry.path, lay)
     return Boolean(this.index.entry(fileId)?.deletedAt)
   }
 

@@ -67,9 +67,14 @@ export type LocalChange =
    * brought by a device meeting the vault. A folder asks before it takes it in (audit 3, H4).
    */
   | { kind: 'created'; docId: string; path: string; found?: boolean }
-  /** `from`: where the index had it; `lay`: where it lay here, which differs under a name of its own here (`KeptNames`). */
-  | { kind: 'renamed'; docId: string; from: string; lay: string; to: string }
-  | { kind: 'deleted'; docId: string; path: string }
+  /**
+   * `from`: where the index had it; `lay`: where it lay here, which differs under a name of its own here (`KeptNames`).
+   * `unseen`: no event said so, the person answered about it later (`Moves`), one note at a time - which says little of
+   * the folder it was in.
+   */
+  | { kind: 'renamed'; docId: string; from: string; lay: string; to: string; unseen?: boolean }
+  /** `path`: where it lay here. */
+  | { kind: 'deleted'; docId: string; path: string; unseen?: boolean }
 
 export type NoteSyncState = 'synced' | 'unsent' | 'waiting' | 'held' | 'untracked'
 
@@ -189,9 +194,9 @@ export class DocStore {
   /**
    * What a move nobody saw waits on until the person answered (`Moves`, docs/MOVES.md): notes gone from their place,
    * never pulled back meanwhile, and files of their name here by `pathKey`, never taken in - either would make the note
-   * twice on every device.
+   * twice on every device. Whether a file of its name is here: where it may have gone.
    */
-  private readonly heldMoves = new Set<string>()
+  private readonly heldMoves = new Map<string, boolean>()
   private readonly heldMovePaths = new Set<string>()
   /** Per note, the author's time of the newest change its document took since it was opened - for the windows. */
   private readonly lastChanged = new Map<string, number>()
@@ -933,9 +938,15 @@ export class DocStore {
 
   // --- moves nobody saw (`Moves`, docs/MOVES.md) ------------------------------------
 
-  holdMoves(docIds: string[], paths: string[]): void {
-    for (const docId of docIds) this.heldMoves.add(docId)
+  holdMoves(held: Array<{ id: string; elsewhere: boolean }>, paths: string[]): void {
+    for (const { id, elsewhere } of held) this.heldMoves.set(id, elsewhere)
     for (const path of paths) this.heldMovePaths.add(pathKey(path))
+  }
+
+  /** A note gone from its place while nobody looked, not answered about yet: `elsewhere` when a file here bears its name. */
+  heldMove(docId: string): 'gone' | 'elsewhere' | null {
+    const elsewhere = this.heldMoves.get(docId)
+    return elsewhere === undefined ? null : elsewhere ? 'elsewhere' : 'gone'
   }
 
   releaseMoves(docIds: string[], paths: string[]): void {
@@ -957,7 +968,7 @@ export class DocStore {
     if (keep === 'here' && this.index.pathTaken(at)) return false
     this.releaseMoves([docId], [at])
     if (keep === 'here') {
-      await this.onRename(file, from, lay)
+      await this.onRename(file, from, lay, true)
     } else {
       const moved = await this.withLock(docId, async () => {
         if (this.stopped || vaultHolds(this.app.vault, from) || !this.exists(file)) return false
@@ -996,8 +1007,9 @@ export class DocStore {
     if (!this.ready || !path || this.index.entry(docId)?.deletedAt || vaultHolds(this.app.vault, path)) return false
     const text = await this.serverText(docId).catch(() => null)
     if (text) await this.backups.write(path, 'remote', text)
+    const lay = this.lastAt(docId) ?? path
     this.heldMoves.delete(docId)
-    await this.onDelete(path)
+    await this.onDelete(path, lay)
     return Boolean(this.index.entry(docId)?.deletedAt)
   }
 
@@ -1570,8 +1582,8 @@ export class DocStore {
     await this.syncFile(file)
   }
 
-  /** `lay`: where the file lay here, when `oldPath` is where the index had it (`takeMove`). */
-  async onRename(file: TFile, oldPath: string, lay = oldPath): Promise<void> {
+  /** `lay`: where the file lay here, when `oldPath` is where the index had it; `unseen`: answered about later (`takeMove`). */
+  async onRename(file: TFile, oldPath: string, lay = oldPath, unseen = false): Promise<void> {
     if (this.stopped) return
     if (file.extension !== 'md') {
       // A note renamed into another kind of file is no longer a note. Left
@@ -1583,7 +1595,7 @@ export class DocStore {
     if (!this.ready) {
       // Lost, the index would keep the old path and the old note would be
       // pulled back in next to the renamed one.
-      this.early.push(() => this.onRename(file, oldPath, lay))
+      this.early.push(() => this.onRename(file, oldPath, lay, unseen))
       return
     }
     // Moved out of another's way by `applyRemoteRenames`, which keeps the state itself.
@@ -1609,10 +1621,11 @@ export class DocStore {
     this.oldNames.drop(docId)
     const known = this.state.get(docId)
     if (known) this.state.set(docId, { ...known, path: file.path })
-    if (renamed) this.told({ kind: 'renamed', docId, from, lay, to: file.path })
+    if (renamed) this.told({ kind: 'renamed', docId, from, lay, to: file.path, ...(unseen ? { unseen } : {}) })
   }
 
-  async onDelete(path: string): Promise<void> {
+  /** `unseen`: where the file lay here, for a delete no event told, answered about later (`deleteUnseen`). */
+  async onDelete(path: string, unseen?: string): Promise<void> {
     if (this.stopped) return
     if (!this.ready) {
       // Lost, the note would be pulled back in from the index.
@@ -1638,7 +1651,7 @@ export class DocStore {
       this.state.seenDeleted(docId)
       this.forget(docId)
     })
-    this.told({ kind: 'deleted', docId, path })
+    this.told(unseen === undefined ? { kind: 'deleted', docId, path } : { kind: 'deleted', docId, path: unseen, unseen: true })
     log.info(`${path}: deleted here${foreign ? ', leaving its share' : ''}`)
     // Deleting a note someone else owns only removes it from this vault. The
     // document stays theirs; this account just leaves the share.
