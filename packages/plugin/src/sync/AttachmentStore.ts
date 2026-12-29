@@ -81,9 +81,9 @@ export type AttachmentSyncState = 'synced' | 'unsent' | 'waiting' | 'local' | 'u
 export type LocalFileChange =
   /** `found`: a scan came across it, no event said it was made here - a folder asks before it takes it in. */
   | { kind: 'created'; fileId: string; path: string; found?: boolean }
-  /** `lay`: where it lay here, which for one under a name of its own is not where the index had it; `since` as a note's (`LocalChange`). */
-  | { kind: 'renamed'; fileId: string; from: string; lay: string; to: string; since: number }
-  | { kind: 'deleted'; fileId: string; path: string; since: number }
+  /** `lay`: where it lay here, which for one under a name of its own is not where the index had it (`LocalChange`). */
+  | { kind: 'renamed'; fileId: string; from: string; lay: string; to: string }
+  | { kind: 'deleted'; fileId: string; path: string }
 
 export interface Transfers {
   uploads: number
@@ -1099,12 +1099,11 @@ export class AttachmentStore {
       return
     }
     const from = this.indexedPath(fileId) ?? oldPath
-    const since = this.index.entry(fileId)?.updatedAt ?? 0
     const renamed = this.index.rename(fileId, file.path)
     this.oldNames.drop(fileId)
     const known = this.state.attachment(fileId)
     if (known) this.state.setAttachment(fileId, { ...known, path: file.path })
-    if (renamed) for (const listener of this.fileListeners) listener({ kind: 'renamed', fileId, from, lay, to: file.path, since })
+    if (renamed) for (const listener of this.fileListeners) listener({ kind: 'renamed', fileId, from, lay, to: file.path })
   }
 
   /**
@@ -1142,7 +1141,7 @@ export class AttachmentStore {
     })
     log.info(`${path}: attachment deleted here`)
     if (entry) for (const listener of this.localListeners) listener({ kind: 'deleted', entry })
-    for (const listener of this.fileListeners) listener({ kind: 'deleted', fileId, path, since: entry?.updatedAt ?? 0 })
+    for (const listener of this.fileListeners) listener({ kind: 'deleted', fileId, path })
   }
 
   /** Obsidian may report only the folder; whatever lay in it is deleted too. */
@@ -2058,7 +2057,7 @@ export class AttachmentStore {
     if (!file || file.path === path) {
       const from = entry.path
       this.index.rename(fileId, path)
-      if (file) for (const listener of this.fileListeners) listener({ kind: 'renamed', fileId, from, lay: path, to: path, since: entry.updatedAt })
+      if (file) for (const listener of this.fileListeners) listener({ kind: 'renamed', fileId, from, lay: path, to: path })
       return
     }
     const from = file.path

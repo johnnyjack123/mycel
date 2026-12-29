@@ -49,7 +49,8 @@ ordinary use (0.9.39), **`docs/AUDIT7.md`**; the eighth, the one before 1.0.0 (0
 rounds before 1.0.0 (fixed in 0.9.46), **`docs/AUDIT10.md`**; the eleventh, of 1.0.0 to 1.0.20 and the links of 1.1 before
 1.1.0, with one medium and one low finding (fixed in 1.0.21), **`docs/AUDIT11.md`**; the twelfth, of 1.0.21 to 1.1.12 before 1.2.0
 (fixed in 1.1.13), **`docs/AUDIT12.md`**; the thirteenth, of 1.1.13's fixes, with one medium and three low findings (fixed in
-1.1.14), **`docs/AUDIT13.md`**; the fourteenth, of 1.1.14's, with three medium and three low (fixed in 1.1.15), **`docs/AUDIT14.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
+1.1.14), **`docs/AUDIT13.md`**; the fourteenth, of 1.1.14's, with three medium and three low (fixed in 1.1.15), **`docs/AUDIT14.md`**;
+the fifteenth, of 1.1.15's, with four medium and two low (fixed in 1.1.16), **`docs/AUDIT15.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
 Licence: AGPL-3.0-or-later (`LICENSE.md`, the user, 2026-11-03).
 
 ## Non-negotiable invariants
@@ -232,7 +233,8 @@ someone's notes. Treat them as rules, not preferences.
     against (`setContent`, `setMerged`: `over`) and does nothing once the index names another: written after a wait for the disk
     or the network, it named one it never saw as replaced, and a card drawn in that moment was gone everywhere (1.1.13). A
     share's base and the entry are two maps, and two devices of an account can leave one's entry beside the other's base: an
-    entry that never saw the base's version (`AttachmentIndex.unseen`) is a conflict, not a change made since.
+    entry that never saw the base's version (`AttachmentIndex.unseen`) is a conflict, not a change made since. One that
+    a merge with it left as it was has seen it, and only the base says so (`SharedBase.into`, 1.1.16).
 25. **A text the document already held is an older copy, never an edit.**
     Obsidian saves a bound editor whenever it likes, so its file lags the
     document, and an editor that let go lags it too. When an editor bound again
@@ -290,8 +292,11 @@ someone's notes. Treat them as rules, not preferences.
     takes its own trashing for a delete made here (`trashing`). A folder moving is told by
     where each note lay in it here, not where the folder has it: a note displaced by a name
     taken (`X 2.md`) was taken for one gone elsewhere, and every share ended (0.9.12). The folder itself may lie here under
-    another name than its record's (`Folders.placeHere`, 1.1.15): measured by the record alone, one note deleted in it was the
-    whole folder deleted. And a rollback moves the record before the notes (`Folders.rolledBack`). And a
+    another name than its record's (`Folders.placeHere`): measured by the record alone, one note deleted in it was the
+    whole folder deleted. Where it lies is remembered (`folders.json`, 1.1.16), never told by where its notes lie: one note of
+    it kept in a private folder made that the shared one, and private notes went out. For the same reason nothing takes a
+    folder that held something else for the place one moved to (`othersIn`), and a rollback moves the record, before the
+    notes, only to where the folder was shared then and nothing else lies now (`Folders.rolledBack`). And a
     note moved in on another device of the account is left to that device for `decideMs`
     before this one asks (`checkStrays`): asked on both, it was copied in twice.
 30. **The past is written into the files only while the sync is stopped, and
@@ -1276,7 +1281,7 @@ and each note's history give the plan; a fresh backup on the backup server
 editing as a person would, so every device follows and it can be undone. Afterwards the
 copy goes if the backup holds the same, by hash (`copyIsBackedUp`); otherwise a window
 says it is only on this device. Others' shared notes stay, and so do the files of
-others' shared folders (0.8.10); own shared notes go back for everyone, and an own shared folder as one, its record first (`RollbackPlan.folders`, 1.1.15). A moment before a snapshot's time is out of reach; a
+others' shared folders (0.8.10); own shared notes go back for everyone, and an own shared folder as one, its record first (`RollbackPlan.folders`, 1.1.15) - unless it was not shared then, or something else lies at its old place: it stays, and `leaving` names what leaves it (1.1.16). A moment before a snapshot's time is out of reach; a
 compaction stamps the newest change it folds in. Out of reach is filled from the
 newest backup at or before the moment (0.7.9, `backup/src/restore.ts`, read only
 over the pairing); with the index itself out of reach the whole plan comes from it,
@@ -1330,6 +1335,7 @@ npm run test:audit11   # every attack of the eleventh audit (docs/AUDIT11.md), t
 npm run test:audit12   # every attack of the twelfth audit (docs/AUDIT12.md), the audit before 1.2.0; MYCEL_RESTIC for the backup server's
 npm run test:audit13   # every finding of the thirteenth audit (docs/AUDIT13.md), of 1.1.13's fixes
 npm run test:audit14   # every finding of the fourteenth audit (docs/AUDIT14.md), of 1.1.14's fixes
+npm run test:audit15   # every finding of the fifteenth audit (docs/AUDIT15.md), of 1.1.15's fixes
 npm run test:link      # a note shared through a link (1.1): made, listed, read live by guests built from the page's code, a second link's rotation, revoked, expired, the token's scope, a link nobody recorded, the page's headers; a link that edits, carets both ways with their marks, a reader's forged push refused, an expired link revoked by the owner's other device; a note's pictures; a shared folder through a link: read, edited, notes created and renamed, its picture, the token's reach, revoked, expired, ended with the share; offline: the guest's rooms in fake-indexeddb, opened with no network, typed offline and sent later, a log not the one kept held, an ended link's unsent changes, a folder's note sent unopened, the service worker served; the pictures a print waits for — in-process server
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
                        # restic on the PATH or named by MYCEL_RESTIC (where it lies here: docs/PROGRESS.md)

@@ -71,6 +71,7 @@ const CLEARED_FILE = 'cleared.json'
 const UNSENT_FILE = 'unsent.json'
 const JOINED_FILE = 'joined.json'
 const TOMBSTONES_FILE = 'tombstones.json'
+const FOLDERS_FILE = 'folders.json'
 const BASE_DIR = 'base'
 const SAVE_DEBOUNCE_MS = 1_000
 
@@ -94,6 +95,8 @@ export class StateStore {
   private readonly joins = new Map<string, JoinRecord>()
   /** When this device first saw each deleted note or file (`seenDeleted`). */
   private readonly tombstones = new Map<string, number>()
+  /** Where each shared folder last lay on this device, by its id (`Folders.placeHere`). */
+  private readonly folders = new Map<string, string>()
   private saveTimer: number | null = null
   private writes: Promise<void> = Promise.resolve()
   private closed = false
@@ -113,7 +116,7 @@ export class StateStore {
    * Only while no store is open on it.
    */
   static async forget(adapter: DataAdapter, root: string): Promise<void> {
-    for (const file of [STATE_FILE, ATTACHMENTS_FILE, CLEARED_FILE, UNSENT_FILE, JOINED_FILE, TOMBSTONES_FILE]) {
+    for (const file of [STATE_FILE, ATTACHMENTS_FILE, CLEARED_FILE, UNSENT_FILE, JOINED_FILE, TOMBSTONES_FILE, FOLDERS_FILE]) {
       const path = `${root}/${file}`
       if (await adapter.exists(path)) await adapter.remove(path)
     }
@@ -176,6 +179,16 @@ export class StateStore {
         log.error(`the local state file ${TOMBSTONES_FILE} is unreadable, starting fresh`, error)
       }
     }
+    const folders = this.path(FOLDERS_FILE)
+    if (await this.adapter.exists(folders)) {
+      try {
+        const parsed = JSON.parse(await this.adapter.read(folders)) as Record<string, unknown>
+        for (const [id, path] of Object.entries(parsed)) if (typeof path === 'string') this.folders.set(id, path)
+      } catch (error) {
+        // Unread, a shared folder under another name here counts as not here: nothing follows it, nothing of it ends.
+        log.error(`the local state file ${FOLDERS_FILE} is unreadable, starting fresh`, error)
+      }
+    }
     const joined = this.path(JOINED_FILE)
     if (await this.adapter.exists(joined)) {
       try {
@@ -223,6 +236,23 @@ export class StateStore {
   /** A note or file purged, or back: its first sight no longer matters. */
   forgetDeleted(id: string): void {
     if (this.tombstones.delete(id)) this.scheduleSave()
+  }
+
+  folderPlace(folderId: string): string | undefined {
+    return this.folders.get(folderId)
+  }
+
+  /** Undefined: it lies nowhere here any more. */
+  setFolderPlace(folderId: string, path: string | undefined): void {
+    if (this.folders.get(folderId) === path) return
+    if (path === undefined) this.folders.delete(folderId)
+    else this.folders.set(folderId, path)
+    this.scheduleSave()
+  }
+
+  /** Lets go of the places of every other folder: their share ended. */
+  keepFolderPlaces(live: Set<string>): void {
+    for (const folderId of Array.from(this.folders.keys())) if (!live.has(folderId)) this.setFolderPlace(folderId, undefined)
   }
 
   isUnsent(docId: string): boolean {
@@ -353,6 +383,7 @@ export class StateStore {
         await this.adapter.write(this.path(CLEARED_FILE), JSON.stringify(Array.from(this.cleared)))
         await this.adapter.write(this.path(UNSENT_FILE), JSON.stringify(Array.from(this.unsent)))
         await this.adapter.write(this.path(TOMBSTONES_FILE), JSON.stringify(Object.fromEntries(this.tombstones)))
+        await this.adapter.write(this.path(FOLDERS_FILE), JSON.stringify(Object.fromEntries(this.folders)))
       })
       .catch((error) => {
         log.error('writing the local state failed', error)

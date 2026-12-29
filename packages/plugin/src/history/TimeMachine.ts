@@ -702,6 +702,19 @@ export class TimeMachineSession {
     return file ? new Uint8Array(await this.options.vault.readBinary(file)) : null
   }
 
+  /**
+   * The same, null too for one that cannot be read just now - another program holds it for itself alone. Thrown on, it
+   * ended the whole moment, and the notes showed the present under the past's time (audit 15, L1).
+   */
+  private async readNow(path: string): Promise<Uint8Array | null> {
+    try {
+      return await this.currentBytes(path)
+    } catch (error) {
+      log.warn(`${path}: could not be read on this device`, error)
+      return null
+    }
+  }
+
   private async currentText(path: string): Promise<string | null> {
     const data = await this.currentBytes(path)
     return data === null ? null : fromUtf8(data)
@@ -727,6 +740,8 @@ export class TimeMachineSession {
     if (!text) {
       text = this.currentText(pathNow)
       this.nowTexts.set(pathNow, text)
+      // Asked again: what holds the file lets go of it.
+      text.catch(() => this.nowTexts.delete(pathNow))
     }
     return text
   }
@@ -829,11 +844,11 @@ export class TimeMachineSession {
       const then = targets.get(path) as Target
       // Moved: what it holds now stands in until its content then is read; a note only back from the trash waits empty.
       const from = then.id ? this.nowById.get(then.id) : undefined
+      const here = from && (then.kind === 'note' || this.nowByPath.get(from)?.hash === then.hash) ? await this.readNow(from) : null
       if (then.kind === 'note') {
-        await this.put(path, from ? ((await this.currentText(from)) ?? '') : '')
-      } else if (from && this.nowByPath.get(from)?.hash === then.hash) {
-        const data = await this.currentBytes(from)
-        if (data) await this.put(path, data)
+        await this.put(path, here ? fromUtf8(here) : '')
+      } else if (here) {
+        await this.put(path, here)
         const queued = queue.indexOf(path)
         if (queued >= 0) queue.splice(queued, 1)
       } else if (then.size > BACKGROUND_FILE_MAX) {
@@ -911,7 +926,8 @@ export class TimeMachineSession {
       const then = await this.pastText(position, target.id, target.named ?? path)
       if ('missing' in then) return { skip: then.missing }
       const current = await this.fileBytes(path)
-      const now = pathNow ? await this.currentText(pathNow) : null
+      const here = pathNow ? await this.readNow(pathNow) : null
+      const now = here ? fromUtf8(here) : null
       return {
         data: current !== null && fromUtf8(current) === then.text ? undefined : then.text,
         mtime: then.mtime,

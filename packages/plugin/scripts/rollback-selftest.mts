@@ -469,16 +469,28 @@ try {
     const undo = await A1.rollback.plan(started)
     check(JSON.stringify(undo.folders.map(({ from, to }) => [from, to])) === '[["Band","Group"]]', 'folder: the rollback undone moves it once more', undo.folders)
     const before = await A1.rollback.plan(unshared)
-    check(JSON.stringify(before.folders.map(({ from, to }) => [from, to])) === '[["Band","Crew"]]', 'folder: back to before it was shared, it goes where its notes were', before.folders)
-    const undone = await A1.rollback.apply(before, { backups: [ok] })
-    await delay(2_500)
-    check(undone.problems.length === 0 && place(A1) === 'Crew' && theirs('Shared/Band/Hub.md') && theirs('Shared/Band/Log.md'), 'folder: and stays shared there', { problems: undone.problems, place: place(A1), b: B.vault.paths() })
+    check(
+      before.folders.length === 0 && before.leaving.includes('Band/Hub.md') && before.leaving.includes('Band/Log.md'),
+      'folder: back to before it was shared, it goes nowhere, and its notes leaving it are named',
+      { folders: before.folders, leaving: before.leaving }
+    )
 
+    // A private folder at its old place would be a shared one from then on (audit 15, M3).
+    await A1.vault.renameFolder('Band', 'Quartet')
+    await delay(1_000)
+    await A1.vault.userCreate('Band/Mine.md', 'mine alone\n')
+    await delay(1_000)
+    const over = await A1.rollback.plan(then, 'Quartet')
+    check(over.folders.length === 0 && over.leaving.includes('Quartet/Hub.md'), 'folder: nor does it go onto a private one made at its old place', { folders: over.folders, leaving: over.leaving })
+    const whole = await A1.rollback.plan(then)
+    check(JSON.stringify(whole.folders.map(({ from, to }) => [from, to])) === '[["Quartet","Band"]]', 'folder: unless what is private there goes with the rollback', whole.folders)
+
+    await A1.vault.trash(A1.vault.file('Band/Mine.md'))
     await A1.vault.userCreate('Band/Other.md', 'another band\n')
     await A1.folders?.share('Band', B.accountId, 'write', false)
     check(await eventually(() => B.vault.paths().some((path) => path.endsWith('/Other.md')), 15_000), 'folder: another one shared, where it was once', B.vault.paths())
-    const clash = await A1.rollback.plan(then, 'Crew')
-    check(clash.folders.length === 0 && clash.leaving.includes('Crew/Hub.md'), 'folder: two never go to one place: it stays, and its notes leaving it are named', { folders: clash.folders, leaving: clash.leaving })
+    const clash = await A1.rollback.plan(then, 'Quartet')
+    check(clash.folders.length === 0 && clash.leaving.includes('Quartet/Hub.md'), 'folder: two never go to one place: it stays, and its notes leaving it are named', { folders: clash.folders, leaving: clash.leaving })
     A1.rollbackClockMarginMs = undefined
   }
 

@@ -1,4 +1,4 @@
-import { TFile, type App } from 'obsidian'
+import { TFile, TFolder, type App } from 'obsidian'
 import { Notice } from '../notices.js'
 import * as Y from 'yjs'
 import {
@@ -67,12 +67,9 @@ export type LocalChange =
    * brought by a device meeting the vault. A folder asks before it takes it in (audit 3, H4).
    */
   | { kind: 'created'; docId: string; path: string; found?: boolean }
-  /**
-   * `from`: where the index had it; `lay`: where it lay here, which differs under a name of its own here (`KeptNames`).
-   * `since`: when the index took it there - the change made here says its own time by now.
-   */
-  | { kind: 'renamed'; docId: string; from: string; lay: string; to: string; since: number }
-  | { kind: 'deleted'; docId: string; path: string; since: number }
+  /** `from`: where the index had it; `lay`: where it lay here, which differs under a name of its own here (`KeptNames`). */
+  | { kind: 'renamed'; docId: string; from: string; lay: string; to: string }
+  | { kind: 'deleted'; docId: string; path: string }
 
 export type NoteSyncState = 'synced' | 'unsent' | 'waiting' | 'held' | 'untracked'
 
@@ -915,9 +912,23 @@ export class DocStore {
     return entries.at(-1)?.authorTs ?? null
   }
 
-  /** A folder and those above it, for a place a note is put at. */
-  makeFolder(path: string): Promise<void> {
-    return this.ensureFolder(path)
+  /** A folder and those above it, for a place a note is put at. False: it is not there - a name this device cannot give, say. */
+  async makeFolder(path: string): Promise<boolean> {
+    await this.ensureFolder(path)
+    return this.app.vault.getAbstractFileByPath(path) instanceof TFolder
+  }
+
+  /** Where a shared folder last lay on this device; undefined for one that never did. */
+  folderPlace(folderId: string): string | undefined {
+    return this.state.folderPlace(folderId)
+  }
+
+  setFolderPlace(folderId: string, path: string | undefined): void {
+    this.state.setFolderPlace(folderId, path)
+  }
+
+  keepFolderPlaces(live: Set<string>): void {
+    this.state.keepFolderPlaces(live)
   }
 
   // --- moves nobody saw (`Moves`, docs/MOVES.md) ------------------------------------
@@ -1594,12 +1605,11 @@ export class DocStore {
     // The identity is the document, not the path, so a rename is a rename -
     // not a delete plus a new note that has lost its history.
     const from = this.index.pathFor(docId) ?? oldPath
-    const since = this.index.entry(docId)?.updatedAt ?? 0
     const renamed = this.index.rename(docId, file.path)
     this.oldNames.drop(docId)
     const known = this.state.get(docId)
     if (known) this.state.set(docId, { ...known, path: file.path })
-    if (renamed) this.told({ kind: 'renamed', docId, from, lay, to: file.path, since })
+    if (renamed) this.told({ kind: 'renamed', docId, from, lay, to: file.path })
   }
 
   async onDelete(path: string): Promise<void> {
@@ -1616,7 +1626,6 @@ export class DocStore {
     const docId = this.idAt(path)
     if (!docId) return
     const foreign = Boolean(this.index.entry(docId)?.owner)
-    const since = this.index.entry(docId)?.updatedAt ?? 0
     await this.withLock(docId, async () => {
       const handle = this.handles.get(docId)
       if (handle) {
@@ -1629,7 +1638,7 @@ export class DocStore {
       this.state.seenDeleted(docId)
       this.forget(docId)
     })
-    this.told({ kind: 'deleted', docId, path, since })
+    this.told({ kind: 'deleted', docId, path })
     log.info(`${path}: deleted here${foreign ? ', leaving its share' : ''}`)
     // Deleting a note someone else owns only removes it from this vault. The
     // document stays theirs; this account just leaves the share.
@@ -2314,10 +2323,9 @@ export class DocStore {
     if (!indexed || indexed === path) return
     const file = this.fileFor(docId)
     if (!file || file.path === path) {
-      const since = this.index.entry(docId)?.updatedAt ?? 0
       this.index.rename(docId, path)
       // Back to the name it kept here: no file moves, but its shared folder hears of it as of any move.
-      if (file) this.told({ kind: 'renamed', docId, from: indexed, lay: path, to: path, since })
+      if (file) this.told({ kind: 'renamed', docId, from: indexed, lay: path, to: path })
       return
     }
     const from = file.path

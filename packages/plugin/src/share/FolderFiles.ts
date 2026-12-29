@@ -260,12 +260,15 @@ export class FolderFiles {
     if (this.declined(folderId, file)) return
     // With the version the folder's replaced, as its writer said - what a canvas both changed is merged against -, and
     // when it is this vault's own, the version it replaced in turn, which a write lost later brings back (1.1.6).
-    const agreed = (): SharedBase => {
+    // `into`: this vault's version that came of merging the folder's into it.
+    const agreed = (into?: string): SharedBase => {
       const current = this.attachments.folderBase(folderId, file)
       const again = current?.hash === listed.hash
       const agreed: SharedBase = { hash: listed.hash, path: listed.path }
       if (again && current.prev !== undefined) agreed.prev = current.prev
       if (typeof listed.prev === 'string') agreed.parent = listed.prev
+      const merged = into ?? (again ? current.into : undefined)
+      if (merged !== undefined) agreed.into = merged
       const holds = versionsHeld(listed.prev, listed.holds, again ? current.holds : undefined).filter((held) => held !== listed.hash)
       if (holds.length > 0) agreed.holds = holds
       return withWrite(agreed, fi.fileWrite(file))
@@ -299,7 +302,7 @@ export class FolderFiles {
       this.attachments.renameFromFolder(local.fileId, joinPath(mount, listed.path))
     }
     const now = this.attachments.entryOf(local.fileId) as AttachmentEntry
-    const agree = (): void => this.attachments.setFolderBase(folderId, file, agreed())
+    const agree = (into?: string): void => this.attachments.setFolderBase(folderId, file, agreed(into))
     const had = this.attachments.hadBefore(local.fileId, listed.hash) || (base?.holds ?? []).includes(listed.hash)
     const unseen = this.attachments.unseen(local.fileId, base)
     const next = versionStep(now.hash, base, listed, had, unseen !== null)
@@ -335,7 +338,7 @@ export class FolderFiles {
         if (merged?.kind === 'moved') return
         if (merged?.kind === 'merged') {
           log.info(`${now.path}: merged ${write ? 'by a writer' : 'by a reader'} - ${versionsText(now.hash, base, listed, had)}`)
-          agree()
+          agree(merged.hash)
           if (write && merged.hash !== listed.hash) await this.publish(folderId, fi, local.fileId, listed.path, listed.hash, now.hash)
           if (merged.conflicts > 0) {
             new Notice(`${listed.path} was changed here and in the shared folder ${baseName(mount)}, and the changes are merged. ${mergedCards(merged.conflicts)}`, 12_000)

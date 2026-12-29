@@ -673,6 +673,7 @@ export class SyncSession {
   }
 
   created(file: TAbstractFile): void {
+    if (file instanceof TFolder) this.folders?.onFolderMade(file.path)
     if (!(file instanceof TFile)) return
     // Its event is carried out: never taken for where a note went unseen (`Moves`). A change of a file is no such sign.
     this.moves?.saw(file.path)

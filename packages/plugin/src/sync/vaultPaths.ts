@@ -42,9 +42,10 @@ export function vaultHolds(vault: Vault, path: string, except?: string): boolean
 /**
  * What a folder is called elsewhere, told by what lies in it: of each pair the first path is below `folder`, the second
  * is the same note's or file's on the other side, and the folder is as many steps up from both. What most of them say,
- * `folder` itself when as many say that; undefined when none is in it.
+ * `folder` itself when as many say that; undefined when none is in it. A guess, good enough to name what is shown or
+ * locked - never to say where a shared folder is: private notes went out by that (audit 15, M2, M3).
  */
-export function folderElsewhere(folder: string, pairs: Iterable<readonly [string, string]>): { path: string; count: number } | undefined {
+function folderElsewhere(folder: string, pairs: Iterable<readonly [string, string]>): string | undefined {
   const names = new Map<string, number>()
   for (const [path, other] of pairs) {
     if (!path.startsWith(`${folder}/`)) continue
@@ -54,7 +55,7 @@ export function folderElsewhere(folder: string, pairs: Iterable<readonly [string
   }
   let best: { path: string; count: number } | undefined
   for (const [path, count] of names) if (!best || count > best.count || (count === best.count && path === folder)) best = { path, count }
-  return best
+  return best?.path
 }
 
 /** The notes and files of the vault by the index, and where each lies on this device - elsewhere when this one could not give it its name. */
@@ -68,7 +69,7 @@ type Scope = { kind: 'vault' } | { kind: 'folder'; path: string } | { kind: 'not
 
 function scopeBy<T extends Scope>(scope: T, pairs: Array<readonly [string, string]>): T {
   if (scope.kind === 'vault') return scope
-  const path = scope.kind === 'note' ? pairs.find(([from]) => from === scope.path)?.[1] : folderElsewhere(scope.path, pairs)?.path
+  const path = scope.kind === 'note' ? pairs.find(([from]) => from === scope.path)?.[1] : folderElsewhere(scope.path, pairs)
   return path === undefined ? scope : { ...scope, path }
 }
 

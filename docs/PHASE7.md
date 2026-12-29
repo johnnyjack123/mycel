@@ -394,7 +394,8 @@ folderKey[f] ── HKDF "ids"                 ──► the key new notes and f
   someone else's stays. A rollback that would move a note out of one's shared folder ends
   its share as a move by hand would, and the plan says so before it runs. The folder itself
   goes back as one, its record before its notes, and stays shared (1.1.15; before, its notes
-  went one by one, and every share in it ended).
+  went one by one, and every share in it ended) - to where it was shared then, and only when
+  nothing else lies there by now (1.1.16). Otherwise it stays, and its notes leave it.
 - **Presence:** every note of a shared folder is `shared`; carets as in a shared note.
 - **Exclusions:** the owner's decide what is in the folder. A member's keep a note of it out
   of their vault only - not pulled, like any excluded note.
