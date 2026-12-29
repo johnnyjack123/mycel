@@ -403,9 +403,10 @@ export class Sharing {
           await this.store.whenSent(docId, this.options.syncTimeoutMs)
           const raw = await this.keys.noteKeyUnder(docId, epoch, null)
           if (!raw) throw new Error('The key of the note is not here.')
-          const state = await this.keys.packAsOwner(room, epoch, Date.now(), Y.encodeStateAsUpdate(handle.doc))
+          const { uptoSeq, update } = handle.startingState()
+          const state = await this.keys.packAsOwner(room, epoch, Date.now(), update)
           const snapshot = await encrypt(await aesKey(raw), state, snapshotAad(room, epoch))
-          rotation.snapshot = { uptoSeq: handle.lastSeq, data: toBase64(snapshot) }
+          rotation.snapshot = { uptoSeq, data: toBase64(snapshot) }
           await this.api.makeLink({ room, linkId: record.linkId, role, expires, access, bundle, rotation })
           this.keys.moved(room, epoch)
           break
@@ -776,9 +777,10 @@ export class Sharing {
           const raw = await this.keys.noteKeyUnder(docId, epoch, tie)
           if (!raw) throw new Error('The key of the shared folder is not here yet.')
           const key = await aesKey(raw)
-          const state = await this.keys.packAsOwner(room, epoch, Date.now(), Y.encodeStateAsUpdate(handle.doc))
+          const { uptoSeq, update } = handle.startingState()
+          const state = await this.keys.packAsOwner(room, epoch, Date.now(), update)
           const snapshot = await encrypt(key, state, snapshotAad(room, epoch))
-          const rotation: Rotation = { epoch, keys: rotationKeys, snapshot: { uptoSeq: handle.lastSeq, data: toBase64(snapshot) } }
+          const rotation: Rotation = { epoch, keys: rotationKeys, snapshot: { uptoSeq, data: toBase64(snapshot) } }
           if (tie) rotation.folderEpoch = tie.epoch
           await this.api.share({ docId, account, role, withHistory: false, keys: {}, title, rotation })
           this.keys.moved(room, epoch)

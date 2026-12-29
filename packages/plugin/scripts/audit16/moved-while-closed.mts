@@ -11,6 +11,8 @@
 //  2. answered after a note was made in "Crew";
 //  3. "Team" on the Windows computer, "Team?" everywhere else, renamed "Crew" while closed, answered at once.
 //
+// Since 1.1.18 the window asks about the folder itself first.
+//
 //   cd packages/plugin && npx tsx --tsconfig scripts/tsconfig.json scripts/audit16/moved-while-closed.mts [1-3]
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -88,7 +90,11 @@ async function round(name: string, options: { note?: boolean; kept?: boolean }):
       await delay(1_500)
     }
     const moves = windows.sync!.moves!
-    console.log(`      asked about: ${moves.waiting.map(({ path }) => path).join(', ')}`)
+    console.log(`      asked about: ${[...(moves.folders ?? []), ...moves.waiting].map(({ path }) => path).join(', ')}`)
+    for (const question of moves.folders ?? []) {
+      const [candidate] = question.candidates
+      if (candidate) await moves.answerFolder(question, { kind: 'moved', to: candidate.path, keep: 'here' })
+    }
     for (const question of moves.waiting) {
       const [candidate] = question.candidates
       if (candidate) await moves.answer(question, { kind: 'moved', to: candidate.path, keep: 'here' })

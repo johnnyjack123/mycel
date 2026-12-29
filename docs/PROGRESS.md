@@ -1,15 +1,16 @@
 # Progress
 
-_Last updated: 2026-12-29 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
+_Last updated: 2026-12-30 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
 1.0.0 was released on 2026-12-05, 1.0.1 for the community directory's review. 0.9 - hardening and the security audits -
 was built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found
-from now on are fixed as they come (the user). Current version: **1.1.17**; released: **1.1.1**, the
+from now on are fixed as they come (the user). Current version: **1.1.18**; released: **1.1.1**, the
 same day as 1.1.0, whose two errors in the directory's review had taken the plugin out of it. A release is made from a
 minor version alone (the user, 2026-12-06; 1.1.1 their exception): the next is 1.2.0. Its audit, the twelfth, is
 done and its findings fixed in 1.1.13 (`docs/AUDIT12.md`); the thirteenth, of those fixes, found one medium and three low
 (fixed in 1.1.14, `docs/AUDIT13.md`), the fourteenth, of 1.1.14, three medium and three low (fixed in 1.1.15,
 `docs/AUDIT14.md`), the fifteenth, of 1.1.15, four medium and two low (fixed in 1.1.16, `docs/AUDIT15.md`), the sixteenth,
-of 1.1.16, three medium and two low (fixed in 1.1.17, `docs/AUDIT16.md`). A narrow one of 1.1.17 follows (`audit-16..HEAD`), then the directory's preview scan of the release branch, which the user runs._
+of 1.1.16, three medium and two low (fixed in 1.1.17, `docs/AUDIT16.md`), the seventeenth, of 1.1.17,
+four medium and four low (fixed in 1.1.18, `docs/AUDIT17.md`). A narrow one of 1.1.18 follows (`audit-17..HEAD`), then the directory's preview scan of the release branch, which the user runs._
 
 ## Where we are
 
@@ -26,7 +27,7 @@ forks, trash, surviving the server), `docs/PHASE4.md` (attachments), `docs/PHASE
 codes, 2FA), `docs/PHASE6.md` (the backup server), `docs/PHASE7.md` (shared folders),
 `docs/TIMEMACHINE.md` (the Time Machine), `docs/PHASE8.md` (0.9), `docs/PHASE9.md` (1.1: sharing through a link),
 `docs/MOVES.md` (moves nobody saw), `docs/SERVERBACKUP.md` (the whole server backed up). The audits are in
-`docs/AUDIT.md` to `docs/AUDIT16.md` (`audit-16` the last, before 1.2.0); how the next one is briefed, `docs/AUDIT-BRIEF.md`. Running them: `docs/SERVER.md`, `docs/BACKUP.md`. Every version and how its
+`docs/AUDIT.md` to `docs/AUDIT17.md` (`audit-17` the last, before 1.2.0); how the next one is briefed, `docs/AUDIT-BRIEF.md`. Running them: `docs/SERVER.md`, `docs/BACKUP.md`. Every version and how its
 fixes were verified: `docs/CHANGELOG.md`.
 
 ### How 1.0.0 came about: the device run
@@ -200,6 +201,8 @@ What only a device can show (CLAUDE.md, Testing) and nobody has tried yet, newes
 The user tries 1.0.6 to 1.0.8 on a temporary server of the newest image (`edge`) first, never their productive one
 (2026-12-09). Their productive devices run only the release from the community directory (2026-12-10): 1.0.9 and the
 stages of 1.1 are tried together, before the audit before 1.1.0, so 1.1.0 brings the fixes out soon.
+- **1.1.18:** a shared folder moved in the explorer while Mycel is paused: the window's card about the folder, and *It is here
+  now*, on a computer and on a phone.
 - **1.1.12** (two cards moved at once and the renamed note: confirmed 2026-12-29)**:** whether the open canvas jumps, or
   drops a card being written in, when the other device's version is read into it. One card moved on two devices while
   both are offline: the later move stays, whichever comes back first.

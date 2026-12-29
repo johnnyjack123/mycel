@@ -8,6 +8,21 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.18** (2026-12-30, branch `fix/audit-17`) - **The seventeenth audit's findings, fixed** (`docs/AUDIT17.md`: four medium, four
+  low; it read the fixes of 1.1.17). All of them are as old as 1.1.1.
+  - **Someone a note or folder is shared with, without its history or through a link, could miss a change for good** (M4), and
+    everything built on it, when another device sent it in the moment of sharing - for a folder, Mycel itself did. Nothing said
+    so. **A share made before that lacks something is not mended by this version:** end it and share anew.
+  - **A shared folder gone from its place while Obsidian was closed is asked about once, as a whole** (the user's decision,
+    `docs/MOVES.md`, M9): where it is now, put back, deleted, brought back, or each note by itself. Until 1.1.17 that was
+    concluded from the answers about its notes, and in some orders every note left its share (M1), the whole share ended (M2),
+    or two shared folders became one (M3).
+  - **A member is asked too** when their copy of a shared folder moved (L3), and a picture in someone else's folder no longer
+    offers *Deleted*, which left the whole folder.
+  - **A note deleted in a folder shared a moment ago came back on every device** (L4). A folder's first change also reaches the
+    account's other devices at once now, not up to five seconds later.
+  - **Checked by** the audit's scripts (`test:audit17`, each failing on 1.1.17) and new checks in `test:moves` ("shared folder")
+    and `test:sync` (the folder's card).
 - **1.1.17** (2026-12-29, branch `fix/audit-16`) - **The sixteenth audit's findings, fixed** (`docs/AUDIT16.md`: three medium, two
   low; it read the fixes of 1.1.16). All concern when a shared folder counts as moved or deleted. No text was lost by any of them.
   - **A private folder begun in the empty one a shared folder left behind** was marked as shared there, and renamed it was the shared

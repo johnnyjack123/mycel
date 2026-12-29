@@ -498,7 +498,7 @@ export default class MycelPlugin extends Plugin {
     this.register(
       notices.handle('moves', async () => {
         const moves = this.sync?.moves
-        if (moves && moves.waiting.length > 0) this.showMoves(moves)
+        if (moves && moves.held > 0) this.showMoves(moves)
         else new Notice('Mycel: nothing moved or deleted waits for you any more.')
       })
     )
@@ -591,7 +591,7 @@ export default class MycelPlugin extends Plugin {
       name: 'Moved or deleted while not syncing…',
       checkCallback: (checking) => {
         const moves = this.sync?.moves
-        if (!moves || moves.waiting.length === 0) return false
+        if (!moves || moves.held === 0) return false
         if (!checking) this.showMoves(moves)
         return true
       }
@@ -3076,14 +3076,6 @@ export default class MycelPlugin extends Plugin {
         return
       case 'folder-deleted':
         new Notice(`The shared folder "${name(news.path)}" was deleted here, so it is no longer shared. ${people(news.people)} keep${news.people.length === 1 ? 's' : ''} a copy.`, 12_000)
-        return
-      case 'not-followed':
-        new Notice(
-          news.to === null
-            ? `The shared folder "${name(news.folderPath)}" is gone here, and its notes lie in several folders. They stay shared, but a note you add next to them is not. Moved back into a folder "${news.folderPath}", they are the shared folder again.`
-            : `The notes of the shared folder "${name(news.folderPath)}" lie in "${news.to}" now, together with others. They stay shared, but "${news.to}" is not: a note you add there reaches nobody. To make it the shared folder, rename it to "${news.folderPath}" and back.`,
-          20_000
-        )
         return
       case 'linked':
         new Notice(

@@ -1,7 +1,7 @@
 import { App, ButtonComponent, Modal, Setting, setIcon } from 'obsidian'
 import { busy } from '../busy.js'
 import { alignVersions, lineChanges, lineText } from '../sync/align.js'
-import { ALIKE_LOW, type MoveAnswer, type MoveCandidate, type MoveOutcome, type MoveQuestion, type Moves } from '../sync/Moves.js'
+import { ALIKE_LOW, type FolderAnswer, type FolderQuestion, type MoveAnswer, type MoveCandidate, type MoveOutcome, type MoveQuestion, type Moves } from '../sync/Moves.js'
 import { log } from '../log.js'
 import { formatSize, imageType, imageUrl } from './media.js'
 import { marked } from './ReviewModal.js'
@@ -9,7 +9,8 @@ import { alikeText, changedText } from './when.js'
 import { destructive } from '../buttons.js'
 
 // The window asking about moves nobody saw (docs/MOVES.md): one card per note or file gone from its place here, each file
-// of its name found elsewhere beside it, and what the person says carried out at once and confirmed in its card.
+// of its name found elsewhere beside it, and what the person says carried out at once and confirmed in its card. A shared
+// folder gone as a whole has one card, before and instead of its notes' (M9).
 
 /** A candidate as good as certain to be the one: the only one, and at least half alike (M3). */
 export function single(question: MoveQuestion): MoveCandidate | null {
@@ -164,6 +165,7 @@ export class MovesModal extends Modal {
   private readonly outcomes = new Map<string, MoveOutcome>()
   /** Every question shown since it opened: answered ones keep their card, saying what was done. */
   private shown: MoveQuestion[] = []
+  private shownFolders: FolderQuestion[] = []
   private bulkEl: HTMLElement | null = null
   private footEl: HTMLElement | null = null
 
@@ -178,17 +180,17 @@ export class MovesModal extends Modal {
 
   onOpen(): void {
     this.modalEl.addClass('mycel-moves-modal')
-    this.shown = this.moves.waiting
-    this.render()
+    this.refresh()
   }
 
   onClose(): void {
     this.contentEl.empty()
-    this.closed(this.moves.waiting.length)
+    this.closed(this.moves.held)
   }
 
-  /** Questions found since it opened - another start - join the list. */
+  /** Questions found since it opened - another start, or a folder answered about whose notes are asked about now - join the list. */
   refresh(): void {
+    for (const folder of this.moves.folders) if (!this.shownFolders.some((q) => q.folderId === folder.folderId)) this.shownFolders.push(folder)
     for (const question of this.moves.waiting) if (!this.shown.some((q) => q.id === question.id)) this.shown.push(question)
     this.render()
   }
@@ -196,15 +198,19 @@ export class MovesModal extends Modal {
   private render(): void {
     const { contentEl } = this
     contentEl.empty()
-    const moved = this.shown.some((q) => q.candidates.length > 0)
-    const gone = this.shown.some((q) => q.candidates.length === 0)
+    const all = [...this.shownFolders, ...this.shown]
+    const moved = all.some((q) => q.candidates.length > 0)
+    const gone = all.some((q) => q.candidates.length === 0)
+    const one = all.length === 1
+    const what = this.shownFolders.length > 0 ? (one ? 'This shared folder is' : 'These folders, notes and files are') : one ? 'This note or file is' : 'These notes and files are'
     this.titleEl.setText(moved && gone ? 'Moved or deleted while Mycel was not running?' : moved ? 'Moved while Mycel was not running?' : 'Deleted while Mycel was not running?')
     contentEl.createEl('p', {
-      text: `${this.shown.length === 1 ? 'This note or file is' : 'These notes and files are'} no longer where the server has ${this.shown.length === 1 ? 'it' : 'them'}, and Mycel did not see ${this.shown.length === 1 ? 'it' : 'them'} move or go - it was not running at the time. Until you decide, nothing of ${this.shown.length === 1 ? 'it' : 'them'} syncs: neither brought back nor uploaded. Everything else syncs as usual.`
+      text: `${what} no longer where the server has ${one ? 'it' : 'them'}, and Mycel did not see ${one ? 'it' : 'them'} move or go - it was not running at the time. Until you decide, nothing of ${one ? 'it' : 'them'} syncs: neither brought back nor uploaded. Everything else syncs as usual.`
     })
     this.bulkEl = contentEl.createDiv({ cls: 'mycel-moves-bulk' })
     this.renderBulk()
     const list = contentEl.createDiv({ cls: 'mycel-moves-list' })
+    for (const folder of this.shownFolders) this.renderFolder(list.createDiv({ cls: 'mycel-moves-card' }), folder)
     for (const question of this.shown) this.renderCard(list.createDiv({ cls: 'mycel-moves-card' }), question)
     this.footEl = contentEl.createDiv()
     this.renderFoot()
@@ -239,7 +245,7 @@ export class MovesModal extends Modal {
     const el = this.footEl
     if (!el) return
     el.empty()
-    const open = this.moves.waiting.length
+    const open = this.moves.waiting.length + this.moves.folders.length
     if (open === 0) {
       el.createEl('p', { cls: 'mycel-moves-done', text: 'All decided.' })
       new Setting(el).addButton((button) =>
@@ -254,6 +260,70 @@ export class MovesModal extends Modal {
       .setName('Decide later')
       .setDesc(`${open === 1 ? 'It stays' : `The ${open} left stay`} as they are, and nothing of them syncs, until you decide. The notification center or the command "Mycel: Moved or deleted while not syncing…" brings this back; so does the next start.`)
       .addButton((button) => button.setButtonText('Later').onClick(() => this.close()))
+  }
+
+  /** A shared folder gone as a whole: where it is, asked once. */
+  private renderFolder(card: HTMLElement, question: FolderQuestion): void {
+    const { path, count, foreign, candidates } = question
+    const outcome = this.outcomes.get(question.folderId)
+    const head = card.createDiv({ cls: 'mycel-moves-head' })
+    setIcon(head.createSpan({ cls: 'mycel-moves-icon' }), 'folder')
+    head.createSpan({ cls: 'mycel-moves-path', text: path })
+    card.createDiv({
+      cls: 'mycel-moves-meta',
+      text: `${foreign ? 'A folder shared with you' : 'A folder you share'} · ${count === 1 ? 'one note or file' : `${count} notes and files`}`
+    })
+    if (outcome) card.createDiv({ cls: `mycel-moves-outcome ${outcome.ok ? 'is-ok' : 'is-failed'}`, text: outcome.text })
+    if (!this.moves.folders.includes(question)) return
+
+    const answer = (button: ButtonComponent, given: FolderAnswer): void => {
+      void busy(button, async () => {
+        this.outcomes.set(question.folderId, await this.moves.answerFolder(question, given))
+        // Its notes left to be asked about have cards from now on.
+        this.refresh()
+      })
+    }
+
+    card.createEl('p', {
+      cls: 'mycel-moves-text',
+      text:
+        candidates.length === 0
+          ? 'The shared folder is gone from this vault, and nothing of it was found elsewhere. Deleted while Mycel was not running, most likely.'
+          : 'Nothing of the shared folder is left at its place. Where is it now?'
+    })
+    for (const candidate of candidates) {
+      const row = card.createDiv({ cls: 'mycel-moves-candidate' })
+      const what = row.createDiv({ cls: 'mycel-moves-candidate-what' })
+      what.createDiv({ cls: 'mycel-moves-path', text: candidate.path })
+      const meta = what.createDiv({ cls: 'mycel-moves-meta' })
+      const found = candidate.found.size
+      meta.appendText(found === count ? 'Everything of it was found here' : `${found} of ${count} notes and files of it were found here`)
+      if (candidate.others > 0) {
+        what.createDiv({
+          cls: 'mycel-moves-low mycel-moves-others',
+          text: `It also holds ${candidate.others === 1 ? 'one note or file that is' : `${candidate.others} notes and files that are`} not shared. Chosen as the shared folder, what you add here later is shared, and you are asked about each of these.`
+        })
+      }
+      const buttons = row.createDiv({ cls: 'mycel-moves-buttons' })
+      const here = new ButtonComponent(buttons)
+        .setButtonText('It is here now')
+        .setTooltip(`"${candidate.path}" is the shared folder from now on, on all your devices`)
+      here.onClick(() => answer(here, { kind: 'moved', to: candidate.path, keep: 'here' }))
+      const back = new ButtonComponent(buttons).setButtonText('Put it back').setTooltip(`Its notes and files go back to ${path} on this device`)
+      back.onClick(() => answer(back, { kind: 'moved', to: candidate.path, keep: 'server' }))
+    }
+    if (candidates.length > 0) card.createEl('p', { cls: 'mycel-moves-text setting-item-description', text: 'None of these? Then it was:' })
+    const rest = card.createDiv({ cls: 'mycel-moves-buttons' })
+    const deleted = destructive(new ButtonComponent(rest).setButtonText(foreign ? 'Deleted - leave the share' : 'Deleted - end the share')).setTooltip(
+      foreign ? 'You leave the shared folder. It stays as it is for everyone else' : 'Deleted on all your devices, and no longer shared. Everyone in it keeps a copy'
+    )
+    deleted.onClick(() => answer(deleted, { kind: 'deleted' }))
+    const back = new ButtonComponent(rest).setButtonText('Bring it back').setTooltip(`Back at ${path} on this device, from the server`)
+    back.onClick(() => answer(back, { kind: 'back' }))
+    const apart = new ButtonComponent(rest)
+      .setButtonText('Ask about each note')
+      .setTooltip(`The shared folder stays at ${path}, and you decide about each note and file of it${foreign ? '' : '. One you keep somewhere else is no longer shared'}`)
+    apart.onClick(() => answer(apart, { kind: 'apart' }))
   }
 
   private renderCard(card: HTMLElement, question: MoveQuestion): void {
@@ -285,6 +355,9 @@ export class MovesModal extends Modal {
         text: `No ${label} of its name was found elsewhere in this vault. Deleted while Mycel was not running, most likely.`
       })
     } else {
+      if (question.folderId !== undefined && !question.foreign) {
+        card.createEl('p', { cls: 'mycel-moves-text', text: 'It is in a folder you share. Kept at a place outside that folder, it is no longer shared; everyone in it keeps a copy.' })
+      }
       card.createEl('p', {
         cls: 'mycel-moves-text',
         text:
@@ -327,7 +400,7 @@ export class MovesModal extends Modal {
     if (question.foreign) {
       rest.createSpan({
         cls: 'setting-item-description',
-        text: ' Shared with you: deleting it here would leave the share. Bring it back, and delete it then if you mean to.'
+        text: ` Shared with you: deleting it here would ${question.folderId === undefined ? 'leave the share' : 'delete it for everyone in its folder, if you may edit there'}. Bring it back, and delete it then if you mean to.`
       })
     }
   }
