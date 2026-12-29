@@ -15,6 +15,11 @@ export interface EmptyReadsOptions {
   /** A held path reads something again, or the person said it is meant to be empty: its store takes it up. */
   recheck(path: string, kind: EmptyKind): void
   everyMs: number
+  /**
+   * Also a file Obsidian reported written over is held: on Android, where an app that saves by writing a new file and
+   * renaming it over the old one is reported so, and that file is as new as any (audit 12, L5).
+   */
+  writtenOverToo?: boolean
 }
 
 /**
@@ -34,6 +39,10 @@ export class EmptyReads {
   private stopped = false
 
   constructor(private readonly options: EmptyReadsOptions) {}
+
+  get writtenOverToo(): boolean {
+    return this.options.writtenOverToo === true
+  }
 
   /**
    * Whether a read that found `path` empty, where it held content when last agreed on, is held. It is, unless the

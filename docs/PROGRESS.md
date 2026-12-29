@@ -1,12 +1,13 @@
 # Progress
 
-_Last updated: 2026-12-28 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
+_Last updated: 2026-12-29 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
 1.0.0 was released on 2026-12-05, 1.0.1 for the community directory's review. 0.9 - hardening and the security audits -
 was built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found
-from now on are fixed as they come (the user). Current version: **1.1.12**; released: **1.1.1**, the
+from now on are fixed as they come (the user). Current version: **1.1.13**; released: **1.1.1**, the
 same day as 1.1.0, whose two errors in the directory's review had taken the plugin out of it. A release is made from a
-minor version alone (the user, 2026-12-06; 1.1.1 their exception): the next is 1.2.0, after its audit (`audit-11..HEAD`)
-and the directory's preview scan of its branch._
+minor version alone (the user, 2026-12-06; 1.1.1 their exception): the next is 1.2.0. Its audit, the twelfth, is
+done and its findings fixed in 1.1.13 (`docs/AUDIT12.md`); those fixes are audited once more (`audit-12..HEAD`), then the
+directory's preview scan of the release branch, which the user runs._
 
 ## Where we are
 
@@ -23,7 +24,7 @@ forks, trash, surviving the server), `docs/PHASE4.md` (attachments), `docs/PHASE
 codes, 2FA), `docs/PHASE6.md` (the backup server), `docs/PHASE7.md` (shared folders),
 `docs/TIMEMACHINE.md` (the Time Machine), `docs/PHASE8.md` (0.9), `docs/PHASE9.md` (1.1: sharing through a link),
 `docs/MOVES.md` (moves nobody saw), `docs/SERVERBACKUP.md` (the whole server backed up). The audits are in
-`docs/AUDIT.md` to `docs/AUDIT11.md` (`audit-11` the last, before 1.1.0); how the next one is briefed, `docs/AUDIT-BRIEF.md`. Running them: `docs/SERVER.md`, `docs/BACKUP.md`. Every version and how its
+`docs/AUDIT.md` to `docs/AUDIT12.md` (`audit-12` the last, before 1.2.0); how the next one is briefed, `docs/AUDIT-BRIEF.md`. Running them: `docs/SERVER.md`, `docs/BACKUP.md`. Every version and how its
 fixes were verified: `docs/CHANGELOG.md`.
 
 ### How 1.0.0 came about: the device run

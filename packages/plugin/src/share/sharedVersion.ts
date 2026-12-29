@@ -18,7 +18,8 @@
  *   knew neither this vault's version nor the one it agreed on (1.1.6).
  * - `keep-both`: both changed, or the list moved past this version without
  *   knowing it: this vault's is kept aside, the list's taken - a canvas is
- *   merged instead, where `mergeBases` knows what both were made from.
+ *   merged instead, where `mergeBases` knows what both were made from. So too where this vault's version never saw the one
+ *   it is held to have changed from (`unseen`).
  * - `unrelated`: no base, and the list's version replaced something else -
  *   a file of this vault's own that only shares the name, or one whose base
  *   was lost. A shared note's file then comes in next to it; elsewhere it is
@@ -34,10 +35,19 @@ export type VersionStep =
 
 /**
  * `base`: what file and list last agreed on here, and the list's version this vault replaced if it put one in.
- * `had`: the list's version is one this file had before and was replaced here (`AttachmentIndex.replaced`).
+ * `had`: the list's version is one this file had before and was replaced here (`AttachmentIndex.replaced`). `unseen`: the
+ * version here never saw the base's (`AttachmentIndex.unseen`), which another device of the account agreed on.
  */
-export function versionStep(here: string, base: { hash: string; prev?: string } | undefined, listed: { hash: string; prev?: string }, had = false): VersionStep {
+export function versionStep(
+  here: string,
+  base: { hash: string; prev?: string } | undefined,
+  listed: { hash: string; prev?: string },
+  had = false,
+  unseen = false
+): VersionStep {
   if (here === listed.hash) return { step: 'agree' }
+  // Put out as made from the base's, it took someone else's version away from everyone (audit 12, M1).
+  if (unseen) return { step: 'keep-both' }
   // Unless the list's version names this vault's as the one it replaced: then someone put the older one back knowingly.
   if (base?.prev !== undefined && listed.hash === base.prev && here === base.hash && listed.prev !== here) return { step: 'wait' }
   // A version this file had before, which replaced neither this vault's nor the one it agreed on: a write made before
@@ -76,11 +86,16 @@ export function versionStep(here: string, base: { hash: string; prev?: string } 
  * one it is a merge as any other (1.1.7): two writers who merged the same two versions, each as its own and the other's,
  * each took the other's in again, one got its own back and put it in made from the other's - and a reader that had taken
  * in both kept two files.
+ *
+ * `only`: where this vault's version never saw the base's (`unseen`, `versionStep`), what it is known to come from
+ * (`AttachmentIndex.lineage`), and none but those count: merged against one it never saw, everything that one brought
+ * would count as deleted here (audit 12, M1).
  */
 export function mergeBases(
   base: { hash: string; prev?: string; parent?: string; holds?: string[] } | undefined,
   listed: { hash: string; prev?: string; holds?: string[] },
-  had = false
+  had = false,
+  only?: string[]
 ): string[] {
   if (!base) return []
   const { prev } = listed
@@ -91,9 +106,10 @@ export function mergeBases(
   if (prev !== undefined && prev === base.hash) add(prev)
   if ((listed.holds ?? []).includes(base.hash)) add(base.hash)
   if (prev !== undefined && (prev === base.prev || prev === base.parent || (base.holds ?? []).includes(prev))) add(prev)
-  if (had) return prev !== undefined && found.includes(prev) ? [prev] : []
-  for (const hash of versionsHeld(listed.holds)) if ((base.holds ?? []).includes(hash)) add(hash)
-  return found
+  if (!had) for (const hash of versionsHeld(listed.holds)) if ((base.holds ?? []).includes(hash)) add(hash)
+  const fit = only ? found.filter((hash) => only.includes(hash)) : found
+  if (had) return prev !== undefined && fit.includes(prev) ? [prev] : []
+  return fit
 }
 
 /** How many earlier versions a list's entry, or a base, names as held in its version. */

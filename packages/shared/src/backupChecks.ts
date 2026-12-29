@@ -54,6 +54,14 @@ export interface RepositoryChecks {
   data?: PartCheckOutcome
 }
 
+/**
+ * Whether the last check of a repository found an error, in its structure or in a part of its data: no backup is let go
+ * of then. The new one is made of the same stored pieces as the ones before, and which of them still reads is not known.
+ */
+export function unsound(checks: RepositoryChecks): boolean {
+  return checks.structure?.ok === false || checks.data?.ok === false
+}
+
 /** The decrypted copy's checks: as it was written, and read again later from the disk. */
 export interface CopyChecks {
   /**

@@ -138,10 +138,10 @@ export class SharedFiles {
    * closed - it was opened every minute for nothing. A change to it, here or elsewhere, schedules it by itself.
    */
   scheduleAll(): void {
-    for (const { docId, entry } of this.store.sharedEntries()) {
+    for (const { docId } of this.store.sharedEntries()) {
       if (this.without.has(docId) && !this.store.isLoaded(docId)) {
-        const file = this.app.vault.getAbstractFileByPath(entry.path)
-        if (file instanceof TFile && this.refsOf(file).size === 0) continue
+        const file = this.store.fileFor(docId)
+        if (file && this.refsOf(file).size === 0) continue
       }
       this.schedule(docId)
     }
@@ -227,8 +227,8 @@ export class SharedFiles {
     if (this.stopped || !this.attachments.isReady) return
     const entry = this.store.entry(docId)
     if (!entry || entry.deletedAt || !(entry.shared || entry.owner)) return
-    const file = this.app.vault.getAbstractFileByPath(entry.path)
-    if (!(file instanceof TFile)) return
+    const file = this.store.fileFor(docId)
+    if (!file) return
     // Kept open for the whole pass: it uploads and downloads between reading the note's list and writing into it.
     await this.store.using(docId, (handle) => this.syncOpen(docId, entry, file, handle))
   }
@@ -353,7 +353,8 @@ export class SharedFiles {
       return
     }
     const had = this.attachments.hadBefore(local.fileId, listed.hash) || (base?.holds ?? []).includes(listed.hash)
-    const next = versionStep(local.entry.hash, base, listed, had)
+    const unseen = this.attachments.unseen(local.fileId, base)
+    const next = versionStep(local.entry.hash, base, listed, had, unseen !== null)
     switch (next.step) {
       case 'agree':
         this.agree(note, ref, listed, local.entry.path)
@@ -381,27 +382,25 @@ export class SharedFiles {
         if (note.canWrite) await this.publish(note, ref, local, next.prev)
         return
       case 'keep-both':
-        if (await this.merge(note, ref, local, listed, base, had)) return
+        if (await this.merge(note, ref, local, listed, mergeBases(base, listed, had, unseen ?? undefined))) return
         break
     }
-    await this.keepAside(note, ref, local.fileId, listed)
-    this.agree(note, ref, listed, local.entry.path)
+    if (await this.keepAside(note, ref, local.fileId, listed)) this.agree(note, ref, listed, local.entry.path)
   }
 
   /**
    * A canvas changed here and in the note, merged where it is known what both were made from (1.1.6): this vault
    * then agrees on the list's version, which the merge knew, and someone who may write puts the merge into the list in
    * its place. A reader's merge stays here, as a reader's change does. False when both are to be kept as two files.
+   * `from`: what both were made from (`mergeBases`).
    */
   private async merge(
     note: Note,
     ref: string,
     local: { fileId: string; entry: AttachmentEntry },
     listed: SharedAttachment,
-    base: SharedBase | undefined,
-    had: boolean
+    from: string[]
   ): Promise<boolean> {
-    const from = mergeBases(base, listed, had)
     if (from.length === 0 || !isCanvasPath(local.entry.path)) return false
     const merged = await this.attachments.mergeShared(local.fileId, listed, note.room, from)
     if (merged.kind === 'cannot') return false
@@ -428,9 +427,8 @@ export class SharedFiles {
     if (ref !== undefined) {
       this.approved.add(`${docId}:${ref}`)
     } else {
-      const entry = this.store.entry(docId)
-      const file = entry ? this.app.vault.getAbstractFileByPath(entry.path) : null
-      if (file instanceof TFile) for (const link of this.refsOf(file)) this.approved.add(`${docId}:${link}`)
+      const file = this.store.fileFor(docId)
+      if (file) for (const link of this.refsOf(file)) this.approved.add(`${docId}:${link}`)
     }
     this.schedule(docId)
   }
@@ -467,11 +465,19 @@ export class SharedFiles {
     const holds = versionsHeld(prev, merged, was?.hash, was?.holds).filter((held) => held !== hash)
     const blob = await this.keys.blobId(hash)
     await this.api.attachBlobs(note.room, { attach: [{ account: this.keys.accountId, vault: this.keys.vaultId, blob }] })
+    const key = await this.keys.blobKeyForShare(blob)
+    // Another device of the account changed the file or agreed on another version while this waited: the next pass weighs
+    // that (as `FolderFiles.publishNow`).
+    const agreed = this.attachments.sharedBase(note.docId, ref)
+    if (this.attachments.entryOf(local.fileId)?.hash !== hash || agreed?.hash !== was?.hash || this.attachments.unseen(local.fileId, agreed)) {
+      this.schedule(note.docId)
+      return
+    }
     const listed: SharedAttachment = {
       account: this.keys.accountId,
       vault: this.keys.vaultId,
       blob,
-      key: await this.keys.blobKeyForShare(blob),
+      key,
       hash,
       size,
       updatedAt: Date.now(),
@@ -539,13 +545,16 @@ export class SharedFiles {
     return path
   }
 
-  private async keepAside(note: Note, ref: string, fileId: string, listed: SharedAttachment): Promise<void> {
-    const copy = await this.attachments.keepAsideAndAdopt(fileId, listed, note.room)
-    if (!copy) return
-    new Notice(
-      `${ref} was changed here and in the shared note "${note.file.basename}". Both are kept: this vault's version is ${copy.slice(copy.lastIndexOf('/') + 1)}.`,
-      12_000
-    )
+  /** False when the file changed on another device meanwhile, and the next pass weighs that. */
+  private async keepAside(note: Note, ref: string, fileId: string, listed: SharedAttachment): Promise<boolean> {
+    const { moved, path } = await this.attachments.keepAsideAndAdopt(fileId, listed, note.room)
+    if (path !== null) {
+      new Notice(
+        `${ref} was changed here and in the shared note "${note.file.basename}". Both are kept: this vault's version is ${path.slice(path.lastIndexOf('/') + 1)}.`,
+        12_000
+      )
+    }
+    return !moved
   }
 
   /** A file of the user's own with the same name may win the link; links are never rewritten, so say so. */

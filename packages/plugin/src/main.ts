@@ -2398,6 +2398,15 @@ export default class MycelPlugin extends Plugin {
       },
       device: () => this.deviceName(),
       stopSync: () => this.stopSync(),
+      emptyOnPurpose: async () => {
+        const meant = new Set<string>()
+        for (const { path, extension, stat } of this.app.vault.getFiles()) {
+          if (stat.size > 0) continue
+          const agreed = extension === 'md' ? await this.store?.agreedEmpty(path) : this.attachments?.agreedEmpty(path)
+          if (agreed) meant.add(path)
+        }
+        return meant
+      },
       startSync: () => this.startSync(),
       whenSyncing: async (timeoutMs) => {
         const until = Date.now() + timeoutMs
@@ -2946,7 +2955,7 @@ export default class MycelPlugin extends Plugin {
     const index = this.index
     const paths: string[] = []
     for (const review of reviews.pending()) {
-      const path = index ? index.pathFor(review.docId) : review.path
+      const path = index ? (this.store?.pathOf(review.docId) ?? index.pathFor(review.docId)) : review.path
       if (path) paths.push(path)
     }
     this.reviewMarks.render(paths)

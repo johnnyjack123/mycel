@@ -228,13 +228,14 @@ export class Restic {
   /**
    * Lets go of snapshots the policy does not keep, per group of host and
    * tags - the notes and the files of a vault each keep their own. Nothing is
-   * forgotten without a policy.
+   * forgotten without a policy. `within`: nor, whatever the policy, a snapshot made this long before the newest
+   * (`30d`).
    */
-  async forget(repo: ResticRepo, keep: KeepPolicy, tag?: string): Promise<void> {
+  async forget(repo: ResticRepo, keep: KeepPolicy, tag?: string, within?: string): Promise<void> {
     const rules = Object.entries(keep).filter(([, count]) => typeof count === 'number' && count > 0)
     if (rules.length === 0) return
     // Only the snapshots of one vault, when it says which: a snapshot from before the vault tag is never forgotten.
-    await this.ok(repo, ['forget', '--host', this.host, ...(tag ? ['--tag', tag] : []), '--group-by', 'host,tags', ...rules.flatMap(([rule, count]) => [`--keep-${rule}`, String(count)])])
+    await this.ok(repo, ['forget', '--host', this.host, ...(tag ? ['--tag', tag] : []), '--group-by', 'host,tags', ...rules.flatMap(([rule, count]) => [`--keep-${rule}`, String(count)]), ...(within ? ['--keep-within', within] : [])])
   }
 
   async prune(repo: ResticRepo): Promise<void> {

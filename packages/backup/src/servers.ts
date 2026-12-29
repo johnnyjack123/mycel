@@ -9,6 +9,7 @@ import {
   isServerBackupPath,
   partFollowing,
   partRead,
+  unsound,
   type CheckOutcome,
   type PartCheckOutcome,
   type ServerBackupChecks,
@@ -51,6 +52,12 @@ const REPO_TIMEOUT_MS = 2 * 60 * 1000
 const TAG = 'mycel-server'
 /** More than this share of the notes, or of the other files, gone within a week: no earlier backup is let go of. */
 const GUARD_PERCENT = 50
+/**
+ * Whatever the sync server says is to be kept, no backup younger than this is let go of. Which ones stay is set on the
+ * server's command line and reaches this one from the server: whoever took that over needed two runs to have every good
+ * backup forgotten (audit 12, M3).
+ */
+const KEEP_AT_LEAST = '30d'
 
 interface Connection {
   serverId: string
@@ -529,7 +536,7 @@ export class ServerBackups {
     const repo = repoOf(this.options.encryptedRoot, connection)
     const policy = JSON.stringify(task.keep)
     const held = job.held === undefined ? {} : { held: job.held }
-    if (!structureDue && job.digest === now.digest && job.snapshot && (job.keep === policy || job.held)) {
+    if (!structureDue && job.digest === now.digest && job.snapshot && (job.keep === policy || job.held || unsound(checks))) {
       job.goodAt = this.now
       if (confirmed) await removeFile(join(dir, 'confirmed'))
       return { ok: true, unchanged: true, snapshot: job.snapshot, bytes: now.bytes, ...held }
@@ -541,14 +548,6 @@ export class ServerBackups {
     job.snapshot = summary.snapshotId
     job.digest = now.digest
     job.goodAt = this.now
-    if (!job.held) {
-      await restic.forget(repo, task.keep, `server-${serverId}`)
-      job.keep = policy
-      if (this.now - (job.pruneAt ?? 0) >= WEEK_MS) {
-        await restic.prune(repo)
-        job.pruneAt = this.now
-      }
-    }
     if (structureDue) {
       // With a part to read restic checks the structure too: one run of it for both.
       const checkedAt = this.now
@@ -564,6 +563,16 @@ export class ServerBackups {
         if (read) checks.data = partRead(checks.data, read, failed)
         await runLog.error(`repository check${read ? ` with part ${read.part} of ${read.parts} of its data` : ''} failed: ${failureLines(error)}`)
         throw error
+      }
+    }
+    // Last, and not while the repository has an error: what stands beside it may be the only backup that still reads.
+    if (unsound(checks)) await runLog.warn('no earlier backup is let go of: the last check of the repository found an error')
+    else if (!job.held) {
+      await restic.forget(repo, task.keep, `server-${serverId}`, KEEP_AT_LEAST)
+      job.keep = policy
+      if (this.now - (job.pruneAt ?? 0) >= WEEK_MS) {
+        await restic.prune(repo)
+        job.pruneAt = this.now
       }
     }
     if (confirmed) await removeFile(join(dir, 'confirmed'))

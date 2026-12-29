@@ -520,8 +520,9 @@ soon, two devices meet far more often, and what met ended as a second file or, o
   but was *replaced* by nobody who knew it (invariant 24) unless the entry was made from it. A device keeps the parents
   of what its file holds (`AttachmentState.from`), for a restart in between.
 - **An open view that saves over the other device's version** just written into the file (`staleSave`) is merged with it,
-  not kept twice. What the view was made from its cards tell (`canvasShown`): a card or edge just as one of
-  the last versions brought it means that version or a later one; beyond that, the version whose changes the save has. It is
+  not kept twice. What the view was made from its cards tell (`canvasShown`): a card or edge one of
+  the last versions brought means that version or a later one - by its id, never one merely changed alike, which both may have
+  done (1.1.13) -; beyond that, the version whose changes the save has. It is
   a stale save only if that is not the newest. The device writes down that such a save is waiting
   (`AttachmentState.over`): on a slow network, or with none and a restart, it was taken in after the five seconds
   such a save is looked for, as an edit of the other device's version - whose cards were gone as if deleted here.
@@ -533,11 +534,20 @@ soon, two devices meet far more often, and what met ended as a second file or, o
 - **A merge that adds nothing to one side is that side**, byte for byte: written anew, two devices merging the same went
   on replacing each other's order of the cards.
 
+- **The entry is written only over the version it was decided against** (1.1.13, audit 12, H1; `setContent`, `setMerged`). While
+  the merge was written into the file, another version could come in, and was then named as replaced by a merge that never
+  had it: 13 of 300 cards drawn were gone. The merge is merged with that one now.
+
 `test:canvas` has a case for each, and `chaos`: two devices adding, moving, writing in and deleting cards on three canvases, their
 views saving late, over a network with a delay. No card may be gone that nobody deleted, no card repeat its lines, no second
 file appear. `MYCEL_CANVAS_SEED` runs others.
 
 ## A shared canvas merged (1.1.6)
+
+**Two devices of the one who shares it** (1.1.13, audit 12, M1; for every kind of file): one takes someone's new version - the
+entry in the vault index and the base it was agreed on -, the other saves its own at that moment. The two lie in maps of their
+own, and the index may keep the second entry beside the first's base. Read as "changed here since", it went out in the place of
+a version it never saw. `AttachmentIndex.unseen` tells it by what each was made from: both are kept, a canvas is merged.
 
 A canvas of a shared note or a shared folder that this vault and the note's or folder's list both changed
 (`versionStep` says `keep-both`) is merged by the same rules (`AttachmentStore.mergeShared`), against the version both

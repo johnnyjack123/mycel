@@ -90,6 +90,8 @@ export interface ControlHost {
   /** This device, as a lock names it: a phone or a computer. */
   device(): string
   stopSync(): Promise<void>
+  /** The files that read as empty and are: this device last agreed on them so. Asked while the sync runs. */
+  emptyOnPurpose(): Promise<Set<string>>
   startSync(): Promise<void>
   /** Waits until the sync runs again, at most this long. */
   whenSyncing(timeoutMs: number): Promise<boolean>
@@ -274,9 +276,10 @@ export class TimeMachineControl implements PastEditorHost {
       this.lockedAt = lockedAt
       modal.step('Stopping the sync on this device…')
       this.holding = true
+      const empty = await this.host.emptyOnPurpose()
       stopped = true
       await this.host.stopSync()
-      const files = await PastFiles.begin(this.host.vault, this.host.adapter, this.host.root, { scope, lockId: lock.id, vaultId: prepared.vaultId })
+      const files = await PastFiles.begin(this.host.vault, this.host.adapter, this.host.root, { scope, lockId: lock.id, vaultId: prepared.vaultId }, empty)
       session.attach(files)
       this.session = session
       this.files = files

@@ -1,4 +1,4 @@
-import { TFile, TFolder, type App, type DataAdapter, type TAbstractFile } from 'obsidian'
+import { Platform, TFile, TFolder, type App, type DataAdapter, type TAbstractFile } from 'obsidian'
 import {
   roomKind,
   roomSubject,
@@ -341,6 +341,7 @@ export class SyncSession {
     const emptyReads = new EmptyReads({
       stat: (path) => app.vault.adapter.stat(path),
       everyMs: host.timing.emptyCheckMs ?? EMPTY_CHECK_MS,
+      writtenOverToo: Platform.isAndroidApp,
       recheck: (path, kind) => {
         if (kind === 'file') {
           this.attachments?.recheckEmpty(path)

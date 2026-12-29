@@ -6,6 +6,7 @@ import {
   checkPercent,
   partFollowing,
   partRead,
+  unsound,
   type BackupChecksStatus,
   type BackupGrant,
   type CopyChecks,
@@ -679,7 +680,7 @@ async function backUpTo(
   // forgot by: its snapshots hold the vault as it is, and a run asked for before a restore is done at
   // once instead of starting restic ten times. A run that forgets nothing - one before a restore, or
   // any while every backup is kept - needs no retention of the last one's either.
-  if (!structure && known.digest === whole && (known.keep === policy || control.keepAll) && known.notesSnapshot && known.filesSnapshot) {
+  if (!structure && known.digest === whole && (known.keep === policy || control.keepAll || unsound(checks)) && known.notesSnapshot && known.filesSnapshot) {
     known.upToDateAt = now()
     await runLog.info(`${destination.id}: nothing changed since backup ${known.notesSnapshot.slice(0, 8)}, which holds the vault as it is`)
     return { id: destination.id, ok: true, unchanged: true, notesSnapshot: known.notesSnapshot, filesSnapshot: known.filesSnapshot, filesUnchanged: true }
@@ -714,15 +715,6 @@ async function backUpTo(
     }
     watch.lap(`${destination.id}: files`)
 
-    if (destination.keep && !control.keepAll) {
-      await restic.forget(repo, destination.keep, vaultTag)
-      if (now() - (known.pruneAt ?? 0) >= (options.pruneMs ?? WEEK_MS)) {
-        await restic.prune(repo)
-        known.pruneAt = now()
-      }
-      watch.lap(`${destination.id}: forget`)
-    }
-
     if (structure) {
       const at = now()
       try {
@@ -751,6 +743,17 @@ async function backUpTo(
     watch.lap(`${destination.id}: ${deep ? 'deep check' : structure ? 'check' : 'read back'}`)
     if (structure) known.checkAt = now()
     if (deep) known.deepCheckAt = now()
+    // Last, and not while the repository has an error: what stands beside it may be the only backup that still reads.
+    const holds = Boolean(destination.keep) && unsound(checks)
+    if (holds) await runLog.warn(`${destination.id}: no earlier backup is let go of: the last check of the repository found an error`)
+    else if (destination.keep && !control.keepAll) {
+      await restic.forget(repo, destination.keep, vaultTag)
+      if (now() - (known.pruneAt ?? 0) >= (options.pruneMs ?? WEEK_MS)) {
+        await restic.prune(repo)
+        known.pruneAt = now()
+      }
+      watch.lap(`${destination.id}: forget`)
+    }
     result.checked = deep ? 'deep' : 'quick'
     result.ok = true
     known.digest = whole
@@ -759,7 +762,7 @@ async function backUpTo(
     known.snapshotAt = now()
     await runLog.info(`${destination.id}: backup ${result.notesSnapshot.slice(0, 8)} made and read back - ${notes.length} note(s), ${streamed.length} file(s)${result.filesUnchanged ? ' (the files as in the last one)' : ''}`)
     // A rollback's run forgot nothing: the next one does, whatever changed.
-    known.keep = destination.keep && control.keepAll ? undefined : policy
+    known.keep = destination.keep && (control.keepAll || holds) ? undefined : policy
   } catch (error) {
     result.error = message(error)
     log.error(`backup to ${destination.id} failed`, error)

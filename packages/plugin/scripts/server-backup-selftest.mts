@@ -477,13 +477,40 @@ try {
   check(await eventually(() => reports().length > count, 30_000) && reports().at(-1)?.ok === true, 'and a backup when it is, by itself', reports().at(-1))
 
   // --- much of the server lost ---------------------------------------------------------------
-  // Kept: the last one only, so a run that lets go of old backups shows at once.
+  // Kept: the last one only, so a run that lets go of old backups shows at once - of those older than a month, whatever
+  // the server says (audit 12, M3).
   check((await mycel(['backup', 'set', 'keep', '1', '0', '0', '0', '0'])).code === 0, 'how many backups stay is set there too')
   await A1.vault.userWrite('Two.md', 'second\nmore\n')
   await settled()
   const kept = await backUp()
   const states = async (): Promise<string[]> => Array.from((await mycelBackup('server-backups')).out.matchAll(/^ {2}([0-9a-f]{8}) {2}/gm), (match) => match[1])
-  check(kept?.ok === true && (await states()).join() === kept.snapshot?.slice(0, 8), 'and earlier ones are let go of', [kept, await states()])
+  const young = await states()
+  check(kept?.ok === true && young.length > 1 && young.includes(kept.snapshot?.slice(0, 8) ?? ''), 'none younger than a month is let go of, though the server keeps the last one only', [kept, young])
+  await A1.vault.userWrite('Two.md', 'second\nmore\nand more\n')
+  await settled()
+  /** Every backup made so far a month older, as restic dates them: by the computer's clock, not the one shifted here. */
+  const aMonthOlder = (): Map<string, string> => {
+    const restic = (...args: string[]): string => {
+      const ran = spawnSync(RESTIC, args, {
+        encoding: 'utf8',
+        env: { ...process.env, RESTIC_REPOSITORY: join(encrypted, `server-${serverId}`), RESTIC_PASSWORD: password, RESTIC_CACHE_DIR: join(root, 'own-cache') }
+      })
+      if (ran.status !== 0) throw new Error(`restic ${args[0]}: ${ran.stderr}`)
+      return ran.stdout
+    }
+    const renamed = new Map<string, string>()
+    for (const { id, time } of JSON.parse(restic('snapshots', '--json')) as Array<{ id: string; time: string }>) {
+      const at = new Date(Date.parse(time) - 31 * 24 * HOUR).toISOString().slice(0, 19).replace('T', ' ')
+      const made = /saved new snapshot ([0-9a-f]{8})/.exec(restic('rewrite', '--forget', '--new-time', at, id))?.[1]
+      if (!made) throw new Error(`restic gave ${id} no other date`)
+      renamed.set(id.slice(0, 8), made)
+    }
+    return renamed
+  }
+  aMonthOlder()
+  const later = await backUp()
+  let intactId = later?.snapshot?.slice(0, 8) ?? ''
+  check(later?.ok === true && (await states()).join() === intactId, 'and a month later the earlier ones are', [later, await states()])
   for (const device of devices) await device.shutdown()
   await server.close()
   const intact = join(root, 'intact')
@@ -494,13 +521,14 @@ try {
   server = await serve(data)
   const lost = await backUp()
   check(lost?.ok === true && /0 notes \(\d+ in the week before\)/.test(lost.held ?? ''), 'a server that lost most of its notes is backed up, and says so', lost)
-  check((await states()).includes(kept?.snapshot?.slice(0, 8) ?? ''), 'and the backup from before the loss stays, whatever the schedule keeps', await states())
+  check((await states()).includes(intactId), 'and the backup from before the loss stays, whatever the schedule keeps', await states())
   check(/NO EARLIER BACKUP IS LET GO OF/.test((await mycel(['backup', 'status'])).out), 'the status says it as loudly')
+  intactId = aMonthOlder().get(intactId) ?? ''
   const still = await backUp()
-  check(/0 notes/.test(still?.held ?? '') && (await states()).includes(kept?.snapshot?.slice(0, 8) ?? ''), 'so it does after every backup until confirmed', still)
+  check(/0 notes/.test(still?.held ?? '') && intactId !== '' && (await states()).includes(intactId), 'so it does after every backup until confirmed, a month later too', still)
 
   // --- restoring on the same server ------------------------------------------------------------
-  const laidOut = await mycelBackup('server-restore', kept?.snapshot?.slice(0, 8) as string)
+  const laidOut = await mycelBackup('server-restore', intactId)
   const folder = /^ {2}(.*restore)$/m.exec(laidOut.out)?.[1]?.trim() ?? ''
   check(laidOut.code === 0 && existsSync(join(folder, 'restore.json')), 'a state is laid out to restore', laidOut.out)
   check((await mycelBackup('server-restore', 'ffffffff')).code === 1 && (await mycelBackup('server-restore', '--target=/')).code === 1, 'and only one that is there')
@@ -522,6 +550,7 @@ try {
   check(A1.asked + A2.asked + B.asked === 0, 'nobody is asked anything: the state was the last one they saw', [A1.asked, A2.asked, B.asked])
   await settled()
   const confirm = await mycelBackup('server-confirm')
+  aMonthOlder()
   const confirmed = await backUp()
   check(confirm.code === 0 && confirmed?.ok === true && confirmed.held === undefined && (await states()).join() === confirmed.snapshot?.slice(0, 8), 'once confirmed, old backups are let go of again', [confirmed, await states()])
 

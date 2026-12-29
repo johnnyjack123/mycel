@@ -47,7 +47,8 @@ fixes (0.9.37), **`docs/AUDIT5.md`**; the sixth, of 0.9.37's (0.9.38), **`docs/A
 ordinary use (0.9.39), **`docs/AUDIT7.md`**; the eighth, the one before 1.0.0 (0.9.43, fixed in 0.9.44), **`docs/AUDIT8.md`**; the ninth, of
 0.9.44's fixes (fixed in 0.9.45), **`docs/AUDIT9.md`**; the tenth, of 0.9.45's, which found nothing above low and ended the
 rounds before 1.0.0 (fixed in 0.9.46), **`docs/AUDIT10.md`**; the eleventh, of 1.0.0 to 1.0.20 and the links of 1.1 before
-1.1.0, with one medium and one low finding (fixed in 1.0.21), **`docs/AUDIT11.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
+1.1.0, with one medium and one low finding (fixed in 1.0.21), **`docs/AUDIT11.md`**; the twelfth, of 1.0.21 to 1.1.12 before 1.2.0
+(fixed in 1.1.13), **`docs/AUDIT12.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
 Licence: AGPL-3.0-or-later (`LICENSE.md`, the user, 2026-11-03).
 
 ## Non-negotiable invariants
@@ -125,7 +126,10 @@ someone's notes. Treat them as rules, not preferences.
     index no longer has a note at is no new note while this device last knew one
     there that another device moved or deleted (`DocStore.movedOn`): that one's rename or
     delete is still to be carried out, before a start's scan too. Taken for new,
-    every note renamed while a device was off came back at its old place (1.1.12).
+    every note renamed while a device was off came back at its old place (1.1.12). A rename this device cannot carry out - a
+    name it cannot give, `What now?.md` on Windows - is on its way for good: the note or file keeps its name here and syncs on
+    under it (`KeptNames`, 1.1.13). So ask `DocStore.pathOf` and `docIdForPath` where a note lies *here*, never the index's
+    entry; left alone instead, it stopped syncing without a word.
 14. **Nothing readable leaves the device.** Frames, snapshots, presence, titles
     and keys are encrypted before they reach the socket or the REST API, and
     every ciphertext is bound to its room and epoch through the associated data
@@ -220,7 +224,11 @@ someone's notes. Treat them as rules, not preferences.
     hold it yet, and one that holds it and names an older version lost it to a write made
     at the same moment - a `Y.Map` keeps one of two by client, not by what each knew -,
     so it is made again; and a version this vault's already holds (`holds`), come back
-    by such a write, is no news: this vault's goes back in (1.1.6).
+    by such a write, is no news: this vault's goes back in (1.1.6). Every write of an entry names the version it was decided
+    against (`setContent`, `setMerged`: `over`) and does nothing once the index names another: written after a wait for the disk
+    or the network, it named one it never saw as replaced, and a card drawn in that moment was gone everywhere (1.1.13). A
+    share's base and the entry are two maps, and two devices of an account can leave one's entry beside the other's base: an
+    entry that never saw the base's version (`AttachmentIndex.unseen`) is a conflict, not a change made since.
 25. **A text the document already held is an older copy, never an edit.**
     Obsidian saves a bound editor whenever it likes, so its file lags the
     document, and an editor that let go lags it too. When an editor bound again
@@ -457,7 +465,8 @@ someone's notes. Treat them as rules, not preferences.
     to be empty. Never write the known content back into it: what lies behind the emptiness may be newer. A file Obsidian
     reports written over (a modify event) is emptied, not held: Android's fault is a file written new. What reads whole
     again and differs from where file and note last agreed is merged without a base (invariant 3): it may be another
-    app's file, never an edit of the note. Every suite meets the fault (`ANDROID_FAULTS` in the harness): with it and
+    app's file, never an edit of the note. On Android a file reported written over is held too (an app may have put a new one in
+    its place, 1.1.13), and the Time Machine writes nothing over one that reads as empty (`PastFiles.leftEmpty`). Every suite meets the fault (`ANDROID_FAULTS` in the harness): with it and
     without the gate's check, `test:vault` failed in 19 places.
 38. **The servers touch files only through `packages/shared/node/files.ts`** (1.1.11), a layer over fsguard, never through
     `node:fs`: a path that leaves the folders opened, by `..` or a link, is refused. A folder is opened where a program
@@ -867,6 +876,9 @@ them. Only paths `isServerBackupPath` knows are given out or written, `jwt-secre
 - **A room is read in one piece**, in its own queue of writes (`readRoomFiles`): copied file by file, a compaction in
   between left metadata and log that do not belong together. And the accounts must be the same before and after a pass:
   rooms from before *Replace all keys* beside accounts from after it are read by nobody.
+- **What is kept is the sync server's word, and never enough to lose a backup younger than 30 days** (`KEEP_AT_LEAST`, 1.1.13):
+  taken over, it had every earlier one forgotten. Nor is any backup, a vault's either, let go of while the last check of its
+  repository found an error (`unsound`).
 - **What is new in the data folder must be named in `isServerBackupPath` and `SERVER_STATE`**, or left out on purpose:
   anything else is in no backup.
 - **A loss lets go of no backup**: half of the notes or files gone within a week, until `mycel-backup server-confirm`.
@@ -1309,6 +1321,7 @@ npm run test:audit8    # every attack of the eighth audit (docs/AUDIT8.md)
 npm run test:audit9    # every attack of the ninth audit (docs/AUDIT9.md)
 npm run test:audit10   # every attack of the tenth audit (docs/AUDIT10.md)
 npm run test:audit11   # every attack of the eleventh audit (docs/AUDIT11.md), the audit before 1.1.0
+npm run test:audit12   # every attack of the twelfth audit (docs/AUDIT12.md), the audit before 1.2.0; MYCEL_RESTIC for the backup server's
 npm run test:link      # a note shared through a link (1.1): made, listed, read live by guests built from the page's code, a second link's rotation, revoked, expired, the token's scope, a link nobody recorded, the page's headers; a link that edits, carets both ways with their marks, a reader's forged push refused, an expired link revoked by the owner's other device; a note's pictures; a shared folder through a link: read, edited, notes created and renamed, its picture, the token's reach, revoked, expired, ended with the share; offline: the guest's rooms in fake-indexeddb, opened with no network, typed offline and sent later, a log not the one kept held, an ended link's unsent changes, a folder's note sent unopened, the service worker served; the pictures a print waits for — in-process server
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
                        # restic on the PATH or named by MYCEL_RESTIC (where it lies here: docs/PROGRESS.md)

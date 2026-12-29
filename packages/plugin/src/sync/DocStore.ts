@@ -17,7 +17,7 @@ import { additiveEdits, reconcile, type ReconcileOutcome } from './Reconciler.js
 import { matchesGlob } from './glob.js'
 import { FORK_ORIGIN, RESTORE_ORIGIN, SYNC_ORIGIN } from './origin.js'
 import { seedUpdate } from './seed.js'
-import { renameInRounds } from './renames.js'
+import { KeptNames, keptNameNotice, numbered, renameInRounds } from './renames.js'
 import { memoryHistory, type HistoryEntry, type HistoryStore } from './History.js'
 import type { BackupStore } from './BackupStore.js'
 import type { EmptyReads } from './EmptyReads.js'
@@ -208,6 +208,11 @@ export class DocStore {
   private stateLoaded = false
   private stopped = false
   private shownInEditor: (path: string) => boolean = () => false
+  /** Notes another device gave a name this one cannot: each goes on syncing under the name it has here. */
+  private readonly oldNames = new KeptNames(
+    (docId) => this.index.pathFor(docId),
+    () => void this.applyRemoteIndexChanges()
+  )
 
   constructor(
     private readonly app: App,
@@ -355,6 +360,13 @@ export class DocStore {
   }
 
   private emptyReads: EmptyReads | null = null
+
+  /** Whether file and note last agreed on no text at all: a file that reads as empty then is. */
+  async agreedEmpty(path: string): Promise<boolean> {
+    const docId = this.idAt(path)
+    return docId !== undefined && (await this.state.baseText(docId)) === ''
+  }
+
   /**
    * Notes held as read empty (`heldEmpty`): once the file reads text again, what it holds may not be an edit of the
    * text last agreed on - another app's file, or what was typed into an editor that showed the emptiness -, and is
@@ -367,10 +379,11 @@ export class DocStore {
    * Android reports a file written new as empty now and then (`EmptyReads`, invariant 37). Held until it reads
    * whole again, or until the person says it is meant to be empty. Unless Obsidian reported it written over
    * (`overwritten`, a modify event): Android's fault is a file written new, a file written over comes out whole -
-   * emptied by another app or a plugin while Obsidian ran, it is emptied.
+   * emptied by another app or a plugin while Obsidian ran, it is emptied. On Android even then: an app that saves
+   * by writing a new file and renaming it over the old one is reported so too (`writtenOverToo`, audit 12, L5).
    */
   private async heldEmpty(docId: string, file: TFile, local: string, remote: string, overwritten: boolean): Promise<boolean> {
-    if (local.length > 0 || remote.length === 0 || overwritten || !this.emptyReads) return false
+    if (local.length > 0 || remote.length === 0 || !this.emptyReads || (overwritten && !this.emptyReads.writtenOverToo)) return false
     if (!(await this.baseFor(docId))) return false
     if (!this.emptyReads.hold(file.path, 'note')) return false
     this.wasEmpty.add(docId)
@@ -385,7 +398,7 @@ export class DocStore {
 
   /** No editor shows the note at this path any more: what its file missed meanwhile is written now. */
   editorClosed(path: string): void {
-    const docId = this.index.docIdForPath(path)
+    const docId = this.idAt(path)
     if (docId && this.handles.has(docId)) this.scheduleWrite(docId)
   }
 
@@ -569,7 +582,7 @@ export class DocStore {
     if (!this.ready) return
     const unsettled = this.app.vault.getMarkdownFiles().filter((file) => {
       if (this.isExcluded(file.path)) return false
-      const docId = this.index.docIdForPath(file.path)
+      const docId = this.idAt(file.path)
       return !docId || !this.agreed.has(docId)
     })
     await this.pool(unsettled, (file) => this.syncFile(file, true))
@@ -583,6 +596,7 @@ export class DocStore {
     this.refreshedListeners.clear()
     if (this.evictTimer !== null) window.clearTimeout(this.evictTimer)
     this.evictTimer = null
+    this.oldNames.stop()
     for (const timer of this.writeTimers.values()) window.clearTimeout(timer)
     this.writeTimers.clear()
     this.changedAt.clear()
@@ -973,8 +987,19 @@ export class DocStore {
 
   // --- file <-> document -----------------------------------------------------
 
-  private fileFor(docId: string): TFile | null {
-    const path = this.index.pathFor(docId)
+  /** Where a note lies here: where the index has it, but for one this device could not give its new name. */
+  pathOf(docId: string): string | undefined {
+    return this.oldNames.placeOf(docId) ?? this.index.pathFor(docId)
+  }
+
+  /** The note a path of this vault is, by the same rule. */
+  private idAt(path: string): string | undefined {
+    return this.oldNames.idAt(path) ?? this.index.docIdForPath(path)
+  }
+
+  /** The file a note has here, if any. */
+  fileFor(docId: string): TFile | null {
+    const path = this.pathOf(docId)
     if (!path) return null
     const file = this.app.vault.getAbstractFileByPath(path)
     return file instanceof TFile ? file : null
@@ -1112,7 +1137,7 @@ export class DocStore {
   async syncFile(file: TFile, found = false, overwritten = false): Promise<void> {
     if (!this.tracks(file) || this.aside.has(file.path) || this.heldMovePaths.has(pathKey(file.path))) return
     const path = file.path
-    const known = this.index.docIdForPath(path)
+    const known = this.idAt(path)
     if (!known && this.movedOn(path)) return
     let created = false
     // A note found, not made here, takes an id of the vault's own even in a shared folder's place: it is the folder's
@@ -1146,7 +1171,13 @@ export class DocStore {
    */
   private movedOn(path: string): boolean {
     const docId = this.state.docAt(path)
-    return docId !== undefined && this.index.entry(docId) !== undefined && this.index.pathFor(docId) !== path
+    return docId !== undefined && this.index.entry(docId) !== undefined && this.pathOf(docId) !== path
+  }
+
+  /** The live note whose file still lies at a path another device moved it from: renamed here meanwhile, it stays that note. */
+  private onItsWay(path: string): string | undefined {
+    const docId = this.state.docAt(path)
+    return docId !== undefined && this.index.pathFor(docId) !== undefined ? docId : undefined
   }
 
   /**
@@ -1157,7 +1188,7 @@ export class DocStore {
   async settle(file: TFile): Promise<string | null> {
     if (!this.tracks(file)) return null
     await this.syncFile(file)
-    const docId = this.index.docIdForPath(file.path)
+    const docId = this.idAt(file.path)
     if (!docId || !this.agreed.has(docId)) return null
     // The editor binds to it next: the last to be let go, not the first.
     this.touch(docId)
@@ -1167,7 +1198,7 @@ export class DocStore {
   private async reconcileFile(docId: string, file: TFile, overwritten = false): Promise<void> {
     // The index may have moved the note on while this waited for the lock,
     // or the file may be gone.
-    if (this.stopped || this.index.pathFor(docId) !== file.path || !this.exists(file)) return
+    if (this.stopped || this.pathOf(docId) !== file.path || !this.exists(file)) return
     const handle = await this.handleFor(docId)
 
     if (this.editorOwned.has(docId)) {
@@ -1520,13 +1551,15 @@ export class DocStore {
     }
     // Moved out of another's way by `applyRemoteRenames`, which keeps the state itself.
     if (this.aside.has(file.path)) return
+    // Out of the way of another note, under a name of its own here (`makeWay`): nobody's rename.
+    if (this.oldNames.idAt(file.path)) return
     // Not `tracks`: moving a note into an excluded folder still moves it. Left
     // at the old path in the index, it would be pulled back in right there.
     //
     // The new path first. When the index already has a note there, this is a
     // rename it asked for - from another device - and the old path may by now
     // belong to a different note, which looking it up first used to move too.
-    const docId = this.index.docIdForPath(file.path) ?? this.index.docIdForPath(oldPath)
+    const docId = this.index.docIdForPath(file.path) ?? this.idAt(oldPath) ?? this.onItsWay(oldPath)
     if (!docId) {
       // A file the sync did not know moved here - out of an excluded folder, say: found, as one moved in is asked about.
       await this.syncFile(file, true)
@@ -1534,10 +1567,12 @@ export class DocStore {
     }
     // The identity is the document, not the path, so a rename is a rename -
     // not a delete plus a new note that has lost its history.
+    const from = this.index.pathFor(docId) ?? oldPath
     const renamed = this.index.rename(docId, file.path)
     const known = this.state.get(docId)
     if (known) this.state.set(docId, { ...known, path: file.path })
-    if (renamed) this.told({ kind: 'renamed', docId, from: oldPath, to: file.path })
+    // From where the index had it, which for a note under an old name here is elsewhere.
+    if (renamed) this.told({ kind: 'renamed', docId, from, to: file.path })
   }
 
   async onDelete(path: string): Promise<void> {
@@ -1551,7 +1586,7 @@ export class DocStore {
     // device meanwhile, the note at this path is live again - and taking this
     // event for a delete made here deleted it once more, everywhere.
     if (this.trashing.delete(path)) return
-    const docId = this.index.docIdForPath(path)
+    const docId = this.idAt(path)
     if (!docId) return
     const foreign = Boolean(this.index.entry(docId)?.owner)
     await this.withLock(docId, async () => {
@@ -1584,10 +1619,9 @@ export class DocStore {
       return
     }
     const prefix = `${path}/`
-    for (const { entry } of this.index.live()) {
-      if (entry.path.startsWith(prefix) && !this.app.vault.getAbstractFileByPath(entry.path)) {
-        await this.onDelete(entry.path)
-      }
+    for (const { docId } of this.index.live()) {
+      const at = this.pathOf(docId)
+      if (at?.startsWith(prefix) && !this.app.vault.getAbstractFileByPath(at)) await this.onDelete(at)
     }
   }
 
@@ -1738,16 +1772,50 @@ export class DocStore {
 
   /** Renames other devices made, in rounds, two that swapped names via a free one (`renameInRounds`, `aside`). */
   private async applyRemoteRenames(): Promise<void> {
-    const pending = this.index.live().flatMap(({ docId, entry }) => {
-      const known = this.state.get(docId)
-      return known && known.path !== entry.path ? [{ id: docId, at: known.path, to: entry.path }] : []
-    })
-    await renameInRounds(pending, {
-      taken: (path) => Boolean(this.app.vault.getAbstractFileByPath(path)),
-      claimed: (path) => Boolean(this.index.docIdForPath(path)),
-      move: (docId, to, aside) => this.followRename(docId, to, aside),
-      stopped: () => this.stopped
-    })
+    do {
+      const pending = this.index.live().flatMap(({ docId, entry }) => {
+        const known = this.state.get(docId)
+        return known && known.path !== entry.path && !this.oldNames.waits(docId) ? [{ id: docId, at: known.path, to: entry.path }] : []
+      })
+      await renameInRounds(pending, {
+        taken: (path) => Boolean(this.app.vault.getAbstractFileByPath(path)),
+        claimed: (path) => Boolean(this.idAt(path)),
+        move: (docId, to, aside) => this.followRename(docId, to, aside),
+        stopped: () => this.stopped
+      })
+    } while (await this.makeWay())
+  }
+
+  /**
+   * A note under an old name here goes to a free one once the index gives that name to another note: that one could never
+   * come here otherwise. A name of this device's alone, which nobody else hears of. True when one moved.
+   */
+  private async makeWay(): Promise<boolean> {
+    let moved = false
+    for (const { id, at } of this.oldNames.inTheWay((path) => this.index.docIdForPath(path))) {
+      if (this.stopped) return false
+      moved =
+        (await this.withLock(id, async () => {
+          const known = this.state.get(id)
+          const file = this.app.vault.getAbstractFileByPath(at)
+          if (!known || !(file instanceof TFile) || this.oldNames.placeOf(id) !== at) return false
+          let free = numbered(at, 2)
+          for (let n = 3; vaultHolds(this.app.vault, free) || this.index.pathTaken(free); n += 1) free = numbered(at, n)
+          // Before the rename, whose event must find it.
+          this.oldNames.moved(id, free)
+          try {
+            await this.app.vault.rename(file, free)
+          } catch (error) {
+            this.oldNames.moved(id, at)
+            log.error(`${at}: moving it out of another note's way failed`, error)
+            return false
+          }
+          this.state.set(id, { ...known, path: free })
+          log.info(`${at}: another note has this name now; the one here lies at ${free}`)
+          return true
+        })) || moved
+    }
+    return moved
   }
 
   /** Moves a note's file where the index has it - or, `aside`, out of another's way for a moment. */
@@ -1767,6 +1835,7 @@ export class DocStore {
         // sent along with those notes. Both edits arriving concurrently put
         // every rewritten link in twice.
         await this.app.vault.rename(current, target)
+        this.oldNames.drop(docId)
         this.state.set(docId, { ...known, path: target })
         // Written at the old place while the rename was on its way (`movedOn`).
         if (!aside && (current.stat.mtime !== known.mtime || current.stat.size !== known.size)) {
@@ -1775,8 +1844,16 @@ export class DocStore {
         log.info(aside ? `${known.path}: out of the way at ${target}, two notes swap names` : `${known.path}: renamed on another device to ${target}`)
         return true
       } catch (error) {
-        if (aside) this.aside.delete(target)
-        log.error(`renaming ${known.path} to ${target} failed`, error)
+        if (aside) {
+          this.aside.delete(target)
+          log.error(`renaming ${known.path} to ${target} failed`, error)
+          return false
+        }
+        const first = this.oldNames.placeOf(docId) === undefined
+        if (this.oldNames.failed(docId, known.path, target)) new Notice(keptNameNotice(known.path, target), 15_000)
+        log[first ? 'error' : 'debug'](`renaming ${known.path} to ${target} failed; it keeps its name here`, error)
+        // What was written into it while the rename was on its way (`movedOn`).
+        if (first) void this.syncFile(current).catch((failure: unknown) => log.error(`syncing ${known.path} failed`, failure))
         return false
       }
     })
@@ -1798,7 +1875,9 @@ export class DocStore {
 
   private async pull(docId: string): Promise<void> {
     const path = this.index.pathFor(docId)
-    if (!path || this.stopped || this.heldMoves.has(docId) || this.app.vault.getAbstractFileByPath(path) || this.clashes(docId, path)) return
+    if (!path || this.stopped || this.heldMoves.has(docId) || this.app.vault.getAbstractFileByPath(path)) return
+    // Here already, under a name this device could give it.
+    if (this.fileFor(docId) || this.clashes(docId, path)) return
     const handle = await this.handleFor(docId)
     const remoteKnown = await handle.whenRemoteReady(this.options.syncTimeoutMs)
     // Unknown, not empty. The next index change or reconnect tries again.
@@ -2167,7 +2246,7 @@ export class DocStore {
 
   /** A note that did not exist at the moment rolled back to goes to the trash, here and everywhere. */
   async trashNote(docId: string): Promise<void> {
-    const path = this.index.pathFor(docId)
+    const path = this.pathOf(docId)
     if (!path) return
     const file = this.app.vault.getAbstractFileByPath(path)
     // The index first: the file's delete event then finds nothing left to do.
@@ -2177,13 +2256,14 @@ export class DocStore {
 
   /** Moves a note back, its file too where this device has it - with `vault.rename`, as another device's rename (invariant 22). */
   async moveNote(docId: string, path: string): Promise<void> {
-    const from = this.index.pathFor(docId)
-    if (!from || from === path) return
-    const file = this.app.vault.getAbstractFileByPath(from)
-    if (!(file instanceof TFile)) {
+    const indexed = this.index.pathFor(docId)
+    if (!indexed || indexed === path) return
+    const file = this.fileFor(docId)
+    if (!file || file.path === path) {
       this.index.rename(docId, path)
       return
     }
+    const from = file.path
     await this.ensureFolder(parentOf(path))
     await this.app.vault.rename(file, path)
     // The rename event does the same; whichever comes second finds it done.
@@ -2269,7 +2349,7 @@ export class DocStore {
   }
 
   docIdForPath(path: string): string | undefined {
-    return this.index.docIdForPath(path)
+    return this.idAt(path)
   }
 
   /**
@@ -2316,7 +2396,7 @@ export class DocStore {
    * skipped, and a file that differs is read). Anything else is opened as ever.
    */
   private restsAtStart(file: TFile): boolean {
-    const docId = this.index.docIdForPath(file.path)
+    const docId = this.idAt(file.path)
     const entry = docId ? this.index.entry(docId) : undefined
     if (!docId || !entry || entry.deletedAt || this.handles.has(docId) || this.inFlight.has(docId)) return false
     const known = this.state.get(docId)
@@ -2336,7 +2416,7 @@ export class DocStore {
    */
   noteState(file: TFile): NoteSyncState {
     if (!this.ready || file.extension !== 'md' || this.isExcluded(file.path) || !this.exists(file)) return 'untracked'
-    const docId = this.index.docIdForPath(file.path)
+    const docId = this.idAt(file.path)
     if (!docId) return 'unsent'
     const room = docRoom(docId)
     if (this.socket.isHeld(room)) return 'held'

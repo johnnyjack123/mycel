@@ -792,6 +792,10 @@ export class TimeMachineSession {
           continue
         }
         if (content.data !== undefined) await (this.files as PastFiles).show(path, content.data, content.mtime)
+        if (this.files?.leftEmpty(path)) {
+          this.mark(path, { unreadable: 'reads as empty on this device, and was left as it is' })
+          continue
+        }
         if (content.changed !== undefined) this.mark(path, { changed: content.changed })
       }
       done += batch.length
