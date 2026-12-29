@@ -1475,6 +1475,20 @@ try {
           { a: Array.from(versions(A, MAP)), c: Array.from(versions(C, HERS)) }
         )
         check(canvasCards(A.vault.bytes(MAP)).length === 4, 'each card once')
+
+        // C's version holds everything of A's already when it meets it: the merge is C's own again, and goes out (1.1.16).
+        await C.shutdown()
+        const agreed = canvasCards(A.vault.bytes(MAP))
+        const more = canvasCard('a2', 'A again', 1500)
+        await A.vault.userWriteBinary(MAP, canvasFile([...agreed, more]))
+        await delay(1_500)
+        C.vault.offlineWriteBinary(HERS, canvasFile([...agreed, canvasCard('c2', 'C again', 1800), more]))
+        check(await C.boot(), "C comes back with a canvas that holds A's new card already, and one more")
+        check(
+          await eventually(() => canvasSays(A.vault.bytes(MAP)).includes('c2:C again') && same(C.vault.bytes(HERS), A.vault.bytes(MAP)), 15_000),
+          'what it adds reaches A, and both have the same canvas',
+          { a: canvasSays(A.vault.bytes(MAP)), c: canvasSays(C.vault.bytes(HERS)) }
+        )
       }
 
       // Read only: what C changes stays with her.

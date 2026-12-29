@@ -33,6 +33,12 @@ export interface SharedBase {
   /** Earlier versions the agreed one holds, as the list's entry and earlier agreements on it said (1.1.6). */
   holds?: string[]
   /**
+   * When the list's version was merged into this vault's: the version of this vault's that came of it, which has seen
+   * the list's whatever its own record says (`unseen`) - one that held everything of it already stays as it was, and
+   * names nothing new it was made from (1.1.16).
+   */
+  into?: string
+  /**
    * The write to the folder's document - or, since 1.1.6, to a shared note's
    * list - this base agrees with. Base and document travel apart; a document
    * that does not hold it yet is behind this vault, and nothing is decided
@@ -47,6 +53,7 @@ function sameBase(a: SharedBase | undefined, b: SharedBase): boolean {
     a.path === b.path &&
     a.prev === b.prev &&
     a.parent === b.parent &&
+    a.into === b.into &&
     (a.holds ?? []).join() === (b.holds ?? []).join() &&
     sameWrite(a.write, b.write)
   )
@@ -463,6 +470,8 @@ export class AttachmentIndex {
   unseen(fileId: string, base: SharedBase): boolean {
     const entry = this.files.get(fileId)
     if (!entry || entry.hash === base.hash) return false
+    // Merged with it, and its own again: taken for one that never saw it, it was held back, and every later change with it.
+    if (base.into !== undefined && this.lineage(fileId).includes(base.into)) return false
     const older = [base.parent, base.prev, ...(base.holds ?? [])].filter((hash) => hash !== undefined)
     // Only a canvas's records name what a version was made from.
     if (isCanvasPath(entry.path)) {

@@ -24,7 +24,7 @@ import type { AttachmentStore } from './AttachmentStore.js'
 import type { DocStore } from './DocStore.js'
 import type { RoomCrypto } from './VaultSocket.js'
 import { besides, numbered } from './renames.js'
-import { folderElsewhere, scopeInIndex } from './vaultPaths.js'
+import { scopeInIndex } from './vaultPaths.js'
 import { log } from '../log.js'
 import { emptyFolder, makePluginFolder } from '../pluginFolder.js'
 
@@ -236,6 +236,13 @@ interface Unreached {
   textNow?: string
 }
 
+/** What the vault index said at the moment, and says now, of the shared folders - and where each note and file lay then. */
+interface IndexPast {
+  foldersThen: Map<string, VaultFolder>
+  foldersNow: Map<string, VaultFolder>
+  pathsThen: Map<string, string>
+}
+
 // Notes read at once while planning; each is one request.
 const CONCURRENCY = 6
 // The server lists changed notes by its own clock, a rollback goes by the
@@ -313,9 +320,9 @@ export class Rollback {
       if (fromBackup) return fromBackup
       throw new IndexOutOfReach(index.reach)
     }
-    const { plan, unreached, foldersThen, foldersNow } = await this.planFromHistory(to, folder, index, progress, lockedAt)
+    const { plan, unreached, past } = await this.planFromHistory(to, folder, index, progress, lockedAt)
     if (unreached.size > 0) await this.fillFromBackup(plan, unreached)
-    this.planFolders(plan, foldersThen, foldersNow)
+    this.planFolders(plan, past)
     plan.notes.sort(byPath)
     plan.files.sort(byPath)
     plan.outOfReach.sort((a, b) => a.path.localeCompare(b.path))
@@ -323,40 +330,38 @@ export class Rollback {
   }
 
   /**
-   * Which shared folders move back whole, and what leaves one. A folder goes where it was then - shared only since, where
-   * most of its notes go - when most of what is in it does: moved note by note, it was taken for a folder whose notes
-   * left it, and every share in it ended with nothing said before (audit 14, M2).
+   * Which shared folders move back whole, and what leaves one. A folder goes where it was shared then, when most of what
+   * is in it does: moved note by note, it was taken for a folder whose notes left it, and every share in it ended with
+   * nothing said before (audit 14, M2). It stays where it is when it was no shared folder then, or when something else
+   * lies at its old place now: the private notes of that folder would be in a shared one, and what is written there
+   * afterwards would reach the others unasked (audit 15, M3). `leaving` names what moves out of it.
    */
-  private planFolders(plan: RollbackPlan, then: Map<string, VaultFolder>, now: Map<string, VaultFolder>): void {
+  private planFolders(plan: RollbackPlan, { foldersThen, foldersNow, pathsThen }: IndexPast): void {
     const { store, attachments } = this.deps
     const ends = new Map<string, string | null>()
     for (const note of plan.notes) if (note.docId && (note.move || note.trash)) ends.set(note.docId, note.trash ? null : note.pathThen)
     for (const file of plan.files) if (file.fileId && (file.move || file.trash)) ends.set(file.fileId, file.trash ? null : file.pathThen)
-    const held = new Map<string, Array<{ path: string; end: string }>>()
-    const add = (id: string, folderId: string | undefined, entry: { path: string; deletedAt?: number }): void => {
+    const items: Array<{ id: string; of: string | undefined; path: string; end: string }> = []
+    const add = (id: string, of: string | undefined, entry: { path: string; deletedAt?: number }): void => {
       const end = ends.has(id) ? ends.get(id) : entry.path
-      if (!folderId || entry.deletedAt || !end) return
-      const items = held.get(folderId) ?? []
-      items.push({ path: entry.path, end })
-      held.set(folderId, items)
+      if (!entry.deletedAt && end) items.push({ id, of, path: entry.path, end })
     }
     for (const { docId, entry } of store.allEntries()) add(docId, entry.folder, entry)
     for (const { fileId, entry } of attachments?.allEntries() ?? []) add(fileId, entry.folder?.id, entry)
 
-    const scopes = [plan.folder, this.nameOf(plan.folder)]
-    const live = Array.from(now).filter(([, folder]) => !folder.endedAt && !folder.leftAt)
+    const live = Array.from(foldersNow).filter(([, folder]) => !folder.endedAt && !folder.leftAt)
     const places = new Map(live.map(([folderId, folder]) => [folderId, folder.path]))
-    const movedIn = (folderId: string): Array<{ path: string; end: string }> => (held.get(folderId) ?? []).filter(({ path, end }) => path !== end)
+    const movedIn = (folderId: string): Array<{ path: string; end: string }> => items.filter(({ of, path, end }) => of === folderId && path !== end)
     for (const [folderId, folder] of live) {
-      const items = held.get(folderId) ?? []
-      const moved = movedIn(folderId)
-      if (folder.owner || moved.length === 0) continue
-      const before = then.get(folderId)
-      const to = before && !before.endedAt && !before.leftAt ? before.path : folderElsewhere(folder.path, moved.map(({ path, end }) => [path, end] as const))?.path
-      const count = (place: string): number => items.filter(({ end }) => inFolder(end, place)).length
+      const before = foldersThen.get(folderId)
+      if (folder.owner || !before || before.endedAt || before.leftAt || before.path === folder.path || movedIn(folderId).length === 0) continue
+      const to = before.path
       // Only a part of it rolled back moves nothing but that part.
-      const whole = scopes.some((scope) => inFolder(folder.path, scope) || inFolder(to ?? null, scope))
-      if (to !== undefined && to !== folder.path && whole && count(to) > count(folder.path)) places.set(folderId, to)
+      const whole = [folder.path, to, store.folderPlace(folderId) ?? null].some((path) => inFolder(path, plan.folder))
+      const count = (place: string): number => items.filter(({ of, end }) => of === folderId && inFolder(end, place)).length
+      // What lay in it then without being shared is no more shared there than it was.
+      const others = items.some(({ id, of, end }) => of !== folderId && inFolder(end, to) && !inFolder(pathsThen.get(id) ?? null, to))
+      if (whole && !others && count(to) > count(folder.path)) places.set(folderId, to)
     }
     // Never two in one place, nor one in another: what stays there keeps it, and the other's notes leave it.
     const clashes = ([folderId, folder]: [string, VaultFolder]): boolean => {
@@ -389,7 +394,7 @@ export class Rollback {
     index: RoomHistory,
     progress: (done: number, of: number) => void,
     lockedAt: number | undefined
-  ): Promise<{ plan: RollbackPlan; unreached: Map<string, Unreached>; foldersThen: Map<string, VaultFolder>; foldersNow: Map<string, VaultFolder> }> {
+  ): Promise<{ plan: RollbackPlan; unreached: Map<string, Unreached>; past: IndexPast }> {
     const { store, attachments } = this.deps
     const then = index.stateAt(to)
     const notesThen = new Map(then.getMap<IndexEntry>(INDEX_FIELD).entries())
@@ -513,7 +518,9 @@ export class Rollback {
         }
       }
     }
-    return { plan, unreached, foldersThen, foldersNow }
+    const pathsThen = new Map<string, string>()
+    for (const [id, entry] of [...notesThen, ...filesThen]) if (!entry.deletedAt) pathsThen.set(id, entry.path)
+    return { plan, unreached, past: { foldersThen, foldersNow, pathsThen } }
   }
 
   /** The notes the server saw a change of since `since`. */
@@ -898,21 +905,25 @@ export class Rollback {
 
     progress('Moving notes and files back…')
     const folders: FolderMove[] = []
+    const staying: FolderMove[] = []
     for (const move of plan.folders) {
-      try {
-        // Its place first: a shared folder whose place is nowhere counts as deleted once one of its notes went to the trash.
-        await store.makeFolder(move.to)
+      // Its place first: a shared folder whose place is nowhere counts as deleted once one of its notes went to the trash.
+      if (await store.makeFolder(move.to)) {
         folders.push(move)
-      } catch (error) {
-        // A name this device cannot give. Its notes cannot move there either, and stay in it where it is.
-        log.warn(`rollback: the shared folder ${move.from} cannot go back to ${move.to} on this device`, error)
+        continue
       }
+      // A name this device cannot give: its record gone there alone, the folder was here no more, and what was written
+      // into it afterwards reached nobody (audit 15, M4). It keeps its name, and what is in it goes back within it.
+      staying.push(move)
+      problems.push(`${move.from}: the shared folder keeps its name, this device cannot make a folder named ${move.to}`)
+      log.warn(`rollback: the shared folder ${move.from} cannot go back to ${move.to} on this device`)
     }
     if (folders.length > 0) this.deps.movingFolders?.(folders)
+    const lands = this.landing(staying)
     const moves: Move[] = [
-      ...plan.notes.filter((note) => note.move).map((note) => ({ kind: 'note' as const, id: note.docId, at: note.pathNow as string, to: note.pathThen as string })),
-      ...plan.files.filter((file) => file.move).map((file) => ({ kind: 'file' as const, id: file.fileId, at: file.pathNow as string, to: file.pathThen as string }))
-    ]
+      ...plan.notes.filter((note) => note.move).map((note) => ({ kind: 'note' as const, id: note.docId, at: note.pathNow as string, to: lands(note.docId, note) })),
+      ...plan.files.filter((file) => file.move).map((file) => ({ kind: 'file' as const, id: file.fileId, at: file.pathNow as string, to: lands(file.fileId, file) }))
+    ].filter(({ at, to }) => at !== to)
     problems.push(...(await this.moveAll(moves)))
 
     // Content only a backup still has: on the sync server first (invariant 23), a new file straight into the vault.
@@ -944,8 +955,9 @@ export class Rollback {
     for (const note of plan.notes) {
       if (note.revive) {
         await attempt(note.pathThen as string, async () => {
-          const at = await store.reviveNote(note.docId, note.pathThen as string)
-          if (at && at !== note.pathThen) problems.push(`${note.pathThen}: came back as ${at}, the place was taken`)
+          const to = lands(note.docId, note)
+          const at = await store.reviveNote(note.docId, to)
+          if (at && at !== to) problems.push(`${to}: came back as ${at}, the place was taken`)
         })
       } else if (note.create) {
         await attempt(note.pathThen as string, async () => {
@@ -958,8 +970,9 @@ export class Rollback {
       for (const file of plan.files) {
         if (!file.revive || unready.has(file.pathThen as string)) continue
         await attempt(file.pathThen as string, async () => {
-          const at = await attachments.reviveFile(file.fileId, file.pathThen as string, file.hashThen as string, file.sizeThen as number)
-          if (at && at !== file.pathThen) problems.push(`${file.pathThen}: came back as ${at}, the place was taken`)
+          const to = lands(file.fileId, file)
+          const at = await attachments.reviveFile(file.fileId, to, file.hashThen as string, file.sizeThen as number)
+          if (at && at !== to) problems.push(`${to}: came back as ${at}, the place was taken`)
         })
       }
     }
@@ -992,6 +1005,24 @@ export class Rollback {
       `rollback ${record.id}: ${finished.state}${problems.length > 0 ? `, ${problems.length} problem(s)` : ''}${merged.length > 0 ? `, ${merged.length} note(s) written in since the lock merged` : ''}`
     )
     return { record: finished, copy, copied, problems, merged }
+  }
+
+  /**
+   * Where a note or file goes back to: where it was then - or, in a shared folder that keeps the name it has now
+   * (`staying`), the same place in that.
+   */
+  private landing(staying: FolderMove[]): (id: string, item: { pathNow: string | null; pathThen: string | null }) => string {
+    const { store, attachments } = this.deps
+    const folderOf = new Map<string, string | undefined>()
+    if (staying.length > 0) {
+      for (const { docId, entry } of store.allEntries()) folderOf.set(docId, entry.folder)
+      for (const { fileId, entry } of attachments?.allEntries() ?? []) folderOf.set(fileId, entry.folder?.id)
+    }
+    return (id, { pathNow, pathThen }) => {
+      const to = pathThen as string
+      const stays = staying.find((move) => inFolder(to, move.to) && (folderOf.get(id) === move.folderId || inFolder(pathNow, move.from)))
+      return stays ? `${stays.from}${to.slice(stays.to.length)}` : to
+    }
   }
 
   /**

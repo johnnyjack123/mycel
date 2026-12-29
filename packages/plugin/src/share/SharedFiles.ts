@@ -405,7 +405,7 @@ export class SharedFiles {
     const merged = await this.attachments.mergeShared(local.fileId, listed, note.room, from)
     if (merged.kind === 'cannot') return false
     if (merged.kind === 'moved') return true
-    this.agree(note, ref, listed, local.entry.path)
+    this.agree(note, ref, listed, local.entry.path, merged.hash)
     const now = this.attachments.entryOf(local.fileId)
     if (note.canWrite && now && merged.hash !== listed.hash) await this.publish(note, ref, { fileId: local.fileId, entry: now }, listed.hash, local.entry.hash)
     if (merged.conflicts > 0) {
@@ -433,8 +433,9 @@ export class SharedFiles {
     this.schedule(docId)
   }
 
-  private agree(note: Note, ref: string, listed: SharedAttachment, path: string): void {
-    this.attachments.setSharedBase(note.docId, ref, this.agreed(note, ref, listed, path))
+  /** `into`: this vault's version that came of merging the list's into it. */
+  private agree(note: Note, ref: string, listed: SharedAttachment, path: string, into?: string): void {
+    this.attachments.setSharedBase(note.docId, ref, this.agreed(note, ref, listed, path, into))
     this.checkResolves(note, ref, path)
   }
 
@@ -442,11 +443,13 @@ export class SharedFiles {
    * This vault agrees on the list's version: the one it replaced and the write that put it there go with the base - and
    * when it is this vault's own, the version it replaced in turn, which a write lost later brings back (`wait`).
    */
-  private agreed(note: Note, ref: string, listed: SharedAttachment, path: string): SharedBase {
+  private agreed(note: Note, ref: string, listed: SharedAttachment, path: string, into?: string): SharedBase {
     const current = this.attachments.sharedBase(note.docId, ref)
     const again = current?.hash === listed.hash
     const base: SharedBase = again && current.prev !== undefined ? { hash: listed.hash, path, prev: current.prev } : { hash: listed.hash, path }
     if (typeof listed.prev === 'string') base.parent = listed.prev
+    const merged = into ?? (again ? current.into : undefined)
+    if (merged !== undefined) base.into = merged
     const holds = versionsHeld(listed.prev, listed.holds, again ? current.holds : undefined).filter((held) => held !== listed.hash)
     if (holds.length > 0) base.holds = holds
     const write = writeOf(note.list, ref)

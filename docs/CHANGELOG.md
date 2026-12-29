@@ -8,6 +8,24 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.16** (2026-12-29, branch `fix/audit-15`) - **The fifteenth audit's findings, fixed** (`docs/AUDIT15.md`: four medium, two
+  low; it read the fixes of 1.1.15). **1.1.15 could make a private folder a shared one** (M2, M3): it told where a shared folder
+  lies by where its notes are, and new notes in that folder then reached the others unasked. No text was lost by any of them.
+  - **Each device remembers where a shared folder lies on it**, and nothing is concluded from its notes any more (M1, M2). One note
+    of a folder this device cannot name (`Team?`), kept in `Inbox`, says nothing about `Inbox`; deleted, moved or renamed with
+    it, the share of the folder goes on.
+  - **A rollback moves a shared folder only to where it was shared then**, and never onto something else that lies there now (M3).
+    Otherwise it stays, and the window names beforehand which notes leave it. Back to before it was shared, its notes leave it.
+  - **Rolled back to a name this device cannot give** (M4), a shared folder keeps its name, its notes and its shares.
+  - A moved file another program holds for itself alone no longer ends a moment of the Time Machine (L1). All notes of a shared
+    folder put into its own subfolder no longer move the share there (L2).
+  - **Found besides:** a shared folder's notes put into a private folder and the empty one deleted at once made the private one
+    the shared one. In every version since 0.8.
+  - **Found besides:** a shared canvas could stop going out, without a word, and stay so (since 1.1.13): when what this vault had
+    held everything of someone else's version already, merging the two changed nothing, and the merge was taken for one that had
+    never seen the other. Every later change on that canvas stayed in this vault with it, in a shared folder or note alike.
+  - **Checked by** the audit's scripts (`test:audit15`, each failing on 1.1.15) and new checks in `test:folders`, `test:vault`,
+    `test:merge` and `test:rollback`.
 - **1.1.15** (2026-12-29, branch `fix/audit-14`) - **The fourteenth audit's findings, fixed** (`docs/AUDIT14.md`: three medium, three
   low; it read the fixes of 1.1.14). Most concern names one device gives and another cannot (`Team?` on Windows and Android).
   - **A shared folder with such a name**, renamed on the device that kept its old one, was not recognised as moving, and the share

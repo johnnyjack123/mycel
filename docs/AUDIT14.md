@@ -38,7 +38,8 @@ Attackers as in `docs/AUDIT11.md`; none was needed for anything here. Each findi
 ## What became of it (1.1.15, branch `fix/audit-14`, 2026-12-29)
 
 All six are fixed, and one of the notes. M1 to M3 are ordinary use, so the fixes are audited again (`CLAUDE.md`,
-Conventions). The audited commit is tagged `audit-14` (dc38f7e). The scripts failed on it as the audit ran them, end without a
+Conventions). The audited commit is tagged `audit-14` (dc38f7e). **The fifteenth audit found M1's and M2's fixes wrong in part**, and 1.1.16 replaced them
+(`docs/AUDIT15.md`): where a shared folder lies is remembered, never told by its notes. The scripts failed on it as the audit ran them, end without a
 `FAIL` now, `kept-name-remembered.mts` with `WAIT=31` too, and are `npm run test:audit14`, in CI with the first half of the audits.
 
 - **M1:** a shared folder has a place on this device (`Folders.placeHere`), told by what lies in it: from each of its notes

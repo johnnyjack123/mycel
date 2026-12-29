@@ -471,6 +471,22 @@ try {
       'and still nobody has a second file',
       { olga: O1.vault.attachmentPaths(), pia: P1.vault.attachmentPaths(), quinn: Q.vault.attachmentPaths() }
     )
+
+    // Pia's version holds everything of Olga's already when it meets it, so the merge is Pia's own again. Not recorded as
+    // having seen Olga's, it went out never, and nor did anything Pia added to it later (1.1.13 to 1.1.15).
+    await P2.shutdown()
+    await P1.shutdown()
+    const level4 = canvasCards(O1.vault.bytes(OWNER))
+    const fourth = canvasCard('o4', 'Olga fourth', 2700)
+    await O1.vault.userWriteBinary(OWNER, canvasFile([...level4, fourth]))
+    await delay(1_500)
+    P1.vault.offlineWriteBinary(MEMBER, canvasFile([...level4, canvasCard('p3', 'Pia third', 3000), fourth]))
+    check(await P1.boot(), "a writer's device comes back with a canvas that holds the owner's new card already, and one more")
+    check(await eventually(() => canvasSays(O1.vault.bytes(OWNER)).includes('p3:Pia third'), 15_000), 'what it adds reaches the owner', canvasSays(O1.vault.bytes(OWNER)))
+    await P1.vault.userWriteBinary(MEMBER, canvasFile([...canvasCards(P1.vault.bytes(MEMBER)), canvasCard('p4', 'Pia fourth', 3300)]))
+    check(await eventually(() => canvasSays(O1.vault.bytes(OWNER)).includes('p4:Pia fourth'), 15_000), 'and so does the next change', canvasSays(O1.vault.bytes(OWNER)))
+    check(await P2.boot(), "the writer's other device comes back")
+    check(await eventually(() => same(P2.vault.bytes(MEMBER), O1.vault.bytes(OWNER)), 15_000), 'and has the same canvas')
   }
 
   // --- the folder renamed by its owner --------------------------------------------------
@@ -906,6 +922,10 @@ try {
     await delay(1_500)
     check(windows.vault.text('Team/Hub.md') === 'hub\n' && windows.folders?.folderAt('Team')?.folder.path === 'Team?', 'kept folder: the Windows computer keeps it at "Team", and knows it there', windows.vault.paths())
 
+    await windows.shutdown()
+    check((await windows.boot()) && windows.folders?.folderAt('Team')?.folder.path === 'Team?', 'kept folder: after a restart too')
+    await delay(1_000)
+
     // Taken for the whole folder deleted, one note's delete ended every share in it.
     await windows.vault.trash(windows.vault.file('Team/Old.md'))
     check(await eventually(() => piaMac.vault.text('Shared/Team/Old.md') === undefined && mac.vault.text('Team?/Old.md') === undefined, 15_000), 'kept folder: a note deleted in it there is deleted for everyone', piaMac.vault.paths())
@@ -940,6 +960,39 @@ try {
     check(await eventually(() => piaMac.vault.text('Olga/Idea.md') === 'idea\n', 15_000), 'kept folder: a note moved into it from "Inbox" is all it holds now', piaMac.vault.paths())
     await delay(1_500)
     check(windows.vault.text('Inbox/Idea.md') === 'idea\n' && windows.folders?.folderAt('Inbox') === null, 'kept folder: it stays in "Inbox" on the Windows computer, which is no shared folder for that', windows.vault.paths())
+
+    // Nor does anything that happens to "Inbox" (audit 15, M1 and M2).
+    const reaches = (name: string): boolean => piaMac.vault.paths().some((path) => path.endsWith(`/${name}`))
+    await windows.vault.trashFolder('Crew')
+    await delay(1_500)
+    check(place(mac, /./) === 'Group?', 'kept folder: the empty folder it left there, deleted, is not the end of its share', mac.folderNews.slice(-3))
+    await windows.vault.trash(windows.vault.file('Inbox/Idea.md'))
+    check(await eventually(() => !reaches('Idea.md'), 15_000), 'kept folder: the note deleted there is deleted for everyone', piaMac.vault.paths())
+    await mac.vault.userCreate('Group?/Next.md', 'next\n')
+    check(await eventually(() => piaMac.vault.text('Olga/Next.md') === 'next\n', 15_000), 'kept folder: and the folder goes on being shared', piaMac.vault.paths())
+    await mac.vault.rename(mac.vault.file('Inbox/Mine.md'), 'Group?/Mine.md')
+    check(await eventually(() => reaches('Mine.md'), 15_000), 'kept folder: another note moved into it from "Inbox", the last one there', piaMac.vault.paths())
+    await delay(1_500)
+    await windows.vault.renameFolder('Inbox', 'Eingang')
+    await delay(1_500)
+    await windows.vault.userCreate('Eingang/Secret.md', 'a secret\n')
+    await delay(2_000)
+    check(place(mac, /./) === 'Group?' && !reaches('Secret.md'), 'kept folder: "Inbox" renamed is not the shared folder moving', { place: place(mac, /./), pia: piaMac.vault.paths() })
+
+    // Its notes put into a private folder and the folder itself deleted at once: not the folder moving there.
+    await mac.vault.userCreate('Papers/Bill.md', 'a bill\n')
+    await mac.vault.userCreate('Choir/Alto.md', 'alto\n')
+    await mac.vault.userCreate('Choir/Bass.md', 'bass\n')
+    await delay(1_000)
+    await mac.folders?.share('Choir', piaMac.accountId, 'write', false)
+    check(await eventually(() => reaches('Alto.md') && reaches('Bass.md'), 20_000), 'another folder shared', piaMac.vault.paths())
+    await delay(1_500)
+    for (const name of ['Alto.md', 'Bass.md']) await mac.vault.rename(mac.vault.file(`Choir/${name}`), `Papers/${name}`)
+    await mac.vault.trashFolder('Choir')
+    await delay(2_500)
+    await mac.vault.userCreate('Papers/Private.md', 'private\n')
+    await delay(2_500)
+    check(place(mac, /Papers/) === '' && !reaches('Private.md') && !reaches('Bill.md'), 'its notes moved into a private folder and it deleted at once, the private one is not shared', { place: place(mac, /Papers/), pia: piaMac.vault.paths() })
   }
 } catch (error) {
   check(false, 'the scenario ran to the end', error instanceof Error ? error.stack : String(error))
