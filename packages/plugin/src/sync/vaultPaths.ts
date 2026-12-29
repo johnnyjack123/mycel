@@ -38,3 +38,52 @@ export function vaultFind(vault: Vault, path: string, except?: string): TAbstrac
 export function vaultHolds(vault: Vault, path: string, except?: string): boolean {
   return vaultFind(vault, path, except) !== null
 }
+
+/**
+ * What a folder is called elsewhere, told by what lies in it: of each pair the first path is below `folder`, the second
+ * is the same note's or file's on the other side, and the folder is as many steps up from both. What most of them say,
+ * `folder` itself when as many say that; undefined when none is in it.
+ */
+export function folderElsewhere(folder: string, pairs: Iterable<readonly [string, string]>): { path: string; count: number } | undefined {
+  const names = new Map<string, number>()
+  for (const [path, other] of pairs) {
+    if (!path.startsWith(`${folder}/`)) continue
+    const steps = path.slice(folder.length + 1).split('/').length
+    const name = other.split('/').slice(0, -steps).join('/')
+    if (name) names.set(name, (names.get(name) ?? 0) + 1)
+  }
+  let best: { path: string; count: number } | undefined
+  for (const [path, count] of names) if (!best || count > best.count || (count === best.count && path === folder)) best = { path, count }
+  return best
+}
+
+/** The notes and files of the vault by the index, and where each lies on this device - elsewhere when this one could not give it its name. */
+export interface Placed {
+  notes: Array<{ docId: string; entry: { path: string; deletedAt?: number } }>
+  files: Array<{ fileId: string; entry: { path: string; deletedAt?: number } }>
+  placeOf: (id: string) => string | undefined
+}
+
+type Scope = { kind: 'vault' } | { kind: 'folder'; path: string } | { kind: 'note'; path: string }
+
+function scopeBy<T extends Scope>(scope: T, pairs: Array<readonly [string, string]>): T {
+  if (scope.kind === 'vault') return scope
+  const path = scope.kind === 'note' ? pairs.find(([from]) => from === scope.path)?.[1] : folderElsewhere(scope.path, pairs)?.path
+  return path === undefined ? scope : { ...scope, path }
+}
+
+function placedPairs({ notes, files, placeOf }: Placed): Array<readonly [string, string]> {
+  return [...notes.map(({ docId, entry }) => ({ id: docId, entry })), ...files.map(({ fileId, entry }) => ({ id: fileId, entry }))].flatMap(({ id, entry }) =>
+    entry.deletedAt ? [] : [[entry.path, placeOf(id) ?? entry.path] as const]
+  )
+}
+
+/** A note or folder of this device by the name the account's devices know it by: a record and a lock are read on all of them. */
+export function scopeInIndex<T extends Scope>(scope: T, placed: Placed): T {
+  return scopeBy(scope, placedPairs(placed).map(([path, here]) => [here, path] as const))
+}
+
+/** A note or folder named by the account's devices, where it lies on this one. */
+export function scopeHere<T extends Scope>(scope: T, placed: Placed): T {
+  return scopeBy(scope, placedPairs(placed))
+}

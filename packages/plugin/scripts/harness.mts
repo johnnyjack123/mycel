@@ -847,7 +847,8 @@ export class Device {
       root: PLUGIN_DIR,
       isExcluded: () => false,
       clockMarginMs: this.rollbackClockMarginMs,
-      lock: (folder) => this.lockForRollback(folder)
+      lock: (folder) => this.lockForRollback(folder),
+      movingFolders: (moves) => this.folders?.rolledBack(moves)
     })
   }
 

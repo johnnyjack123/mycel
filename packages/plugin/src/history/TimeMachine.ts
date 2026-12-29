@@ -12,6 +12,7 @@ import { bytes, contentHash, fromUtf8 } from '@mycel/shared/crypto'
 import type { MarkEvent, RollbackRecord } from '../sync/AccountSettings.js'
 import { deviceWords } from '../device.js'
 import type { BackupSource } from '../sync/Rollback.js'
+import { scopeHere, scopeInIndex } from '../sync/vaultPaths.js'
 import type { RoomCrypto } from '../sync/VaultSocket.js'
 import { NoteHistory } from './NoteHistory.js'
 import { PastFilesClosed, type PastFiles, type PastVault, type RestoreProgress, type RestoreReport } from './PastFiles.js'
@@ -71,20 +72,26 @@ export function scopeName(scope: TimeMachineScope): string {
   return scope.kind === 'folder' ? `the folder ${name}` : `the note ${name.replace(/\.md$/, '')}`
 }
 
-/** What a rollback took back: the vault, a folder, or one note restored on its own. */
+/** What a rollback took back, as the index calls it: the vault, a folder, or one note restored on its own. */
 export function recordScope(record: RollbackRecord): TimeMachineScope {
   if (record.kind === 'note') return { kind: 'note', path: record.folder }
   return record.folder ? { kind: 'folder', path: record.folder } : { kind: 'vault' }
 }
 
+/** The same where it lies on this device now: by the index's name, a note or folder that kept its own here did not open (audit 14, L2). */
+export function recordPlace(record: RollbackRecord, now: NowSnapshot): TimeMachineScope {
+  const note = record.docId === undefined ? undefined : now.notes.find(({ docId, entry }) => docId === record.docId && !entry.deletedAt)
+  return scopeHere(note ? { kind: 'note', path: note.entry.path } : recordScope(record), now)
+}
+
 /**
  * The moments before the earlier rollbacks of exactly this place, as marks on its
  * timeline. Only its own: shown in the vault, the moment before a folder's rollback
- * restored the whole vault to it (the user, 0.8.16).
+ * restored the whole vault to it (the user, 0.8.16). `scope` is the place on this device.
  */
-export function rollbackMarks(records: RollbackRecord[], scope: TimeMachineScope): Array<{ at: number; label: string }> {
+export function rollbackMarks(records: RollbackRecord[], scope: TimeMachineScope, now: NowSnapshot = NOTHING_NOW): Array<{ at: number; label: string }> {
   return records
-    .filter((record) => sameScope(recordScope(record), scope))
+    .filter((record) => sameScope(recordPlace(record, now), scope))
     .map((record) => ({
       at: record.startedAt - 1,
       label: `before the ${record.kind === 'note' ? 'restore' : 'rollback'} of ${new Date(record.startedAt).toLocaleString()}`
@@ -115,11 +122,17 @@ function eventLabel(event: MarkEvent): string {
   }
 }
 
+/** The note a note's scope is, by where it lies on this device. */
+export function noteAt(scope: TimeMachineScope, now: NowSnapshot): string | null {
+  if (scope.kind !== 'note') return null
+  return now.notes.find(({ docId, entry }) => !entry.deletedAt && (now.placeOf(docId) ?? entry.path) === scope.path)?.docId ?? null
+}
+
 /**
  * The moments before the events worth finding again (0.9.29): a merge that kept two versions,
  * "Compare versions" applied, a share begun or ended - in a note's past its own, in a folder's
  * what lay in it then -, and a device joining or the answer when the server had other data,
- * which concern the whole vault. `noteId`: the note shown, for a note's past.
+ * which concern the whole vault. `scope` as the index calls it; `noteId`: the note shown, for a note's past.
  */
 export function eventMarks(events: MarkEvent[], scope: TimeMachineScope, noteId: string | null): Array<{ at: number; label: string }> {
   const concerns = (event: MarkEvent): boolean => {
@@ -158,6 +171,16 @@ export interface NowSnapshot {
   folderOwner(path: string): string | null
   /** A note shared to read only: it cannot be restored. */
   readOnly(docId: string): boolean
+}
+
+/** Nothing known: the sync does not run. */
+export const NOTHING_NOW: NowSnapshot = {
+  notes: [],
+  files: [],
+  placeOf: () => undefined,
+  isExcluded: () => false,
+  folderOwner: () => null,
+  readOnly: () => false
 }
 
 export interface SessionOptions {
@@ -233,6 +256,8 @@ export class TimeMachineSession {
   /** How far filling in the contents of the moment shown got. */
   progress: { done: number; of: number } | null = null
   items: PastItem[] = []
+  /** Files the last move could not write, take away or put back - another program holds them: each is as it was before. */
+  stuck: string[] = []
   private files: PastFiles | null = null
   private timeline: VaultTimeline | null = null
   private readonly histories = new Map<string, Promise<NoteHistory>>()
@@ -254,7 +279,7 @@ export class TimeMachineSession {
   private constructor(
     readonly scope: TimeMachineScope,
     private readonly source: PastSource,
-    private readonly now: NowSnapshot,
+    readonly now: NowSnapshot,
     private options: SessionOptions
   ) {
     const placeOf = (id: string, named: string | null): string | null => {
@@ -307,6 +332,11 @@ export class TimeMachineSession {
     return this.scope.kind === 'note' ? (this.nowByPath.get(this.scope.path)?.id ?? null) : null
   }
 
+  /** What is shown, as the account's devices call it. */
+  get named(): TimeMachineScope {
+    return scopeInIndex(this.scope, this.now)
+  }
+
   inScope(path: string): boolean {
     if (this.now.isExcluded(path)) return false
     if (this.scope.kind === 'note') return path === this.scope.path
@@ -351,7 +381,8 @@ export class TimeMachineSession {
       const timeline =
         this.timeline ?? (await VaultTimeline.load({ api: this.source.api, vaultId: this.source.vaultId, indexCrypto: this.source.indexCrypto }))
       this.timeline = timeline
-      ticks = timeline.ticks(this.folder, gap)
+      const named = this.named
+      ticks = timeline.ticks(this.folder, gap, named.kind === 'folder' ? named.path : this.folder)
       const last = ticks.at(-1)
       if (last && !this.structureDiffers(this.historyTargets(last.at))) this.latest = ticks.pop() ?? null
       this.reach = timeline.reach
@@ -635,19 +666,25 @@ export class TimeMachineSession {
     this.files = files
   }
 
+  /** Writes the past into a file. */
+  private put(path: string, data: string | Uint8Array, mtime?: number): Promise<boolean> {
+    return this.step(path, 'could not be written on this device', (files) => files.show(path, data, mtime))
+  }
+
   /**
-   * Writes the past into a file. One that cannot be written - a name this device cannot give, a file another program
-   * holds - is marked, and the rest goes on: it ended the whole moment, and the notes showed the present under the
-   * past's time (audit 13, L2).
+   * One file on the way to a moment, or back to now. One that will not follow - a name this device cannot give, a file
+   * another program holds - is marked, and the rest goes on: it ended the whole moment, and the notes showed the present
+   * under the past's time (audit 13, L2) - or, on the way back, the past under "Now" (audit 14, L1).
    */
-  private async put(path: string, data: string | Uint8Array, mtime?: number): Promise<boolean> {
+  private async step(path: string, why: string, change: (files: PastFiles) => Promise<void>): Promise<boolean> {
     try {
-      await (this.files as PastFiles).show(path, data, mtime)
+      await change(this.files as PastFiles)
       return true
     } catch (error) {
       if (error instanceof PastFilesClosed) throw error
-      log.warn(`${path}: the past could not be written into it`, error)
-      this.mark(path, { unreadable: 'could not be written on this device' })
+      log.warn(`${path}: ${why}`, error)
+      this.mark(path, { unreadable: why })
+      this.stuck.push(path)
       return false
     }
   }
@@ -735,12 +772,13 @@ export class TimeMachineSession {
     if (run !== this.run || !this.files) return
     const position = this.position
     if (!position) return
+    this.stuck = []
     if (!position.tick) {
       this.items = []
       this.shown = new Map()
       for (const path of this.files.paths()) {
         if (run !== this.run) return
-        await this.files.showOriginal(path)
+        await this.step(path, 'could not be put back as it is now', (files) => files.showOriginal(path))
       }
       this.emit()
       return
@@ -776,7 +814,7 @@ export class TimeMachineSession {
         arrive.push(path)
         if (!later) queue.push(path)
       } else if (then.kind === 'file') {
-        if (present.hash === then.hash) await files.showOriginal(path)
+        if (present.hash === then.hash) await this.step(path, 'could not be put back as it is now', (past) => past.showOriginal(path))
         else if (!later) queue.push(path)
       } else if (position.backup || this.timeline?.editedAfter(then.id, position.at) !== false || files.touched(path)) {
         queue.push(path)
@@ -784,7 +822,7 @@ export class TimeMachineSession {
     }
     for (const path of away) {
       if (run !== this.run) return
-      await files.show(path, null)
+      await this.step(path, 'could not be taken away on this device', (past) => past.show(path, null))
     }
     for (const path of arrive) {
       if (run !== this.run) return
@@ -855,7 +893,7 @@ export class TimeMachineSession {
   }
 
   private mark(path: string, change: Partial<PastItem>): void {
-    const item = this.items.find((candidate) => candidate.pathThen === path)
+    const item = this.items.find((candidate) => candidate.pathThen === path) ?? this.items.find((candidate) => candidate.goes && candidate.pathNow === path)
     if (item) Object.assign(item, change)
   }
 
@@ -916,7 +954,7 @@ export class TimeMachineSession {
       if (run !== this.run) return
       const content = await this.contentFor(path, target, position)
       if (run !== this.run || !content || 'skip' in content || content.data === undefined) return
-      await (this.files as PastFiles).show(path, content.data, content.mtime)
+      await this.put(path, content.data, content.mtime)
     })
     this.work = step.catch((error: unknown) => {
       if (!(error instanceof PastFilesClosed)) log.warn(`fetching ${path} as it was failed`, error)

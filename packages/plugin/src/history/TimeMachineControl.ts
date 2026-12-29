@@ -3,6 +3,7 @@ import type { ConnectApi } from '../account/api.js'
 import { Notice, noticeWithAction } from '../notices.js'
 import type { MarkEvent, RollbackRecord } from '../sync/AccountSettings.js'
 import { LockSeal, lockNonce, VaultLockedError, type HeldLock, type OwnLocks } from '../sync/VaultLock.js'
+import { scopeInIndex } from '../sync/vaultPaths.js'
 import { TimeMachineBar } from './Bar.js'
 import type { EditLocks } from './EditLocks.js'
 import type { ExplorerPolicy } from './ExplorerGuard.js'
@@ -10,9 +11,11 @@ import { PastFiles, PastFilesClosed, type PastVault, type RestoreReport } from '
 import { TimeMachineStrip } from './Strip.js'
 import { inFolder } from './Timeline.js'
 import {
+  NOTHING_NOW,
   TimeMachineSession,
   eventMarks,
-  recordScope,
+  noteAt,
+  recordPlace,
   rollbackMarks,
   sameScope,
   scopeName,
@@ -139,6 +142,8 @@ export class TimeMachineControl implements PastEditorHost {
   private holding = false
   private busy: string | null = null
   private foreign = 0
+  /** Files said not to follow, once each while the Time Machine is open. */
+  private readonly toldStuck = new Set<string>()
   /** The last file opened in what the Time Machine shows, and its tab: where it goes back to when something else was opened. */
   private lastOpened: { file: TFile; leaf: WorkspaceLeaf } | null = null
   private readonly listeners = new Set<() => void>()
@@ -269,7 +274,7 @@ export class TimeMachineControl implements PastEditorHost {
       })
       if (!(await this.backUp((label) => modal.step(`Backing up on ${label}…`), (question) => modal.goOn(question, 'Show it anyway')))) throw new Cancelled()
       modal.step('Locking the vault on your other devices…')
-      sealed = await prepared.seal.seal({ what: scopeName(scope), device: this.host.device(), nonce: lockNonce(), scope })
+      sealed = await prepared.seal.seal({ what: scopeName(scope), device: this.host.device(), nonce: lockNonce(), scope: scopeInIndex(scope, prepared.now) })
       const lockedAt = Date.now()
       const lock = await this.host.ownLocks.take(this.host.api, prepared.vaultId, 'preview', sealed, (why) => this.lockLost(why))
       this.lock = lock
@@ -284,6 +289,7 @@ export class TimeMachineControl implements PastEditorHost {
       this.session = session
       this.files = files
       this.foreign = 0
+      this.toldStuck.clear()
       const active = this.host.app.workspace.getActiveFile()
       const leaf = this.host.app.workspace.getMostRecentLeaf()
       this.lastOpened = active && leaf && session.inScope(active.path) ? { file: active, leaf } : null
@@ -332,17 +338,17 @@ export class TimeMachineControl implements PastEditorHost {
    * worth finding again in it (0.9.29), as marks on the strip.
    */
   private marksFor(scope: TimeMachineScope, now: NowSnapshot): Array<{ at: number; label: string }> {
-    const noteId = scope.kind === 'note' ? (now.notes.find(({ entry }) => entry.path === scope.path)?.docId ?? null) : null
-    return [...rollbackMarks(this.host.rollbacks(), scope), ...eventMarks(this.host.events(), scope, noteId)]
+    return [...rollbackMarks(this.host.rollbacks(), scope, now), ...eventMarks(this.host.events(), scopeInIndex(scope, now), noteAt(scope, now))]
   }
 
   /** Notes in what is shown whose two versions still wait in "Compare versions". */
   private waitingToCompare(scope: TimeMachineScope, now: NowSnapshot): number {
-    const noteId = scope.kind === 'note' ? (now.notes.find(({ entry }) => entry.path === scope.path)?.docId ?? null) : null
+    const noteId = noteAt(scope, now)
+    const named = scopeInIndex(scope, now)
     const docIds = new Set(
       this.host
         .reviewsWaiting()
-        .filter((review) => (scope.kind === 'vault' ? true : scope.kind === 'note' ? review.docId === noteId : inFolder(review.path, scope.path)))
+        .filter((review) => (named.kind === 'vault' ? true : named.kind === 'note' ? review.docId === noteId : inFolder(review.path, named.path)))
         .map((review) => review.docId)
     )
     return docIds.size
@@ -398,7 +404,20 @@ export class TimeMachineControl implements PastEditorHost {
       log.error('showing a moment failed', error)
       new Notice(`That moment could not be shown: ${error instanceof Error ? error.message : String(error)}`)
     }
+    this.sayStuck(session)
     this.emit()
+  }
+
+  /** Files that did not follow to the moment: the overview marks them, but not at "Now", and a note's Time Machine has none. */
+  private sayStuck(session: TimeMachineSession): void {
+    const paths = session.stuck.filter((path) => !this.toldStuck.has(path))
+    if (paths.length === 0 || this.session !== session || this.ending) return
+    for (const path of paths) this.toldStuck.add(path)
+    const [first] = paths
+    new Notice(
+      `${paths.length === 1 ? `"${first}" does` : `${paths.length} files, "${first}" among them, do`} not follow the Time Machine: another program may have ${paths.length === 1 ? 'it' : 'them'} open. Close it; "Abort" puts every file back in any case.`,
+      12_000
+    )
   }
 
   /**
@@ -408,7 +427,9 @@ export class TimeMachineControl implements PastEditorHost {
    */
   async openBefore(record: RollbackRecord): Promise<void> {
     const restore = record.kind === 'note'
-    await this.open(recordScope(record), record.startedAt - 1, {
+    // Not connected: `open` says so.
+    const now = this.session?.now ?? this.host.prepare()?.now ?? NOTHING_NOW
+    await this.open(recordPlace(record, now), record.startedAt - 1, {
       what: `the ${restore ? 'restore' : 'rollback'} of ${new Date(record.startedAt).toLocaleString()}`,
       restore
     })
@@ -420,6 +441,7 @@ export class TimeMachineControl implements PastEditorHost {
       new Notice('The moment before it lies before the history the server keeps: the Time Machine shows now.')
       return
     }
+    this.sayStuck(session)
     this.emit()
   }
 

@@ -101,6 +101,7 @@ import { ReviewListModal, ReviewModal } from './history/ReviewModal'
 import type { VaultIndex } from './sync/VaultIndex'
 import { DESKTOP_LIVENESS, PHONE_LIVENESS, type SocketStatus, type VaultSocket } from './sync/VaultSocket'
 import { LockSeal, OwnLocks, inLockScope, lockNonce, type LockPurpose, type LockScope } from './sync/VaultLock'
+import { scopeHere } from './sync/vaultPaths'
 import { MycelSettingTab, DEFAULT_SETTINGS, MOBILE_DOWNLOAD_LIMIT_MB, type MycelSettings } from './settings'
 import { defaultDeviceName, deviceWords } from './device'
 import { CarriedTexts, SyncSession, type AccountNoticeKind, type SyncHost, type SyncTiming } from './SyncSession'
@@ -2559,7 +2560,7 @@ export default class MycelPlugin extends Plugin {
     const moment = new Date(at).toLocaleString()
     if (!docId) return { text: `${await store.createNote(path, text)} is back, from the backup of ${moment}.`, undo: null }
     const settings = this.accountSettings
-    const record: RollbackRecord = { id: toHex(randomBytes(8)), startedAt: Date.now(), to: at, folder: store.entry(docId)?.path ?? path, kind: 'note', state: 'running', notes: 1, files: 0 }
+    const record: RollbackRecord = { id: toHex(randomBytes(8)), startedAt: Date.now(), to: at, folder: store.entry(docId)?.path ?? path, kind: 'note', docId, state: 'running', notes: 1, files: 0 }
     settings?.setRollback(record)
     let message: string
     try {
@@ -2620,7 +2621,8 @@ export default class MycelPlugin extends Plugin {
         // The shared folder's notice comes once its events settled, seconds later.
         const until = Date.now() + TRASHED_BY_ROLLBACK_MS
         for (const id of ids) this.trashedByRollback.set(id, until)
-      }
+      },
+      movingFolders: (moves) => this.folders?.rolledBack(moves)
     })
   }
 
@@ -2698,8 +2700,16 @@ export default class MycelPlugin extends Plugin {
     const keys = this.keys
     const purpose = keys ? await new LockSeal(keys.settingsCrypto(), keys.vaultId).open(lock.sealed) : null
     this.otherLock = { lock, purpose }
-    // A lock this device cannot read covers the vault.
-    const scope: LockScope = purpose?.scope ?? { kind: 'vault' }
+    // A lock this device cannot read covers the vault. One of a note or folder names it as the index does.
+    const { store, attachments } = this
+    const named: LockScope = purpose?.scope ?? { kind: 'vault' }
+    const scope = store
+      ? scopeHere(named, {
+          notes: store.allEntries(),
+          files: attachments?.isReady ? attachments.allEntries() : [],
+          placeOf: (id) => store.pathOf(id) ?? attachments?.pathOf(id)
+        })
+      : named
     const what = purpose ? `${purpose.what}, on ${deviceWords(purpose.device)}` : 'another device of yours'
     this.editLocks.set(false, {
       scope,
@@ -2975,10 +2985,10 @@ export default class MycelPlugin extends Plugin {
       this.folderMarks.destroy()
       return
     }
-    const live = index.liveFolders()
+    const live = this.folders?.marks() ?? index.liveFolders().map(({ folder }) => ({ path: folder.path, own: !folder.owner }))
     this.folderMarks.render(
-      live.filter(({ folder }) => !folder.owner).map(({ folder }) => folder.path),
-      live.filter(({ folder }) => folder.owner).map(({ folder }) => folder.path)
+      live.filter(({ own }) => own).map(({ path }) => path),
+      live.filter(({ own }) => !own).map(({ path }) => path)
     )
   }
 
@@ -3053,6 +3063,12 @@ export default class MycelPlugin extends Plugin {
       case 'waits':
         new Notice(
           `"${name(news.path)}" was not shared: its folder "${name(news.folderPath)}" waits to move past an earlier state of the server. It stays where it is, and you are asked again once the folder has moved on.`,
+          15_000
+        )
+        return
+      case 'other-name':
+        new Notice(
+          `"${name(news.path)}" is not in the shared folder "${name(news.folderPath)}": on this device that folder is still called "${name(news.here)}". Rename it here to a name every device can give, and it is the shared folder on all of them again.`,
           15_000
         )
         return
