@@ -947,7 +947,9 @@ export class Folders {
     for (const { docId, entry } of live) {
       const known = this.index.entry(docId)
       const target = joinPath(mount, entry.path)
-      if (!known || back.has(docId)) {
+      // Asked note by note, and another device of the account may have taken it in meanwhile: taken in once more, it was
+      // `A 2.md` everywhere (audit 21, L1).
+      if (!known || (back.has(docId) && known.forkedTo)) {
         this.index.adopt(docId, this.freePlace(target), {
           shared: true,
           owner: folder.owner,
@@ -1210,6 +1212,8 @@ export class Folders {
       if (entry.folder || entry.via || before(entry.updatedAt) || this.pendingFiles.has(fileId) || this.asking.has(key) || this.dismissed.has(key)) continue
       const place = this.placeOf(entry.path)
       if (place?.folderId !== folderId || this.attachments.isExcluded(entry.path)) continue
+      // Taken out of the folder by its owner, and kept here: nobody moved it in (audit 21, O2).
+      if (folder.owner && fi.allFiles().some(({ entry: listed }) => listed.leftAt !== undefined && listed.path === place.rel)) continue
       if (folder.placedAt !== undefined && waits(entry.updatedAt)) {
         // Looked at again once that moment passed.
         this.fresh.add(folderId)
@@ -1351,6 +1355,9 @@ export class Folders {
     const entry = this.attachments?.entryOf(change.fileId)
     const to = this.placeOf(change.to)
     if (!entry || entry.deletedAt || entry.folder || !to || this.placeOf(change.from)?.folderId === to.folderId) return
+    // Made in a shared folder a moment ago: `renamedFile` says whose it is once the events settled - the folder may be what moved.
+    const made = this.pendingFiles.get(change.fileId)
+    if (made?.kind === 'renamed' && made.madeIn !== undefined) return
     this.askedEarly.add(`file:${change.fileId}`)
     this.ask(to, change)
   }
@@ -1749,6 +1756,8 @@ export class Folders {
     for (const { folderId, folder } of this.index.liveFolders()) {
       const mount = here.get(folderId) ?? folder.path
       if (this.isFolder(mount) || this.missing.has(folderId)) continue
+      // In an excluded folder it is this device's alone, as its notes are: deleted there, it goes on everywhere else.
+      if (this.store.isExcluded(joinPath(mount, 'note.md'))) continue
       const lay = mount === folder.path && this.store.folderPlace(folderId) === mount
       const named = lay && events.some((event) => event.kind === 'deleted' && (event.path === mount || inside(mount, event.path)))
       const went = (change: LocalChange | LocalFileChange): boolean =>
@@ -2925,7 +2934,8 @@ export class Folders {
    * everyone once they were given the folder again.
    */
   private letFilesGo(): void {
-    for (const { fileId, entry } of this.attachments?.liveFiles() ?? []) {
+    // Those in the trash too: brought back, one was the share's again (audit 21, L4).
+    for (const { fileId, entry } of [...(this.attachments?.liveFiles() ?? []), ...(this.attachments?.tombstones() ?? [])]) {
       const folder = entry.folder && this.index.folder(entry.folder.id)
       if (!entry.folder || !folder || (!folder.endedAt && !folder.leftAt)) continue
       this.attachments?.setFolderLink(fileId, null)

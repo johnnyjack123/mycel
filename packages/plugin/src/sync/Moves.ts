@@ -4,7 +4,7 @@ import { contentHash } from '@mycel/shared/crypto'
 import { contentSince, type AttachmentIndex } from './AttachmentIndex.js'
 import type { AttachmentStore } from './AttachmentStore.js'
 import type { DocStore } from './DocStore.js'
-import type { StateStore } from './StateStore.js'
+import type { FileState, StateStore } from './StateStore.js'
 import type { VaultIndex } from './VaultIndex.js'
 import type { Folders } from '../share/Folders.js'
 import { vaultFind, vaultHolds } from './vaultPaths.js'
@@ -370,7 +370,8 @@ export class Moves {
       if (displaced.ids.has(question.id)) for (const candidate of question.candidates) if (this.isPlaceOf(question, candidate.path)) candidate.tookPlace = true
       // Renamed in Obsidian to a place that was asked about, and still is: carried out once that is free (`carryOn`).
       const at = question.candidates.filter(({ path }) => path === state.waitsAt(question.id))
-      if (at.length > 0) Object.assign(question, { candidates: at, renamedHere: true })
+      // A file made since at the name it left waits with it, as while it was asked (`occupied`).
+      if (at.length > 0) Object.assign(question, { candidates: [...at, ...question.candidates.filter((c) => c.tookPlace && !at.includes(c))], renamedHere: true })
       else state.setWaitsAt(question.id, null)
     }
     this.open = questions
@@ -517,6 +518,7 @@ export class Moves {
       return lies === 'other' && this.whoseWas(item.at, gone) !== undefined
     }
     for (const item of this.sharedAlone()) if (isAnothers(item, this.liesAt(item, item.at))) add(item)
+    for (const item of this.renamedInto()) if (this.liesAt(item, item.at) !== 'same') add(item)
     if (!folders) return displaced
     let byName: Map<string, TFile[]> | null = null
     for (const { folderId } of index.liveFolders()) {
@@ -561,6 +563,24 @@ export class Moves {
       for (const item of had) if (here.get(item.id) !== 'nothing') add(item)
     }
     return displaced
+  }
+
+  /**
+   * The notes and files whose place another one was renamed to in Obsidian while it was asked about, and still lies at - and
+   * that other one, where a file made since has the name it left. Whoever they are shared with: a private one's place read
+   * as its own again, the other's text went into it, and the window said of that one that it was deleted (audit 21, L3).
+   */
+  private renamedInto(): Had[] {
+    const { app, index, attachmentIndex, state } = this.parts
+    const items = [
+      ...index.live().map(({ docId }): [MoveKind, string, FileState | undefined] => ['note', docId, state.get(docId)]),
+      ...attachmentIndex.live().map(({ fileId }): [MoveKind, string, FileState | undefined] => ['file', fileId, state.attachment(fileId)])
+    ].flatMap(([kind, id, known]): Had[] => (known ? [{ kind, id, at: known.path, mtime: known.mtime, size: known.size }] : []))
+    const exists = (path: string | undefined): path is string => path !== undefined && app.vault.getAbstractFileByPath(path) !== null
+    const went = new Map(items.flatMap((item) => [state.waitsAt(item.id)].filter(exists).map((path): [string, string] => [item.id, pathKey(path)])))
+    if (went.size === 0) return []
+    const taken = new Set(went.values())
+    return items.filter(({ id, at }) => exists(at) && (went.has(id) || taken.has(pathKey(at))))
   }
 
   /** The notes and files shared on their own, in no shared folder, as this device last had them. */

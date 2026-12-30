@@ -8,6 +8,19 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.23** (2026-12-30, branch `fix/audit-21`) - **The twenty-first audit's findings, fixed** (`docs/AUDIT21.md`: two medium, four
+  low, and three of the five older ones it came across).
+  - **What lies in an excluded folder is each device's own.** Deleted there, a note or picture went to the trash on every device; so did
+    the one another device had archived under the name of something this one had there. A delete in an excluded folder is this device's
+    alone now, a name taken there gets a second one, and only a move out of it is told (M1, M2; `docs/PHASE4.md`).
+  - **A note of a shared folder given to someone on its own:** what they wrote never left their device (O1, since 0.9.9). It is written
+    under the key its owner sealed for them, and never under a folder's the server names.
+  - **A folder given again** to someone with two devices on left its notes as `A 2.md` (L1); **a picture made in a shared folder** that
+    was renamed at once, or made with no network, was asked about as if moved in (L2, O3), and one its owner took out, at every start
+    (O2); **one brought back from the trash** after its share had ended was still the share's (L4).
+  - **A private note renamed to a place asked about** was mixed with the one missing there after a restart (L3).
+  - **Checked by** the audit's scripts (`test:audit21`, each with a finding failing on 1.1.22) and two written with the fixes, one with
+    a server that lies about a note's folder.
 - **1.1.22** (2026-12-30, branch `fix/audit-20`) - **The twentieth audit's findings, fixed** (`docs/AUDIT20.md`: four medium, two
   low; it read the fixes of 1.1.21, which never reached `main` without these).
   - **A picture moved into an excluded folder** stayed where it was on the other devices, and deleting that leftover threw the

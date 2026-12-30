@@ -334,7 +334,8 @@ export class AttachmentIndex {
   /** Nothing ties a file of this vault to a note whose share is over any more (`SharedFiles.letGo`). */
   letGoOfNotes(over: (docId: string) => boolean): void {
     this.doc.transact(() => {
-      for (const { fileId, entry } of this.live()) {
+      // Those in the trash too: brought back, one was the share's again (audit 21, L4).
+      for (const { fileId, entry } of [...this.live(), ...this.deleted()]) {
         if (!entry.via || !over(entry.via.docId)) continue
         const { via: _via, ...own } = entry
         this.files.set(fileId, own)

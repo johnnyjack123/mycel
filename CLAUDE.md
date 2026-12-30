@@ -55,7 +55,8 @@ the sixteenth, of 1.1.16's, with three medium and two low (fixed in 1.1.17), **`
 the seventeenth, of 1.1.17's, with four medium and four low (fixed in 1.1.18), **`docs/AUDIT17.md`**;
 the eighteenth, of 1.1.18's, with six medium and three low (fixed in 1.1.20), **`docs/AUDIT18.md`**;
 the nineteenth, of 1.1.20's, with five medium and five low (fixed in 1.1.21), **`docs/AUDIT19.md`**;
-the twentieth, of 1.1.21's, with four medium and two low (fixed in 1.1.22), **`docs/AUDIT20.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
+the twentieth, of 1.1.21's, with four medium and two low (fixed in 1.1.22), **`docs/AUDIT20.md`**;
+the twenty-first, of 1.1.22's, with two medium and four low (fixed in 1.1.23), **`docs/AUDIT21.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
 Licence: AGPL-3.0-or-later (`LICENSE.md`, the user, 2026-11-03).
 
 ## Non-negotiable invariants
@@ -145,7 +146,9 @@ someone's notes. Treat them as rules, not preferences.
     says it is (`isAnothers`), and its delete is carried out by that, never by who has the name now. Taken for the new note's, the
     deleted text came back in it on every device (1.1.20). That state goes only once the file is gone: one a program holds open stays
     the deleted note's (`stuck`), read into none and written by none, until the delete goes through (1.1.21) - let go of first, the old
-    file replaced the new one everywhere. And two names a case apart are one place: renamed so while Mycel was not
+    file replaced the new one everywhere. In an excluded folder the index says nothing of what lies here: whose a file there is, only
+    this device's state tells, and a delete there is this device's alone (`onDelete`, `archiveBeside`, 1.1.23) - told, an archive
+    emptied on one device was emptied on all; only moves in, within and out travel. And two names a case apart are one place: renamed so while Mycel was not
     running, a note is told as renamed, never taken in as a second one (`Moves.followCase`), and a folder renamed so elsewhere is
     renamed as a folder here (`FolderCase`): its files moved one by one, on Windows it keeps its old name (audit 18, M2).
 14. **Nothing readable leaves the device.** Frames, snapshots, presence, titles
@@ -384,7 +387,8 @@ someone's notes. Treat them as rules, not preferences.
     and the account's own public keys are derived from its private ones, never the server's copy,
     a folder's share covers only notes this vault's index has in it (`ownNotesIn`), a
     note is written under a folder's key only when the index has it in that folder
-    (`tieAgrees`), a key is taken only when the room's owner sealed it (`openSealed`),
+    (`tieAgrees`) - someone else's, given on its own out of a folder of theirs, under the key they sealed for it and no other
+    (`givenKey`, 1.1.23) -, a key is taken only when the room's owner sealed it (`openSealed`),
     and a file of this vault goes into a shared note's list only for a link this account
     claimed, or a note shared from here with its files (`SharedFiles.approve`). A link is
     someone's only by its claim (`LinkClaims`, 0.9.11): signed, written by the device whose
@@ -1380,6 +1384,7 @@ npm run test:audit17   # every finding of the seventeenth audit (docs/AUDIT17.md
 npm run test:audit18   # every finding of the eighteenth audit (docs/AUDIT18.md), of 1.1.18's fixes, and a note put in a deleted one's place
 npm run test:audit19   # every finding of the nineteenth audit (docs/AUDIT19.md), of 1.1.20's fixes, names passed on in a shared folder, a folder or note shared a second time, and what lies next to the findings
 npm run test:audit20   # every finding of the twentieth audit (docs/AUDIT20.md), of 1.1.21's fixes, and what lies next to them
+npm run test:audit21   # every finding of the twenty-first audit (docs/AUDIT21.md), of 1.1.22's fixes, and what lies next to them
                        # not in CI, for a new fault: packages/plugin/scripts/fuzz/{vault,folder,files}.mts, devices doing whatever comes, by a seed
 npm run test:link      # a note shared through a link (1.1): made, listed, read live by guests built from the page's code, a second link's rotation, revoked, expired, the token's scope, a link nobody recorded, the page's headers; a link that edits, carets both ways with their marks, a reader's forged push refused, an expired link revoked by the owner's other device; a note's pictures; a shared folder through a link: read, edited, notes created and renamed, its picture, the token's reach, revoked, expired, ended with the share; offline: the guest's rooms in fake-indexeddb, opened with no network, typed offline and sent later, a log not the one kept held, an ended link's unsent changes, a folder's note sent unopened, the service worker served; the pictures a print waits for — in-process server
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
@@ -1695,7 +1700,9 @@ between two snapshots, never a merge.
   2026-11-29, after the fifth): a finding that loses data or stops the sync with no attacker at all,
   or that one attacker can use alone. A medium one that needs a malicious server *and* a second
   party (a contact, a member) or a narrow timing is fixed, or accepted in the report with its reason,
-  without another round - such findings grew ever more special and would not have stopped coming.
+  without another round - such findings grew ever more special and would not have stopped coming. For 1.2.0 the rounds
+  end with the twenty-second (the user, 2026-12-30), narrowed to two questions: after it only what loses data for good, stops the
+  sync or shows a note to someone it is not for is fixed before the release, the rest in a patch after it.
   The repository is public and every commit
   is pushed: the report and its reproductions are committed together with their fixes,
   never before, and become `npm run test:audit<N>` in CI.
