@@ -337,6 +337,8 @@ folderKey[f] ── HKDF "ids"                 ──► the key new notes and f
 
 - **With C:** sharing it works as now. While it is in the folder its keys come from the
   folder's, sealed to C one by one; a revoke in the folder carries C's new key (above).
+  C's vault can never have the note in that folder, so C writes under the key sealed to them,
+  whatever folder the server names (1.1.23: until then nothing C wrote left their device).
 - **With B, who is in the folder too:** B's vault has the note once, where B had it; the
   mirror finds it outside the mount and leaves it there, as in E2.3. The server gives B the
   higher role; ending one share keeps the other; B forks only once neither is left. The

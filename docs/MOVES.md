@@ -117,6 +117,7 @@ Everything else syncs.
   restart too (`waitsAt`, 1.1.22). Only the missing note itself, put back by hand, answers it: the file that was found elsewhere, or
   one that says what the note last did and no other note says - an empty one never (`asLast`, 1.1.22). A shared folder is back only
   with more than half of what was gone from it. What another device put there is that one's by the index, and answers nothing.
+  All of that holds for private notes as for shared ones, after a restart too (`renamedInto`, 1.1.23).
 - Where a shared folder lay is kept until it is answered (`asked:` in `folders.json`): another one the person placed there
   makes its record move away, and the next start no longer knew it as gone.
 - An answer checks first that its premise still holds: the new file is still there, and the entry is still gone. If not,

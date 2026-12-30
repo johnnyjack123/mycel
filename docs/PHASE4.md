@@ -26,7 +26,16 @@ belong to which shared note. It sees no names, paths or content.
   config folder and everything else Obsidian hides (dot folders; plugins and their
   settings are a milestone of their own, after 1.0.0), and files over the server's limit.
   A file moved into an excluded folder on one device is moved there on the others, as a note is
-  (1.1.22), and nothing of it syncs from then on.
+  (1.1.22), and nothing of it syncs from then on. What lies in there is each device's own (1.1.23):
+  - A delete there is this device's alone; the others keep theirs. Before, an archive emptied on the
+    laptop was emptied everywhere. Someone else's shared note deleted there is not left either.
+  - Something of this device's own at that name stays what it is; what is moved in elsewhere lies
+    beside it here, and is this device's own from then on.
+  - A move travels on: out of the folder on one device, it is out of it on all, those that had
+    deleted it included, and syncs again, with what was written meanwhile.
+  - The exclusion taken back, with the next start everything the account still has there comes to
+    every device again, what was deleted in there too: no device ever told the account of that delete. Until then its
+    content stays on the server.
 - A file over the limit stays on the device, and the log says so once. *(A mark in
   the file's menu is not built yet.)*
 

@@ -1612,7 +1612,7 @@ export class MycelSettingTab extends PluginSettingTab {
       desc:
         excluded.length === 0 && tooLarge?.length === 0
           ? `None: nothing is excluded, and every file is ${most} or smaller, the most the server takes. ${hidden}`
-          : `They reach none of your other devices. ${hidden}`,
+          : `What is in them reaches none of your other devices, and deleting one here deletes it nowhere else. ${hidden}`,
       render: (row) => {
         this.lastRow = row.settingEl
         return below(row, (el) => {
@@ -1657,7 +1657,7 @@ export class MycelSettingTab extends PluginSettingTab {
         items: [
           {
             name: 'Exclude',
-            desc: 'One glob per line, matched against the vault-relative path. Example: Private/**',
+            desc: 'One glob per line, matched against the vault-relative path. Example: Private/**. What lies in there is each device\'s own: only moving a note or file in or out reaches the others. A line taken away counts from the next start of Obsidian.',
             render: (row) => {
               this.lastRow = row.settingEl
               row.addTextArea((area) =>

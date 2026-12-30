@@ -6,7 +6,7 @@ import { ApiError } from '../account/api.js'
 import type { AttachmentIndex, SharedBase } from './AttachmentIndex.js'
 import { BlobMissing, type Blobs } from './Blobs.js'
 import { matchesGlob } from './glob.js'
-import { besides, KeptNames, keptNameNotice, numbered, renameInRounds, StuckDeletes, stuckDeleteNotice } from './renames.js'
+import { besides, KeptNames, keptNameNotice, numbered, renameInRounds, StuckDeletes, stuckDeleteNotice, type PendingRename } from './renames.js'
 import { vaultFind, vaultHolds } from './vaultPaths.js'
 import type { AsLast } from './DocStore.js'
 import type { AttachmentState, StateStore } from './StateStore.js'
@@ -574,6 +574,7 @@ export class AttachmentStore {
     this.ready = true
     this.markStarted()
     for (const replay of this.early.splice(0)) await replay()
+    this.forgetArchived()
     // Deletes before the scan, which would otherwise take a file another
     // device deleted for one that is new here.
     await this.applyDeletes()
@@ -613,6 +614,14 @@ export class AttachmentStore {
       new Promise((resolve) => window.setTimeout(resolve, STOP_DRAIN_MS))
     ])
     this.listeners.clear()
+  }
+
+  /** As the notes' (`DocStore.forgetArchived`). */
+  private forgetArchived(): void {
+    for (const fileId of this.state.fileIds()) {
+      const path = this.state.attachment(fileId)?.path
+      if (path !== undefined && this.isExcluded(path) && !this.app.vault.getAbstractFileByPath(path)) this.forget(fileId)
+    }
   }
 
   /** Every file that does not look as last agreed. One scan at a time. */
@@ -691,6 +700,12 @@ export class AttachmentStore {
    */
   private readonly overwritten = new Set<string>()
 
+  /**
+   * Files an event told of that could not be taken in at once - no network. Taken for found by the scan that did, a picture the
+   * person had just put into a shared folder was asked about, and until then went to nobody (audit 21, O3).
+   */
+  private readonly madeHere = new Set<string>()
+
   private settle(file: TFile): void {
     if (!this.tracks(file)) return
     const path = file.path
@@ -700,7 +715,11 @@ export class AttachmentStore {
       path,
       window.setTimeout(() => {
         this.settling.delete(path)
-        void this.syncLocal(file, true).catch((error: unknown) => this.failed(error))
+        void this.syncLocal(file, true).catch((error: unknown) => {
+          // Tried again by a scan: made here all the same, not found.
+          if (this.state.attachmentAt(path) === undefined) this.madeHere.add(path)
+          this.failed(error)
+        })
       }, isCanvasPath(path) ? this.options.canvasSettleMs : this.options.settleMs)
     )
   }
@@ -722,7 +741,8 @@ export class AttachmentStore {
     if (known !== undefined && (this.isAnothers(known, path) || this.heldMoves.has(known))) return
     const fileId = known ?? this.state.attachmentAt(path) ?? (await this.index.nextId(path))
     const bytes = Math.max(file.stat.size, this.index.entry(fileId)?.size ?? 0)
-    await this.guarded(fileId, bytes, () => this.takeIn(fileId, file, path, changed))
+    await this.guarded(fileId, bytes, () => this.takeIn(fileId, file, path, changed || this.madeHere.has(path)))
+    if (this.state.attachmentAt(path) !== undefined) this.madeHere.delete(path)
   }
 
   /** Whether another device deleted or renamed the file lying here, and this one has not carried that out yet (`DocStore.movedOn`). */
@@ -733,14 +753,35 @@ export class AttachmentStore {
 
   /** Whether the file at the place of one is still that other one's (`DocStore.isAnothers`). */
   private isAnothers(fileId: string, path: string): boolean {
+    if (this.isExcluded(path)) return this.state.attachmentAt(path) !== fileId
     return this.state.attachmentAt(path) !== fileId && (this.movedOn(path) || (this.oldNames.idAt(path) ?? fileId) !== fileId)
   }
 
   /** The file lying at a path, by what this device last had there (`DocStore.lyingAt`). */
   private lyingAt(path: string): string | undefined {
     const had = this.state.attachmentAt(path)
-    if (had === undefined || !this.movedOn(path)) return this.idAt(path)
-    return this.displaced.has(had) ? undefined : had
+    if (!this.isExcluded(path) && (had === undefined || !this.movedOn(path))) return this.idAt(path)
+    return had !== undefined && this.displaced.has(had) ? undefined : had
+  }
+
+  /** As a note's (`DocStore.movedTo`, `nameAt`). */
+  private movedTo(path: string, oldPath: string): string | undefined {
+    const there = this.index.idForPath(path)
+    const isIt = there !== undefined && (!this.isExcluded(path) || [path, oldPath].includes(this.state.attachment(there)?.path ?? ''))
+    return isIt ? there : this.lyingAt(oldPath)
+  }
+
+  private nameAt(fileId: string, path: string): string {
+    const indexed = this.indexedPath(fileId)
+    const there = this.isExcluded(path) && indexed !== path && this.index.pathTaken(path) && (indexed === undefined || pathKey(indexed) !== pathKey(path))
+    return there ? this.freeBeside(path) : path
+  }
+
+  /** The first free name beside one that is taken. */
+  private freeBeside(path: string): string {
+    let free = numbered(path, 2)
+    for (let n = 3; vaultHolds(this.app.vault, free) || this.index.pathTaken(free); n += 1) free = numbered(path, n)
+    return free
   }
 
   private leavingAt(path: string): Promise<void> | undefined {
@@ -1164,22 +1205,27 @@ export class AttachmentStore {
     if (this.oldNames.idAt(file.path)) return
     // Too large under its old name, it is read again under the new one.
     this.tooLarge.delete(oldPath)
+    this.madeHere.delete(oldPath)
     // The new path first, for the reason notes look it up first: a rename this
     // device applied for another one arrives here too.
     // And the old one by whose file lay there: a picture under a name of its own here, taken for a new one, came into a
     // shared folder a second time when the folder moved (audit 13, L1).
-    const fileId = this.index.idForPath(file.path) ?? this.lyingAt(oldPath)
+    const fileId = this.movedTo(file.path, oldPath)
     if (!fileId || this.indexedPath(fileId) === undefined) {
       if (fileId) this.letGo(fileId, oldPath)
       this.settle(file)
       return
     }
     const from = this.indexedPath(fileId) ?? oldPath
-    const renamed = this.index.rename(fileId, file.path)
+    const to = this.nameAt(fileId, file.path)
+    const renamed = this.index.rename(fileId, to)
     this.oldNames.drop(fileId)
     const known = this.state.attachment(fileId)
     if (known) this.state.setAttachment(fileId, { ...known, path: file.path })
-    if (renamed) for (const listener of this.fileListeners) listener({ kind: 'renamed', fileId, from, lay, to: file.path, ...(unseen ? { unseen } : {}) })
+    if (renamed) for (const listener of this.fileListeners) listener({ kind: 'renamed', fileId, from, lay, to, ...(unseen ? { unseen } : {}) })
+    if (to !== file.path) void this.applyRemoteChanges()
+    // Out of an excluded folder it syncs, with what was written there.
+    else if (this.isExcluded(oldPath)) this.settle(file)
   }
 
   async onDelete(path: string): Promise<void> {
@@ -1192,6 +1238,7 @@ export class AttachmentStore {
     if (timer !== undefined) window.clearTimeout(timer)
     this.settling.delete(path)
     this.tooLarge.delete(path)
+    this.madeHere.delete(path)
     // This device carrying out a delete made elsewhere. Brought back on another
     // device meanwhile, the entry at this path is live again - and taking this
     // event for a delete made here deleted it once more, for everyone in its
@@ -1202,8 +1249,13 @@ export class AttachmentStore {
     if (this.stopped) return
     const fileId = this.lyingAt(path)
     if (!fileId) return
-    if (this.indexedPath(fileId) === undefined) this.letGo(fileId, path)
-    else await this.remove(fileId, path)
+    const indexed = this.indexedPath(fileId)
+    if (indexed === undefined) this.letGo(fileId, path)
+    else if (this.isExcluded(path) || this.isExcluded(indexed)) {
+      // This device's alone, and so is its delete, as a note's.
+      log.info(`${path}: deleted here, in an excluded folder; the other devices keep theirs`)
+      this.forget(fileId)
+    } else await this.remove(fileId, path)
   }
 
   /** A file deleted on another device, gone from its place by hand here: that delete is carried out. */
@@ -1403,6 +1455,7 @@ export class AttachmentStore {
         const follows = known && known.path !== entry.path && !this.oldNames.waits(fileId) && !this.displaced.has(fileId) && !this.heldMoves.has(fileId)
         return follows ? [{ id: fileId, at: known.path, to: entry.path }] : []
       })
+      await this.archiveBeside(pending)
       await renameInRounds(pending, {
         taken: (path) => Boolean(this.app.vault.getAbstractFileByPath(path)),
         claimed: (path) => Boolean(this.idAt(path)),
@@ -1416,6 +1469,35 @@ export class AttachmentStore {
     } while (await this.makeWay())
   }
 
+  /** Files moved into an excluded folder elsewhere where this device has something of its own at that name (`DocStore.archiveBeside`). */
+  private async archiveBeside(pending: PendingRename[]): Promise<void> {
+    for (const item of pending.slice()) {
+      const there = this.isExcluded(item.to) ? vaultFind(this.app.vault, item.to, item.at) : null
+      if (!there || pending.some(({ at }) => at === there.path)) continue
+      pending.splice(pending.indexOf(item), 1)
+      await this.withLock(item.id, async () => {
+        const file = this.app.vault.getAbstractFileByPath(item.at)
+        if (this.stopped || this.state.attachment(item.id)?.path !== item.at || !(file instanceof TFile) || this.indexedPath(item.id) !== item.to) return
+        const place = this.isExcluded(item.at) ? item.at : this.freeBeside(item.to)
+        if (place !== item.at) {
+          // Before the rename: its event is none of a person's.
+          this.aside.add(place)
+          window.setTimeout(() => this.aside.delete(place), TRASH_EVENT_MS)
+          try {
+            await this.ensureFolder(parentOf(place))
+            await this.app.vault.rename(file, place)
+          } catch (error) {
+            this.aside.delete(place)
+            log.error(`${item.at}: moving it to ${place} failed; tried again with the next change`, error)
+            return
+          }
+        }
+        this.forget(item.id)
+        log.info(`${item.at}: moved to ${item.to} on another device, where this one has a file of its own; it lies at ${place}`)
+      })
+    }
+  }
+
   /** A file under an old name here goes to a free one once the index gives that name to another (`DocStore.makeWay`). */
   private async makeWay(): Promise<boolean> {
     let moved = false
@@ -1426,8 +1508,7 @@ export class AttachmentStore {
           const known = this.state.attachment(id)
           const file = this.app.vault.getAbstractFileByPath(at)
           if (!known || !(file instanceof TFile) || this.oldNames.placeOf(id) !== at) return false
-          let free = numbered(at, 2)
-          for (let n = 3; vaultHolds(this.app.vault, free) || this.index.pathTaken(free); n += 1) free = numbered(at, n)
+          const free = this.freeBeside(at)
           // Before the rename, whose event must find it.
           this.oldNames.moved(id, free)
           this.state.setAttachment(id, { ...known, path: free })
@@ -1489,7 +1570,7 @@ export class AttachmentStore {
       // Gone here without this device noticing - deleted while Obsidian was
       // closed. Like a note, it is fetched again rather than deleted everywhere.
       this.state.forgetAttachment(fileId)
-      await this.pull(fileId, true, known.path)
+      if (!this.isExcluded(entry.path)) await this.pull(fileId, true, known.path)
       return
     }
     if (known.path !== entry.path && !this.oldNames.waits(fileId)) {
@@ -1882,6 +1963,11 @@ export class AttachmentStore {
   /** Every live file of this vault. */
   liveFiles(): Array<{ fileId: string; entry: AttachmentEntry }> {
     return this.index.live()
+  }
+
+  /** Every deleted one the vault remembers. */
+  tombstones(): Array<{ fileId: string; entry: AttachmentEntry }> {
+    return this.index.deleted()
   }
 
   /** A shared folder's file deleted for everyone: deleted here as a delete from another device is (`applyDelete`). */

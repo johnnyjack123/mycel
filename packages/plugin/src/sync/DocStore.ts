@@ -17,7 +17,7 @@ import { additiveEdits, reconcile, type ReconcileOutcome } from './Reconciler.js
 import { matchesGlob } from './glob.js'
 import { FORK_ORIGIN, RESTORE_ORIGIN, SYNC_ORIGIN } from './origin.js'
 import { seedUpdate } from './seed.js'
-import { KeptNames, keptNameNotice, numbered, renameInRounds, StuckDeletes, stuckDeleteNotice } from './renames.js'
+import { KeptNames, keptNameNotice, numbered, renameInRounds, StuckDeletes, stuckDeleteNotice, type PendingRename } from './renames.js'
 import { memoryHistory, type HistoryEntry, type HistoryStore } from './History.js'
 import type { BackupStore } from './BackupStore.js'
 import type { EmptyReads } from './EmptyReads.js'
@@ -594,6 +594,7 @@ export class DocStore {
     log.info(`vault index arrived: ${this.index.live().length} notes, ${this.index.deleted().length} deleted`)
     this.indexReady = true
     for (const replay of this.early.splice(0)) await replay()
+    this.forgetArchived()
     for (const listener of this.readyListeners) listener()
 
     // Deletes before the scan: the scan would otherwise find the file of a note
@@ -605,6 +606,17 @@ export class DocStore {
     await this.scanVault()
     await this.applyRemoteIndexChanges()
     return true
+  }
+
+  /**
+   * What lay in an excluded folder here and was deleted while Mycel was not running: this device's alone, as its delete is
+   * (`onDelete`). Known on, a file of its own made at that name later was taken for the archived note, and moved it.
+   */
+  private forgetArchived(): void {
+    for (const docId of this.state.docIds()) {
+      const path = this.state.get(docId)?.path
+      if (path !== undefined && this.isExcluded(path) && !this.app.vault.getAbstractFileByPath(path)) this.forget(docId)
+    }
   }
 
   /** Resolves when the vault index arrives, however long that takes. */
@@ -1226,8 +1238,31 @@ export class DocStore {
    */
   private lyingAt(path: string): string | undefined {
     const had = this.state.docAt(path)
-    if (had === undefined || !this.movedOn(path)) return this.idAt(path)
-    return this.displaced.has(had) ? undefined : had
+    // What lies in an excluded folder is each device's own: the index only says what others have there. By it alone, a note
+    // of this device's deleted there was deleted on the one that had archived another of that name (audit 21, M1).
+    if (!this.isExcluded(path) && (had === undefined || !this.movedOn(path))) return this.idAt(path)
+    return had !== undefined && this.displaced.has(had) ? undefined : had
+  }
+
+  /** The note a rename moved: the one the index has at its new place, for a rename this device carries out - else whose file lay at the old one. */
+  private movedTo(path: string, oldPath: string): string | undefined {
+    const there = this.index.docIdForPath(path)
+    // In an excluded folder that may be another device's alone, of the same name.
+    const isIt = there !== undefined && (!this.isExcluded(path) || [path, oldPath].includes(this.state.get(there)?.path ?? ''))
+    return isIt ? there : this.lyingAt(oldPath)
+  }
+
+  /** The name a note moved to `path` gets in the index: one beside it, where another device has a note of its own at that name in an excluded folder. */
+  private nameAt(docId: string, path: string): string {
+    const there = this.isExcluded(path) && this.index.pathFor(docId) !== path && this.index.pathTaken(path, this.index.pathFor(docId))
+    return there ? this.freeBeside(path) : path
+  }
+
+  /** The first free name beside one that is taken. */
+  private freeBeside(path: string): string {
+    let free = numbered(path, 2)
+    for (let n = 3; vaultHolds(this.app.vault, free) || this.index.pathTaken(free); n += 1) free = numbered(path, n)
+    return free
   }
 
   /** The file a note has here, if any - not another's that has yet to leave its place. */
@@ -1423,6 +1458,7 @@ export class DocStore {
    * So with one that keeps an old name here and is still to make way (`KeptNames`).
    */
   private isAnothers(docId: string, path: string): boolean {
+    if (this.isExcluded(path)) return this.state.docAt(path) !== docId
     return this.state.docAt(path) !== docId && (this.movedOn(path) || (this.oldNames.idAt(path) ?? docId) !== docId)
   }
 
@@ -1854,7 +1890,7 @@ export class DocStore {
     // The new path first. When the index already has a note there, this is a
     // rename it asked for - from another device - and the old path may by now
     // belong to a different note, which looking it up first used to move too.
-    const docId = this.index.docIdForPath(file.path) ?? this.lyingAt(oldPath)
+    const docId = this.movedTo(file.path, oldPath)
     if (!docId || this.index.pathFor(docId) === undefined) {
       // Deleted elsewhere, its file not gone yet: the person keeps it, as a note of its own.
       if (docId) this.letGo(docId, oldPath)
@@ -1865,12 +1901,18 @@ export class DocStore {
     // The identity is the document, not the path, so a rename is a rename -
     // not a delete plus a new note that has lost its history.
     const from = this.index.pathFor(docId) ?? oldPath
-    const renamed = this.index.rename(docId, file.path)
+    const to = this.nameAt(docId, file.path)
+    const renamed = this.index.rename(docId, to)
     this.oldNames.drop(docId)
     const known = this.state.get(docId)
     if (known) this.state.set(docId, { ...known, path: file.path })
+    // Never agreed on yet: in an excluded folder nothing else says that this file is the note.
+    else if (this.isExcluded(file.path)) this.state.set(docId, { path: file.path, mtime: 0, size: 0 })
     this.arrived(docId)
-    if (renamed) this.told({ kind: 'renamed', docId, from, lay, to: file.path, ...(unseen ? { unseen } : {}) })
+    if (renamed) this.told({ kind: 'renamed', docId, from, lay, to, ...(unseen ? { unseen } : {}) })
+    if (to !== file.path) void this.applyRemoteIndexChanges()
+    // It syncs from here on, and so does what was written in the excluded folder.
+    else if (this.isExcluded(oldPath)) await this.syncFile(file)
   }
 
   async onDelete(path: string): Promise<void> {
@@ -1890,8 +1932,13 @@ export class DocStore {
     if (this.stopped) return
     const docId = this.lyingAt(path)
     if (!docId) return
-    if (this.index.pathFor(docId) === undefined) this.letGo(docId, path)
-    else await this.remove(docId, path)
+    const indexed = this.index.pathFor(docId)
+    if (indexed === undefined) this.letGo(docId, path)
+    else if (this.isExcluded(path) || this.isExcluded(indexed)) {
+      // This device's alone, and so is its delete: an archive emptied here was emptied on every device (audit 21, M2).
+      log.info(`${path}: deleted here, in an excluded folder; the other devices keep theirs`)
+      this.forget(docId)
+    } else await this.remove(docId, path)
   }
 
   /** The file of a note deleted on another device, gone from its place by hand here: that delete is carried out. */
@@ -2124,8 +2171,7 @@ export class DocStore {
       this.index.revive(docId, known.path)
       return
     }
-    let free = numbered(known.path, 2)
-    for (let n = 3; vaultHolds(this.app.vault, free) || this.index.pathTaken(free); n += 1) free = numbered(known.path, n)
+    const free = this.freeBeside(known.path)
     // Before the rename, whose event must find it.
     this.index.revive(docId, free)
     this.state.set(docId, { ...known, path: free })
@@ -2147,6 +2193,7 @@ export class DocStore {
         const follows = known && known.path !== entry.path && !this.oldNames.waits(docId) && !this.displaced.has(docId) && !this.heldMoves.has(docId)
         return follows ? [{ id: docId, at: known.path, to: entry.path }] : []
       })
+      await this.archiveBeside(pending)
       await renameInRounds(pending, {
         taken: (path) => Boolean(this.app.vault.getAbstractFileByPath(path)),
         claimed: (path) => Boolean(this.idAt(path)),
@@ -2154,6 +2201,39 @@ export class DocStore {
         stopped: () => this.stopped
       })
     } while (await this.makeWay())
+  }
+
+  /**
+   * Notes another device moved into an excluded folder where this one has something of its own at that name: each goes beside
+   * it, and is this device's alone from then on. Left where it was, it stayed known as the archived one, whose place it never
+   * got: deleted or renamed here, so was the one archived there, and no new note could come to its old name (audit 21, M1).
+   */
+  private async archiveBeside(pending: PendingRename[]): Promise<void> {
+    for (const item of pending.slice()) {
+      const there = this.isExcluded(item.to) ? vaultFind(this.app.vault, item.to, item.at) : null
+      if (!there || pending.some(({ at }) => at === there.path)) continue
+      pending.splice(pending.indexOf(item), 1)
+      await this.withLock(item.id, async () => {
+        const file = this.app.vault.getAbstractFileByPath(item.at)
+        if (this.stopped || this.state.get(item.id)?.path !== item.at || !(file instanceof TFile) || this.index.pathFor(item.id) !== item.to) return
+        const place = this.isExcluded(item.at) ? item.at : this.freeBeside(item.to)
+        if (place !== item.at) {
+          // Before the rename: its event is none of a person's.
+          this.aside.add(place)
+          window.setTimeout(() => this.aside.delete(place), TRASH_EVENT_MS)
+          try {
+            await this.ensureFolder(parentOf(place))
+            await this.app.vault.rename(file, place)
+          } catch (error) {
+            this.aside.delete(place)
+            log.error(`${item.at}: moving it to ${place} failed; tried again with the next change`, error)
+            return
+          }
+        }
+        this.forget(item.id)
+        log.info(`${item.at}: moved to ${item.to} on another device, where this one has a file of its own; it lies at ${place}`)
+      })
+    }
   }
 
   /**
@@ -2169,8 +2249,7 @@ export class DocStore {
           const known = this.state.get(id)
           const file = this.app.vault.getAbstractFileByPath(at)
           if (!known || !(file instanceof TFile) || this.oldNames.placeOf(id) !== at) return false
-          let free = numbered(at, 2)
-          for (let n = 3; vaultHolds(this.app.vault, free) || this.index.pathTaken(free); n += 1) free = numbered(at, n)
+          const free = this.freeBeside(at)
           // Before the rename, whose event must find it.
           this.oldNames.moved(id, free)
           this.state.set(id, { ...known, path: free })

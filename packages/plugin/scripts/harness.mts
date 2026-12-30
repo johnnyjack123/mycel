@@ -319,6 +319,8 @@ export class Device {
   readonly moveInQuestions: Array<{ path: string; files: string[]; linked: string[]; strangers: number; people: string[]; at: number }> = []
   /** What the person answers when a note of theirs lies outside its shared folder after a crash. */
   outsideAnswer: 'end' | 'back' | null = null
+  /** The account's exclusions, as the sync starts with them. */
+  excludeGlobs: string[] = []
   /** What this device said about shared folders, oldest first. */
   readonly folderNews: Array<{ kind: string; batch?: unknown; [key: string]: unknown }> = []
   /** Contacts who redeemed a code of this account's with keys it never heard them replace, as the notice names them. */
@@ -482,7 +484,7 @@ export class Device {
       storeOptions: () => ({
         vaultId: openVault.vaultId,
         user,
-        excludeGlobs: [],
+        excludeGlobs: this.excludeGlobs,
         maxLoadedDocuments: this.maxLoaded,
         syncTimeoutMs: 4_000,
         writeDebounceMs: 150
@@ -967,7 +969,7 @@ export class Device {
 
   private attachmentOptions(): ReturnType<SyncHost['attachmentOptions']> {
     return {
-      excludeGlobs: [],
+      excludeGlobs: this.excludeGlobs,
       downloadLimitBytes: this.downloadLimit,
       ...this.settle,
       rescanMs: 1_000,
