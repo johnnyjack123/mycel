@@ -14,9 +14,13 @@ for (const folderFirst of [true, false]) {
       const [me, root, other] = who === 'owner' ? ([mac, 'Team', pia] as const) : ([pia, 'Shared/Team', mac] as const)
       // The window is left open, as one nobody understands is.
       for (const device of [mac, windows, pia]) device.moveInAnswer = null
+      const idAt = (): string | undefined => me.attachments?.liveFiles().find(({ entry }) => entry.path === `${root}/P.png`)?.fileId
+      const before = idAt()
       await trash(me, `${root}/P.png`)
       await me.vault.userCreateBinary(`${root}/P.png`, picture(11))
-      await delay(400)
+      // As soon as the new one is known here, and before the folder is told of it: renamed while it goes in, the person is asked
+      // all the same (`docs/AUDIT22.md`, "Seen on the way") - which a wait of 400 ms met on a slow machine.
+      check(await eventually(() => idAt() !== undefined && idAt() !== before, 5_000), 'the new picture is known here')
       await me.vault.renameFolder(root, 'Team 2027', { folderFirst })
       await delay(6_000)
       console.log(`      asked: ${me.askedMoveIn.join(', ') || 'nothing'}`)

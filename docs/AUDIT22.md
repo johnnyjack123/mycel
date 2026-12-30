@@ -94,6 +94,11 @@ Seen on the way, and left for the same patch, neither new nor losing anything:
   else, and the place that stays may hold copies kept of the share before. In one of 24 runs under load of round 3 of
   `shared-again.mts` a kept PDF went to the owner that way, with the harness's person answering every question with "share". The round
   leaves the question open now, and nothing went out in 36 runs; the order itself did not come up again in them.
+- **Asked about a file made in the folder**: a file new in a shared folder is on its way into it - its content still to be handed over -
+  as the folder is renamed, Obsidian telling of the folder first. `Folders.onLocalFile` then takes it for one moved in from outside and
+  asks whether it goes to everyone; closed unanswered, the file goes back to the folder's old place. Audit 21 closed this for a file
+  still to be weighed, not for one going in. Found by `new-file-and-the-folder-renamed.mts` in CI, once; forced by an answer held back
+  for 700 ms, it comes up every time, on 1.1.23 as on 1.1.24.
 
 Written with the fixes: `next-to-the-archive.mts`, what is written in the archive coming out again, once and whole, and private notes and
 pictures lying where others come to lie.
