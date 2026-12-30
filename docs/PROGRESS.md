@@ -15,7 +15,7 @@ four medium and four low (fixed in 1.1.18, `docs/AUDIT17.md`), the eighteenth, o
 twentieth, of 1.1.21, four medium and two low (fixed in 1.1.22, `docs/AUDIT20.md`), the twenty-first, of 1.1.22, two medium and four
 low (fixed in 1.1.23, `docs/AUDIT21.md`). The twenty-second and last, a small one of the exclusions and of the key of a note given on
 its own, found five medium and five low (`docs/AUDIT22.md`); the medium are fixed in 1.1.24, the low wait for a patch after the
-release, and no further round follows (the user, 2026-12-30). Next: the release branch and the directory's preview scan of it,
+release, with two older things seen on the way, and no further round follows (the user, 2026-12-30). Next: the release branch and the directory's preview scan of it,
 which the user runs._
 
 ## Where we are

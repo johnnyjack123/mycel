@@ -83,10 +83,17 @@ for good, stops the sync or shows a note to anyone it is not for. The audited co
   Together with a member of the folder it gets what M5 describes; two parties, so accepted.
 - **L1 to L5** as described below. For L5, round 3 of `audit21/next-to-the-exclusions.mts` sets the client ids now.
 
-Seen on the way, and left: a folder shared again within a moment, taken in by two devices at once, may be placed by each somewhere
-else, and the place that stays may hold copies kept of the share before. In one of 24 runs under load of round 3 of
-`shared-again.mts` a kept PDF went to the owner that way, with the harness's person answering every question with "share". The round
-leaves the question open now, and nothing went out in 36 runs; the order itself did not come up again in them.
+Seen on the way, and left for the same patch, neither new nor losing anything:
+
+- **A note carries on as `Shared (own copy).md`** where a device took a share in, went off before it had sent that, and came back after
+  the share had ended: the entry it still had to send may win over the tombstone, by client id, and the note and the one it carries on as
+  lie at one place for a moment. `mergeDuplicates` moves one of them aside, by their ids; where it is the ended one, the note keeps that
+  name. Found by `test:recovery` in CI, once. Forced by holding back the device's index and setting the client ids: 4 of 8 runs on
+  1.1.23.
+- A folder shared again within a moment, taken in by two devices at once, may be placed by each somewhere
+  else, and the place that stays may hold copies kept of the share before. In one of 24 runs under load of round 3 of
+  `shared-again.mts` a kept PDF went to the owner that way, with the harness's person answering every question with "share". The round
+  leaves the question open now, and nothing went out in 36 runs; the order itself did not come up again in them.
 
 Written with the fixes: `next-to-the-archive.mts`, what is written in the archive coming out again, once and whole, and private notes and
 pictures lying where others come to lie.
