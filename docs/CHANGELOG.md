@@ -8,6 +8,41 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.22** (2026-12-30, branch `fix/audit-20`) - **The twentieth audit's findings, fixed** (`docs/AUDIT20.md`: four medium, two
+  low; it read the fixes of 1.1.21, which never reached `main` without these).
+  - **A picture moved into an excluded folder** stayed where it was on the other devices, and deleting that leftover threw the
+    archived one away (M3, new in 1.1.21). It goes to the excluded folder everywhere now, as a note does.
+  - **A new note in a shared folder never reached anyone** when it was made at a name just given up and the folder was renamed within
+    two seconds (M4, new in 1.1.21); its cloud said synced. A note its folder never heard of is told by the next pass, whatever came
+    in between.
+  - **While the window asks where something is:** an empty note made in a private folder of the shared one's old name had the folder
+    shared there again, with everything private in it (M1). It takes more than half of the folder now, by texts no other note has. And
+    a note another device put at the place of one asked about was taken for that one, whose text it replaced everywhere (M2).
+  - **A file that cannot be deleted while there is no network** was read again every 50 ms (L1), and a note put at a place asked about
+    was "most likely deleted" after a restart (L2).
+  - **Checked by** the audit's scripts (`test:audit20`, each with a finding failing on 1.1.21) and one written with the fixes.
+- **1.1.21** (2026-12-30, branch `fix/audit-19`) - **The nineteenth audit's findings, fixed** (`docs/AUDIT19.md`: five medium, five
+  low; it read the fixes of 1.1.18 to 1.1.20). None came with those; most are as old as 1.1.1.
+  - **A file another program has open could not be deleted, and then took the place of the one that has its name now** (M3): the old
+    report, open in a PDF reader on Windows, replaced the new one on every device. It stays what it was until it can be deleted, a
+    notice says so after a while, and the new one comes then.
+  - **A note opened just as another one took its place** got the text of the deleted one, on every device (M4).
+  - **Moved and changed at once on one device**, a folder with many notes kept old texts on another, and the cloud said synced (M5).
+  - **While the window asks where a shared folder is,** a private file made anew at its old place went to the folder's people (M1);
+    so did one of the same name when the shared folder had been thrown away and a private one had its name (M2). Whatever comes to lie
+    there waits for the answer now, and a notice says so.
+  - **In a shared folder:** a file deleted and made anew within two seconds was `Plan 2.md` for everyone else for good (L2), and so
+    were names passed on from one note to another; Obsidian closed within two seconds of a delete or a rename undid the one and lost
+    the other (L3); a note thrown away while its folder was being shared kept the folder from being shared without history (L5) - a
+    folder in that state heals by itself.
+  - **A note thrown away right after another at its name** came back (L1), and a copy put in the original's place left a file behind (L4).
+  - **Shared a second time:** someone taken out of a shared folder and given it again got an empty one, for good. The same for a note
+    its owner took out of the folder and put back, or moved into another folder the same person is in. They come in again now, beside
+    the copies kept.
+  - **A picture or PDF kept from a share that was over** stayed tied to it: what the person changed in it went to everyone once the
+    folder or note was shared with them again. And a folder its owner stopped sharing went out without its files when shared anew.
+  - **Checked by** the audit's scripts (`test:audit19`, each with a finding failing on 1.1.20) and four written with the fixes, one of
+    them after a red run in CI, on a computer slower than the one they were written on.
 - **1.1.20** (2026-12-30, branch `fix/audit-18`) - **The eighteenth audit's findings, fixed** (`docs/AUDIT18.md`: six medium, three
   low; it read the fixes of 1.1.18), **and what turned up while fixing them.** Most are as old as 1.1.1.
   - **A note deleted and another put in its place** - a new `README.md` for the old one, the next "Untitled" - came out wrong on a

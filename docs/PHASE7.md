@@ -274,7 +274,9 @@ folderKey[f] ── HKDF "ids"                 ──► the key new notes and f
   (`share-removed`, the existing end of a share) and drops `folder`. The folder entry gets
   `leftAt` - a tombstone would make the others delete it. A notice: "'X' is no longer in
   the shared folder; B and C keep their copy." Moving it back in is a move in (E2.1),
-  and the others then have it twice: their fork and the note.
+  and the others then have it twice: their fork and the note. (Until 1.1.21 it was not:
+  put back, the note was neither asked about nor shared, and nobody whose share of a note had
+  ended once ever got it again - someone given a folder a second time had an empty one.)
 - **A member moves a note out of the mount:** nothing changes for anyone else; for them
   the note lies elsewhere and no longer follows renames. A writer moving it back in
   renames it inside the folder.
@@ -571,4 +573,10 @@ decision:
   note while the share took it in.
 - A delete another device of the account made in a folder is left to that device for
   half a minute before it counts as never decided on (the crash case of invariant 29):
-  its decision travels a moment behind the delete itself.
+  its decision travels a moment behind the delete itself. Since 1.1.21 what waits to be
+  weighed is kept in the device's `to-weigh.json`, so Obsidian closed within those two
+  seconds weighs it at the next start; the entry says so meanwhile (`deciding`), and the
+  other devices then leave it to that device for a day.
+- What is new at a place that is being given up is told the folder after what gives it up,
+  and names passed on - a chain, a swap - are followed together (1.1.21): one by one, a
+  note stayed `Plan 2.md` for everyone else for good.

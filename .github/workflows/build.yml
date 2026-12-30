@@ -137,7 +137,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # The suites, in four groups that run side by side, each about seven minutes - one after another they took
+  # The suites, in groups that run side by side, ten minutes at most each - one after another they took
   # twenty-five. A group runs all its suites even when one fails, and names every one that did.
   test:
     name: test (${{ matrix.group }})
@@ -154,12 +154,14 @@ jobs:
           - group: server-backup
             suites: test:server-backup
 
-          # Every attack of the audits (docs/AUDIT2.md to docs/AUDIT18.md), each script against servers of its own:
-          # a FAIL means one works again. Split in two halves of about the same time, four scripts at once in each.
+          # Every attack of the audits (docs/AUDIT2.md to docs/AUDIT20.md), each script against servers of its own:
+          # a FAIL means one works again. Split in three parts of about the same time, four scripts at once in each.
           - group: audits-a
             audits: 2 8 9 11 12 14 17 18
           - group: audits-b
             audits: 3 4 5 6 7 10 13 15 16
+          - group: audits-c
+            audits: 19 20
 
           # Everything else.
           # - files: nothing outside the folders the servers opened is read, written or deleted.

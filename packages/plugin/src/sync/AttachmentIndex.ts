@@ -78,7 +78,7 @@ export type DeriveFileId = (path: string, generation: number) => Promise<string>
 
 /** The entry without its tombstone. */
 function live(entry: AttachmentEntry): AttachmentEntry {
-  const { deletedAt: _deletedAt, purgedAt: _purgedAt, ...rest } = entry
+  const { deletedAt: _deletedAt, purgedAt: _purgedAt, deciding: _deciding, ...rest } = entry
   return rest
 }
 
@@ -331,6 +331,18 @@ export class AttachmentIndex {
     }, 'local')
   }
 
+  /** Nothing ties a file of this vault to a note whose share is over any more (`SharedFiles.letGo`). */
+  letGoOfNotes(over: (docId: string) => boolean): void {
+    this.doc.transact(() => {
+      for (const { fileId, entry } of this.live()) {
+        if (!entry.via || !over(entry.via.docId)) continue
+        const { via: _via, ...own } = entry
+        this.files.set(fileId, own)
+      }
+      for (const key of Array.from(this.sharedMap.keys())) if (over(key.slice(0, key.indexOf(':')))) this.sharedMap.delete(key)
+    }, 'local')
+  }
+
   /** The links of shared notes whose file this vault keeps at `path`. */
   sharedAt(path: string): Array<{ docId: string; ref: string }> {
     const found: Array<{ docId: string; ref: string }> = []
@@ -544,6 +556,14 @@ export class AttachmentIndex {
     const entry = this.files.get(fileId)
     if (!entry || entry.deletedAt) return
     this.doc.transact(() => this.files.set(fileId, { ...entry, deletedAt: Date.now(), updatedAt: Date.now() }), 'local')
+  }
+
+  /** As a note's (`VaultIndex.setDeciding`). */
+  setDeciding(fileId: string, deciding: boolean): void {
+    const entry = this.files.get(fileId)
+    if (!entry?.deletedAt || (entry.deciding === true) === deciding) return
+    const { deciding: _deciding, ...rest } = entry
+    this.doc.transact(() => this.files.set(fileId, deciding ? { ...rest, deciding } : rest), 'local')
   }
 
   /** Brings a tombstone back with the content this device has. */

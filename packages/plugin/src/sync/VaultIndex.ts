@@ -30,7 +30,7 @@ export async function stableDocId(vaultId: string, path: string, generation = 0)
 
 /** The entry without its tombstone, keeping everything else - notably `shared`. */
 function live(entry: IndexEntry): IndexEntry {
-  const { deletedAt: _deletedAt, forkedTo: _forkedTo, purgedAt: _purgedAt, ...rest } = entry
+  const { deletedAt: _deletedAt, forkedTo: _forkedTo, purgedAt: _purgedAt, deciding: _deciding, ...rest } = entry
   return rest
 }
 
@@ -225,9 +225,22 @@ export class VaultIndex {
     if (options.folderPath !== undefined) entry.folderPath = options.folderPath
     if (options.folderWrite) entry.folderWrite = options.folderWrite
     if (options.said !== undefined) entry.followed = { at: entry.updatedAt, said: options.said }
+    const before = this.files.get(docId)
+    const carriedOn = [...(before?.carriedOn ?? []), ...(before?.forkedTo ? [before.forkedTo] : [])]
+    if (carriedOn.length > 0) entry.carriedOn = carriedOn
     this.doc.transact(() => {
       this.files.set(docId, entry)
     }, 'local')
+  }
+
+  /** This vault's own notes that carry on one whose share with this account ended, whether that one is shared with it again or not. */
+  forks(): Set<string> {
+    const found = new Set<string>()
+    for (const entry of this.files.values()) {
+      if (entry.forkedTo) found.add(entry.forkedTo)
+      for (const docId of entry.carriedOn ?? []) found.add(docId)
+    }
+    return found
   }
 
   /**
@@ -317,12 +330,12 @@ export class VaultIndex {
     }, 'local')
   }
 
-  /** True when the path changed. */
   /** Several changes as one: other devices hear of all of them at once. The files' index is in the same document. */
   together(act: () => void): void {
     this.doc.transact(act, 'local')
   }
 
+  /** True when the path changed. */
   rename(docId: string, path: string): boolean {
     const entry = this.files.get(docId)
     if (!entry || entry.path === path) return false
@@ -355,6 +368,14 @@ export class VaultIndex {
     this.doc.transact(() => {
       this.files.set(docId, { ...entry, deletedAt: Date.now(), updatedAt: Date.now() })
     }, 'local')
+  }
+
+  /** Whether this device still has to tell a deleted note's shared folder (`IndexEntry.deciding`). */
+  setDeciding(docId: string, deciding: boolean): void {
+    const entry = this.files.get(docId)
+    if (!entry?.deletedAt || (entry.deciding === true) === deciding) return
+    const { deciding: _deciding, ...rest } = entry
+    this.doc.transact(() => this.files.set(docId, deciding ? { ...rest, deciding } : rest), 'local')
   }
 
   /** The server let go of a deleted note; no device offers it for restoring any more. */

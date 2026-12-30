@@ -1,6 +1,8 @@
 import type { DataAdapter } from 'obsidian'
 import { log } from '../log.js'
 import { emptyFolder } from '../pluginFolder.js'
+import type { LocalFileChange } from './AttachmentStore.js'
+import type { LocalChange } from './DocStore.js'
 import type { MoveAnswer } from './Moves.js'
 
 // Per-device bookkeeping that must not travel through the CRDT: what this
@@ -24,6 +26,16 @@ export interface FileState {
    * H1): a place without this mark is opened once, and its cursor reads such a log again (`LocalCursor.load`).
    */
   framesOnly?: boolean
+  /**
+   * Another file lies at its place, and the person is still asked where this one went (`Moves`): for the next start, to
+   * which that file, written in meanwhile, would be a change of this one (audit 19, M1). Gone once the two agree again.
+   */
+  displaced?: boolean
+  /**
+   * Renamed here, in Obsidian, to a place the person is still asked about (`Moves`): where its file lies until that is
+   * answered. Forgotten over a restart, the window said that this one was most likely deleted (audit 20, L2).
+   */
+  waitsAt?: string
 }
 
 /**
@@ -72,10 +84,24 @@ const UNSENT_FILE = 'unsent.json'
 const JOINED_FILE = 'joined.json'
 const TOMBSTONES_FILE = 'tombstones.json'
 const FOLDERS_FILE = 'folders.json'
+const WEIGH_FILE = 'to-weigh.json'
 /** In `folders.json`, before a folder's id: it is gone from the place named, and the person is still asked where it is. */
 const ASKED = 'asked:'
 const BASE_DIR = 'base'
 const SAVE_DEBOUNCE_MS = 1_000
+
+/** Changes made in shared folders and not weighed yet, as `Folders` gathers them. */
+export interface ToWeigh {
+  notes: LocalChange[]
+  files: LocalFileChange[]
+  folders: FolderEvent[]
+  /** When they began, and the notes and files in shared folders then. */
+  since: number
+  had: string[]
+}
+
+/** Obsidian's word that a folder was renamed or deleted here. */
+export type FolderEvent = { kind: 'renamed'; from: string; to: string } | { kind: 'deleted'; path: string }
 
 export class StateStore {
   private readonly entries = new Map<string, FileState>()
@@ -101,6 +127,9 @@ export class StateStore {
   private readonly folders = new Map<string, string>()
   /** Where each shared folder lay that is gone from there, until the person said where it is (`Moves`), by its id. */
   private readonly askedFolders = new Map<string, string>()
+  private leftToWeigh: ToWeigh | null = null
+  /** What `to-weigh.json` is to say, for the write already in line. */
+  private weighs: (() => ToWeigh | null) | null = null
   private saveTimer: number | null = null
   private writes: Promise<void> = Promise.resolve()
   private closed = false
@@ -120,7 +149,7 @@ export class StateStore {
    * Only while no store is open on it.
    */
   static async forget(adapter: DataAdapter, root: string): Promise<void> {
-    for (const file of [STATE_FILE, ATTACHMENTS_FILE, CLEARED_FILE, UNSENT_FILE, JOINED_FILE, TOMBSTONES_FILE, FOLDERS_FILE]) {
+    for (const file of [STATE_FILE, ATTACHMENTS_FILE, CLEARED_FILE, UNSENT_FILE, JOINED_FILE, TOMBSTONES_FILE, FOLDERS_FILE, WEIGH_FILE]) {
       const path = `${root}/${file}`
       if (await adapter.exists(path)) await adapter.remove(path)
     }
@@ -195,6 +224,16 @@ export class StateStore {
       } catch (error) {
         // Unread, a shared folder under another name here counts as not here: nothing follows it, nothing of it ends.
         log.error(`the local state file ${FOLDERS_FILE} is unreadable, starting fresh`, error)
+      }
+    }
+    const weigh = this.path(WEIGH_FILE)
+    if (await this.adapter.exists(weigh)) {
+      try {
+        const parsed = JSON.parse(await this.adapter.read(weigh)) as ToWeigh | null
+        if (parsed && [parsed.notes, parsed.files, parsed.folders, parsed.had].every(Array.isArray)) this.leftToWeigh = parsed
+      } catch (error) {
+        // Unread, they count as never decided on: a note deleted comes back, a new name stays this vault's.
+        log.error(`the local state file ${WEIGH_FILE} is unreadable, starting fresh`, error)
       }
     }
     const joined = this.path(JOINED_FILE)
@@ -278,6 +317,28 @@ export class StateStore {
   keepFolderPlaces(live: Set<string>): void {
     for (const folderId of Array.from(this.folders.keys())) if (!live.has(folderId)) this.setFolderPlace(folderId, undefined)
     for (const folderId of Array.from(this.askedFolders.keys())) if (!live.has(folderId)) this.setAskedPlace(folderId, undefined)
+  }
+
+  /** What the last run did not get to weigh. */
+  toWeigh(): ToWeigh | null {
+    return this.leftToWeigh
+  }
+
+  /**
+   * What is still to be weighed, written at once and read off when written: a folder deleted is an event per note. Kept in
+   * memory alone, a delete made right before Obsidian was closed was undone, and a rename never arrived (audit 19, L3).
+   */
+  keepToWeigh(what: () => ToWeigh | null): void {
+    if (this.closed || this.weighs !== null) return
+    this.weighs = what
+    this.writes = this.writes
+      .then(async () => {
+        const now = this.weighs?.() ?? null
+        this.weighs = null
+        await this.ensureDir(this.root)
+        await this.adapter.write(this.path(WEIGH_FILE), JSON.stringify(now))
+      })
+      .catch((error) => log.error('writing what is still to be weighed in shared folders failed', error))
   }
 
   isUnsent(docId: string): boolean {
@@ -382,6 +443,50 @@ export class StateStore {
 
   docIds(): string[] {
     return Array.from(this.entries.keys())
+  }
+
+  fileIds(): string[] {
+    return Array.from(this.attachments.keys())
+  }
+
+  isDisplaced(id: string): boolean {
+    return (this.entries.get(id) ?? this.attachments.get(id))?.displaced === true
+  }
+
+  /** Written at once: a start after a crash must know. */
+  setDisplaced(ids: string[], displaced: boolean): void {
+    let changed = false
+    for (const id of ids) {
+      const known: FileState | undefined = this.entries.get(id) ?? this.attachments.get(id)
+      if (!known || this.isDisplaced(id) === displaced) continue
+      if (displaced) known.displaced = true
+      else delete known.displaced
+      changed = true
+    }
+    if (changed && ids.length > 0) void this.flush()
+  }
+
+  waitsAt(id: string): string | undefined {
+    return (this.entries.get(id) ?? this.attachments.get(id))?.waitsAt
+  }
+
+  /** Written at once, as `setDisplaced`. */
+  setWaitsAt(id: string, path: string | null): void {
+    const known: FileState | undefined = this.entries.get(id) ?? this.attachments.get(id)
+    if (!known || known.waitsAt === (path ?? undefined)) return
+    if (path === null) delete known.waitsAt
+    else known.waitsAt = path
+    void this.flush()
+  }
+
+  /** Every other one is where it was, or answered about. */
+  keepWaiting(ids: Set<string>): void {
+    for (const id of [...this.entries.keys(), ...this.attachments.keys()]) if (!ids.has(id)) this.setWaitsAt(id, null)
+  }
+
+  /** Those found so at this start; every other one is not. */
+  keepDisplaced(ids: Set<string>): void {
+    this.setDisplaced([...this.entries.keys(), ...this.attachments.keys()].filter((id) => !ids.has(id)), false)
   }
 
   private scheduleSave(): void {

@@ -154,6 +154,12 @@ export class FolderIndex {
     return this.notes.has(docId)
   }
 
+  /** Whether a note is in the folder now: named by it, neither deleted nor taken out. */
+  isIn(docId: string): boolean {
+    const entry = this.note(docId)
+    return entry !== undefined && !entry.deletedAt && !entry.leftAt
+  }
+
   docIdForPath(path: string): string | undefined {
     return this.byPath.get(path)
   }

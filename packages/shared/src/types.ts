@@ -34,6 +34,8 @@ export interface IndexEntry {
    * merges what it still holds of the old note into it instead of dropping it.
    */
   forkedTo?: string
+  /** This vault's own notes that former shares of this one carry on as, once it was shared with this account again (1.1.21). */
+  carriedOn?: string[]
   /**
    * On the tombstone of a note deleted longer ago than the history retention:
    * the server let go of it, so it can no longer be restored.
@@ -51,6 +53,11 @@ export interface IndexEntry {
   folderWrite?: FolderWrite
   /** Set when this vault only did as the folder says - took the note over, followed a rename (1.1.19). */
   followed?: Followed
+  /**
+   * On the tombstone of a note of a shared folder: the device it was deleted on has not told the folder yet (1.1.21). It
+   * does once it runs again, however long that takes: for the others, until then, no delete that was never decided on.
+   */
+  deciding?: true
 }
 
 /**
@@ -166,6 +173,8 @@ export interface AttachmentEntry {
   via?: { docId: string; ref: string }
   /** It is a file of a shared folder: which folder, and its id in the folder's document. */
   folder?: { id: string; file: string }
+  /** As a note's (`IndexEntry.deciding`). */
+  deciding?: true
 }
 
 /**

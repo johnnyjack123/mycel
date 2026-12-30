@@ -10,6 +10,7 @@ import {
   roomKind,
   roomSubject,
   snapshotAad,
+  type FolderNote,
   type FolderNotice,
   type FolderRotation,
   type FolderStateResponse,
@@ -29,6 +30,8 @@ import { LocalCursor, type DocHandle, type LocalStore, type OpenLocalStore } fro
 import type { AttachmentStore, LocalFileChange } from '../sync/AttachmentStore.js'
 import type { DocStore, LocalChange } from '../sync/DocStore.js'
 import { FolderIndex } from '../sync/FolderIndex.js'
+import { renameNames } from '../sync/renames.js'
+import type { FolderEvent, ToWeigh } from '../sync/StateStore.js'
 import { vaultFind, vaultHolds } from '../sync/vaultPaths.js'
 import { FolderFiles } from './FolderFiles.js'
 import { linkedFiles, linkedOutside, type ForeignLink, type LinkedNote } from './LinkedNotes.js'
@@ -51,6 +54,11 @@ const STALE_RETRIES = 5
 const STALE_WAIT_MS = 300
 /** How often a folder notes wait for is asked about again (`recheckWaiting`). */
 const WAITING_RECHECK_MS = 30_000
+/**
+ * How long a delete is left to the device it was made on when that one stopped before telling the folder (`deciding`): it
+ * tells once it runs again. After that it is taken for one that never does, and the note comes back.
+ */
+const LEFT_OPEN_MS = 24 * 60 * 60_000
 
 /** A folder the server names in an epoch below the one this account knows it in: nothing is written under its key yet. */
 export class FolderBehindError extends Error {
@@ -147,9 +155,6 @@ export type FolderNews =
   /** The owner's folder deleted here, so its share ended. */
   | { kind: 'folder-deleted'; path: string; people: string[] }
 
-/** Obsidian's word that a folder was renamed or deleted here. */
-type FolderEvent = { kind: 'renamed'; from: string; to: string } | { kind: 'deleted'; path: string }
-
 /** A note or file of a shared folder moved here: from where it lay to where it is, `rel` its path in the folder. */
 interface FolderStep {
   folderId: string
@@ -186,6 +191,11 @@ function joinPath(mount: string, rel: string): string {
 
 function inside(path: string, mount: string): boolean {
   return path.startsWith(`${mount}/`)
+}
+
+/** The shared folder a file was made in and which was not told of it yet, for the change that follows. */
+function madeIn(change: LocalChange | LocalFileChange): { madeIn?: string } {
+  return 'madeIn' in change && change.madeIn !== undefined ? { madeIn: change.madeIn } : {}
 }
 
 function baseName(path: string): string {
@@ -246,6 +256,10 @@ export class Folders {
   private readonly arrived = new Map<string, number>()
   /** What is being decided about right now (`decide`): changes no longer pending, and not carried out yet. */
   private weighing: Array<LocalChange | LocalFileChange> = []
+  private weighingFolders: FolderEvent[] = []
+  /** Those of them no folder was told of yet, and who waits for that (`untilTold`). */
+  private readonly untold = new Set<LocalChange | LocalFileChange>()
+  private readonly toldWaiters = new Set<() => void>()
   private readonly mootWaiters = new Set<(stopping?: boolean) => void>()
   private readonly peopleCache = new Map<string, { at: number; names: string[]; strangers: number }>()
   /** Folders this device is leaving or keeping as its own: their end is no news here. */
@@ -256,8 +270,8 @@ export class Folders {
   private allTimer: number | null = null
   /** Until the folders' places are looked at again after the index changed: a note put into one is told first (`sayOtherName`). */
   private placesTimer: number | null = null
-  /** Folders whose pass comes back once a delete another device made had time to be weighed. */
-  private readonly rechecks = new Map<string, number>()
+  /** Folders whose pass comes back once a delete another device made had time to be weighed: the timer, and when it is due. */
+  private readonly rechecks = new Map<string, { timer: number; at: number }>()
   /**
    * Deleted here for everyone before the folder's document named them: by the folder's id for the note or file, the
    * folder and this vault's id. Marked there once it does.
@@ -307,17 +321,19 @@ export class Folders {
       return null
     })
     index.setIdScheme((path) => this.idScheme(path))
-    this.unwatch.push(store.onLocalChange((change) => this.onLocal(change)))
+    // These two are heard after a stop as well: a delete waits for a copy of the note, and may be told only then.
+    store.onLocalChange((change) => this.onLocal(change))
     if (attachments) {
       this.files = new FolderFiles(
         attachments,
         api,
         keys,
-        (path) => this.taken(path) || attachments.fileAt(path) !== null,
+        (path, except) => this.taken(path, except) || attachments.fileAt(path) !== null,
         (folderId, file) => this.index.isDeclined(this.fileDeclinedKey(folderId, file)),
-        (folderId) => this.folderEpoch(folderId)
+        (folderId) => this.folderEpoch(folderId),
+        (act) => this.index.together(act)
       )
-      this.unwatch.push(attachments.onLocalFileChange((change) => this.onLocalFile(change)))
+      attachments.onLocalFileChange((change) => this.onLocalFile(change))
       this.unwatch.push(
         attachments.onLocalChange((change) => {
           const link = change.entry.folder
@@ -394,6 +410,8 @@ export class Folders {
   start(): void {
     if (this.stopped || this.started) return
     this.started = true
+    this.letFilesGo()
+    this.takeUp()
     this.rememberPlaces()
     this.unwatch.push(
       this.index.onFoldersChange(() => {
@@ -413,16 +431,63 @@ export class Folders {
     void this.openAll()
   }
 
+  /**
+   * What was changed in shared folders right before the last run stopped, weighed now as it would have been then. Forgotten,
+   * a note deleted came back for everyone, and a renamed one kept its old name for the others for good (audit 19, L3).
+   */
+  private takeUp(): void {
+    const left = this.store.toWeigh()
+    const [notes, files, folders] = [Array.from(this.pending.values()), Array.from(this.pendingFiles.values()), this.folderEvents.splice(0)]
+    this.pending.clear()
+    this.pendingFiles.clear()
+    if (left) {
+      this.batchStart = left.since
+      this.batchHad = new Set([...left.had, ...this.batchHad])
+      // Anything of it back by now, restored on another device: no folder was deleted.
+      const isBack =
+        left.notes.some((change) => change.kind === 'deleted' && this.index.pathFor(change.docId) !== undefined) ||
+        left.files.some((change) => change.kind === 'deleted' && this.attachments?.entryOf(change.fileId)?.deletedAt === undefined)
+      this.folderEvents.push(...left.folders.filter((event) => event.kind !== 'deleted' || !isBack))
+      log.info(`${left.notes.length + left.files.length} change(s) in shared folders from right before the last stop are weighed now`)
+    }
+    for (const change of [...(left?.notes ?? []), ...notes]) this.gather(this.pending, change.docId, change)
+    for (const change of [...(left?.files ?? []), ...files]) this.gather(this.pendingFiles, change.fileId, change)
+    this.folderEvents.push(...folders)
+    if (this.isWeighing()) this.scheduleDecide()
+  }
+
+  /** Whether anything made here is still to be weighed. */
+  private isWeighing(): boolean {
+    return this.settleTimer !== null || this.pending.size > 0 || this.pendingFiles.size > 0 || this.folderEvents.length > 0
+  }
+
+  /** What is still to be weighed, for the next run should this one stop first. */
+  private toWeigh(): ToWeigh | null {
+    // Not taken up yet, what the last run left comes along.
+    const left = this.started ? null : this.store.toWeigh()
+    const all = [...this.weighing, ...this.pending.values(), ...this.pendingFiles.values()]
+    const folders = [...(left?.folders ?? []), ...this.weighingFolders, ...this.folderEvents]
+    if (!left && all.length === 0 && folders.length === 0) return null
+    return {
+      notes: [...(left?.notes ?? []), ...all.filter((change): change is LocalChange => 'docId' in change)],
+      files: [...(left?.files ?? []), ...all.filter((change): change is LocalFileChange => 'fileId' in change)],
+      folders,
+      since: left?.since ?? this.batchStart,
+      had: Array.from(new Set([...(left?.had ?? []), ...this.batchHad]))
+    }
+  }
+
   async stop(): Promise<void> {
     this.stopped = true
     if (this.settleTimer) window.clearTimeout(this.settleTimer)
     if (this.allTimer) window.clearTimeout(this.allTimer)
     if (this.placesTimer) window.clearTimeout(this.placesTimer)
-    for (const timer of this.rechecks.values()) window.clearTimeout(timer)
+    for (const { timer } of this.rechecks.values()) window.clearTimeout(timer)
     this.rechecks.clear()
     this.early.clear()
     for (const unwatch of this.unwatch.splice(0)) unwatch()
     this.wakeMoot(true)
+    this.wakeTold()
     for (const folderId of Array.from(this.open.keys())) await this.close(folderId)
   }
 
@@ -500,8 +565,7 @@ export class Folders {
   private rememberPlaces(): void {
     if (this.stopped) return
     const live = this.index.liveFolders()
-    const settled =
-      this.settleTimer === null && this.pending.size === 0 && this.pendingFiles.size === 0 && this.folderEvents.length === 0 && this.weighing.length === 0
+    const settled = !this.isWeighing() && this.weighing.length === 0
     for (const { folderId, folder } of live) {
       if (this.missing.has(folderId)) continue
       const last = this.store.folderPlace(folderId)
@@ -846,13 +910,14 @@ export class Folders {
     // While this device's own moves and deletes settle, the folder may be
     // between two places: a note coming in now would land at the old one and
     // bring the folder back there.
-    if (this.settleTimer !== null || this.pending.size > 0 || this.pendingFiles.size > 0 || this.folderEvents.length > 0) {
+    if (this.isWeighing()) {
       this.later.add(folderId)
       return
     }
     const opened = await this.ready(folderId)
+    const back = opened ? await this.givenAgain(folderId, opened.index) : new Set<string>()
     const folder = this.index.folder(folderId)
-    if (!opened || !folder || folder.endedAt || folder.leftAt) return
+    if (this.stopped || !opened || !folder || folder.endedAt || folder.leftAt) return
     const fi = opened.index
     const mount = folder.path
     const write = this.mayWrite(folder)
@@ -860,30 +925,29 @@ export class Folders {
     if (!folder.owner && !fi.name) fi.setName(baseName(mount))
     if (write) this.deleteEarly(folderId, fi)
 
-    // What is gone first: its place may be another one's by now.
-    const listed = fi.all()
-    for (const { docId, entry } of [...listed.filter((each) => each.entry.deletedAt), ...listed.filter((each) => !each.entry.deletedAt)]) {
-      if (this.pending.has(docId) || this.asking.has(docId)) continue
+    const listed = fi.all().filter(({ docId, entry }) => {
+      if (this.pending.has(docId) || this.asking.has(docId)) return false
       // Written by anyone who may write in the folder: a path that climbs out
       // of it, names something hidden or is no note would put their text anywhere here.
-      if (!isNotePath(entry.path) || portablePathProblem(entry.path) !== null) {
-        this.refusePath(folderId, docId, entry.path)
-        continue
-      }
+      if (isNotePath(entry.path) && portablePathProblem(entry.path) === null) return true
+      this.refusePath(folderId, docId, entry.path)
+      return false
+    })
+    // What is gone first, then what goes by another name: either's place may be another one's by now.
+    for (const { docId, entry } of listed) {
+      const known = this.index.entry(docId)
+      if (entry.leftAt || !entry.deletedAt || !known || known.deletedAt || known.folder !== folderId) continue
+      // Changed here after it was deleted elsewhere: it stays, for everyone. Taken over from the folder is no such
+      // change: a device new to it brought back what was deleted at that moment (1.1.19).
+      if (write && changedAt(known.updatedAt, known.followed) > entry.deletedAt) fi.revive(docId, this.relOf(known.path, mount) ?? entry.path, me)
+      else this.index.markDeleted(docId)
+    }
+    const live = listed.filter(({ docId, entry }) => !entry.leftAt && !entry.deletedAt && !this.isDeclined(folderId, docId))
+    this.followNames(folderId, folder, fi, live)
+    for (const { docId, entry } of live) {
       const known = this.index.entry(docId)
       const target = joinPath(mount, entry.path)
-      if (entry.leftAt) continue
-      if (entry.deletedAt) {
-        if (known && !known.deletedAt && known.folder === folderId) {
-          // Changed here after it was deleted elsewhere: it stays, for everyone. Taken over from the folder is no such
-          // change: a device new to it brought back what was deleted at that moment (1.1.19).
-          if (write && changedAt(known.updatedAt, known.followed) > entry.deletedAt) fi.revive(docId, this.relOf(known.path, mount) ?? entry.path, me)
-          else this.index.markDeleted(docId)
-        }
-        continue
-      }
-      if (this.isDeclined(folderId, docId)) continue
-      if (!known) {
+      if (!known || back.has(docId)) {
         this.index.adopt(docId, this.freePlace(target), {
           shared: true,
           owner: folder.owner,
@@ -914,7 +978,7 @@ export class Folders {
       }
       if (known.deletedAt) {
         // Restored in the folder - or a delete here that was never decided on.
-        if (this.undecided(folderId, known.deletedAt)) continue
+        if (this.undecided(folderId, known.deletedAt, known.deciding)) continue
         this.index.revive(docId, this.freePlace(target))
         this.index.setFolderOf(docId, { id: folderId, path: entry.path, owner: folder.owner, role: folder.role, said: entry.updatedAt })
         continue
@@ -922,21 +986,87 @@ export class Folders {
       const following = known.folderPath === undefined ? known.path === target : known.path === joinPath(mount, known.folderPath)
       if (known.folder !== folderId || known.folderPath !== entry.path || (folder.owner && known.role !== this.roleOf(known, folder))) {
         const said = Math.max(entry.updatedAt, changedAt(known.updatedAt, known.followed))
+        // Another note of the folder has its place here: it follows once that one went (`followNames`).
+        const waits = following && known.path !== target && known.folderPath !== undefined && this.taken(target, known.path) && this.heldInFolder(folderId, target)
+        if (waits && known.role === this.roleOf(known, folder)) continue
         if (following && known.path !== target && !this.taken(target, known.path)) this.index.rename(docId, target)
-        this.index.setFolderOf(docId, { id: folderId, path: entry.path, owner: folder.owner, role: this.roleOf(known, folder), write: fi.noteWrite(docId), said })
+        this.index.setFolderOf(docId, {
+          id: folderId,
+          path: waits ? known.folderPath as string : entry.path,
+          owner: folder.owner,
+          role: this.roleOf(known, folder),
+          write: waits ? known.folderWrite : fi.noteWrite(docId),
+          said
+        })
       }
     }
     if (this.files) {
       const waits = {
         pending: (fileId: string): boolean => this.pendingFiles.has(fileId),
-        undecided: (deletedAt: number): boolean => this.undecided(folderId, deletedAt)
+        undecided: (deletedAt: number, deciding?: boolean): boolean => this.undecided(folderId, deletedAt, deciding)
       }
       await this.files.reconcile(folderId, folder, fi, waits, await this.membersOf(folderId, folder))
     }
     // Asked about: none of its notes lies in it, and none left it.
     if (this.missing.has(folderId)) return
     const first = this.fresh.delete(folderId)
-    if (write) this.checkStrays(folderId, folder, fi, first)
+    if (!write) return
+    this.tellForgotten(folderId, fi)
+    this.checkStrays(folderId, folder, fi, first)
+  }
+
+  /**
+   * The notes of a folder that go by another name in it by now: in rounds, as one's new name may still be another's old one
+   * here, and those that swapped names at once. Taken as they were listed, the first found its place held, counted as
+   * followed all the same, and kept its old name here for good - and what was new at a name given up came in as `Plan 2.md`
+   * (1.1.21).
+   */
+  private followNames(folderId: string, folder: VaultFolder, fi: FolderIndex, live: Array<{ docId: string; entry: FolderNote }>): void {
+    const waiting = live.flatMap(({ docId, entry }) => {
+      const known = this.index.entry(docId)
+      if (!known || known.deletedAt || known.folder !== folderId || known.folderPath === undefined || known.folderPath === entry.path) return []
+      if (known.folderWrite && !fi.holds(known.folderWrite)) return []
+      // Put elsewhere here: it stays there.
+      if (known.path !== joinPath(folder.path, known.folderPath)) return []
+      const said = Math.max(entry.updatedAt, changedAt(known.updatedAt, known.followed))
+      const follow = (): void => {
+        this.index.rename(docId, joinPath(folder.path, entry.path))
+        this.index.setFolderOf(docId, { id: folderId, path: entry.path, owner: folder.owner, role: this.roleOf(known, folder), write: fi.noteWrite(docId), said })
+      }
+      return [{ from: known.path, to: joinPath(folder.path, entry.path), follow }]
+    })
+    renameNames(waiting, (to, from) => this.taken(to, from), (act) => this.index.together(act))
+  }
+
+  /**
+   * Notes of someone else's folder whose share with this account ended, and that it may read again: the person was given the
+   * folder a second time, or its owner took a note out and put it back, here or in another folder. Each comes in as a note
+   * new to this vault, beside the copy kept, as one shared on its own again does. Left out as ended for good, the folder
+   * given again stayed empty (1.1.21).
+   * Asked of the server: the folder may still name a note whose share ended a moment ago.
+   */
+  private async givenAgain(folderId: string, fi: FolderIndex): Promise<Set<string>> {
+    const back = new Set<string>()
+    const owner = this.index.folder(folderId)?.owner
+    if (!owner) return back
+    for (const { docId } of fi.live()) {
+      const known = this.index.entry(docId)
+      if (!known?.forkedTo || known.purgedAt || known.owner !== owner || this.isDeclined(folderId, docId)) continue
+      try {
+        await this.api.members(docId)
+        if (this.index.entry(docId)?.forkedTo) back.add(docId)
+      } catch (error) {
+        // Not reachable: asked with the next pass, for this one and the rest.
+        if (!(error instanceof ApiError)) break
+        log.debug(`${known.path}: named by the shared folder ${folderId}, and not to be read: ${error.message}`)
+      }
+    }
+    return back
+  }
+
+  /** Whether a live note of a folder has a path here, by its letters regardless of case. */
+  private heldInFolder(folderId: string, path: string): boolean {
+    return this.index.live().some(({ entry }) => entry.folder === folderId && pathKey(entry.path) === pathKey(path))
   }
 
   /**
@@ -980,19 +1110,20 @@ export class Folders {
    * it was made on may still be weighing it (invariant 29) - this one would
    * otherwise bring the note back before that one says it is gone for
    * everyone. Undone only once it had time; the folder's pass comes back then.
+   * `deciding`: that device said it has yet to tell the folder.
    */
-  private undecided(folderId: string, deletedAt: number): boolean {
-    const wait = deletedAt + this.options.decideMs - Date.now()
+  private undecided(folderId: string, deletedAt: number, deciding = false): boolean {
+    const at = deletedAt + (deciding ? LEFT_OPEN_MS : this.options.decideMs)
+    const wait = at - Date.now()
     if (wait <= 0) return false
-    if (!this.rechecks.has(folderId)) {
-      this.rechecks.set(
-        folderId,
-        window.setTimeout(() => {
-          this.rechecks.delete(folderId)
-          void this.schedule(folderId)
-        }, wait + 50)
-      )
-    }
+    const before = this.rechecks.get(folderId)
+    if (before && before.at <= at) return true
+    if (before) window.clearTimeout(before.timer)
+    const timer = window.setTimeout(() => {
+      this.rechecks.delete(folderId)
+      void this.schedule(folderId)
+    }, wait + 50)
+    this.rechecks.set(folderId, { timer, at })
     return true
   }
 
@@ -1044,7 +1175,7 @@ export class Folders {
     const waits = (updatedAt: number): boolean => !asks && this.undecided(folderId, Math.max(updatedAt, folder.placedAt ?? 0))
     // A note that carries on a former note of the folder - its share ended - is
     // not a note moved in.
-    const forks = new Set(this.index.deleted().flatMap(({ entry }) => (entry.forkedTo ? [entry.forkedTo] : [])))
+    const forks = this.index.forks()
     // What lay in the folder when it was shared goes in with the share, which
     // may still be at it here or on another device: never a note moved in.
     const before = (updatedAt: number): boolean => this.cameWithShare(folder, updatedAt)
@@ -1059,7 +1190,7 @@ export class Folders {
       // about again at nearly every change of a vault with two shared folders (audit 10, L3).
       if (waitsFor !== undefined && this.placeOf(entry.path)?.folderId !== waitsFor) this.waiting.delete(docId)
       const there = inside(entry.path, mount) && this.placeOf(entry.path)?.folderId === folderId
-      if (there && !entry.folder && !entry.owner && !fi.has(docId) && !this.store.isExcluded(entry.path)) {
+      if (there && !entry.folder && !entry.owner && !fi.isIn(docId) && !this.store.isExcluded(entry.path)) {
         // Moved in a moment ago on another device of the account: that device asks, as a
         // delete is left to its device. Asked here too, it was copied into the folder twice
         // (0.9.11); after a crash this device asks once the moment has passed.
@@ -1108,20 +1239,77 @@ export class Folders {
   // --- from the vault into the folder ----------------------------------------------
 
   private onLocal(change: LocalChange): void {
-    if (this.stopped) return
     if (change.kind === 'created') {
+      if (this.stopped) return
       this.arrived.set(change.docId, Date.now())
-      this.created(change)
-      return
+      if (!this.created(change)) return
     }
     this.beginBatch()
-    const before = this.pending.get(change.docId)
-    this.pending.set(
-      change.docId,
-      before?.kind === 'renamed' && change.kind === 'renamed' ? { ...change, from: before.from, lay: before.lay } : change
-    )
+    this.gather(this.pending, change.docId, change)
+    if (change.kind === 'deleted' && this.pending.has(change.docId) && this.decidesHere(this.index.entry(change.docId)?.folder)) this.index.setDeciding(change.docId, true)
     this.scheduleDecide()
-    if (change.kind === 'renamed') this.askEarly(change)
+    if (change.kind === 'renamed' && !this.stopped) this.askEarly(change)
+  }
+
+  /** Whether a delete in a folder is one for everyone in it, which this device is to tell. */
+  private decidesHere(folderId: string | undefined): boolean {
+    const folder = folderId ? this.index.folder(folderId) : undefined
+    return folder !== undefined && !folder.endedAt && !folder.leftAt && this.mayWrite(folder)
+  }
+
+  /** One more change of a note or file whose changes are still to be weighed: they count as one. */
+  private gather<C extends LocalChange | LocalFileChange>(pending: Map<string, C>, id: string, change: C): void {
+    const before = pending.get(id)
+    if (before?.kind === 'renamed' && change.kind === 'renamed') pending.set(id, { ...change, from: before.from, lay: before.lay, ...madeIn(before) })
+    // New, and the folder not told yet: told where it is by then, and never of one gone again.
+    else if (before?.kind === 'created' && change.kind === 'renamed' && this.placeOf(before.path)?.folderId === this.placeOf(change.to)?.folderId) {
+      pending.set(id, { ...before, path: change.to })
+    } else if (before?.kind === 'created' && change.kind === 'deleted') pending.delete(id)
+    // With its folder, say: that one's place is another by now, and the note is told it as new there (`renamed`).
+    else pending.set(id, before?.kind === 'created' && change.kind === 'renamed' ? { ...change, ...madeIn(before) } : change)
+  }
+
+  /**
+   * Whether a place is one something here was deleted at, or renamed from, with its folder not told yet. What is new there
+   * goes into the folder after that: told at once, the folder had two at one name, and everyone else put the new one beside
+   * the old, as `Plan 2.md`, for good (audit 19, L2).
+   */
+  private isGivenUp(path: string): boolean {
+    const key = pathKey(path)
+    return [...this.untold, ...this.pending.values(), ...this.pendingFiles.values()].some((change) =>
+      this.givesUp(change).some((place) => place !== undefined && pathKey(place) === key)
+    )
+  }
+
+  /** Where something deleted or renamed here lay, and where its folder still has it: renamed first, its delete names only the last place. */
+  private givesUp(change: LocalChange | LocalFileChange): Array<string | undefined> {
+    if (change.kind === 'created') return []
+    const lay = change.kind === 'deleted' ? [change.path] : [change.from, change.lay]
+    if ('docId' in change) {
+      const entry = this.index.entry(change.docId)
+      return [...lay, this.placeIn(entry?.folder, entry?.folderPath)]
+    }
+    const link = this.attachments?.entryOf(change.fileId)?.folder
+    return [...lay, link && this.placeIn(link.id, this.attachments?.folderBase(link.id, link.file)?.path)]
+  }
+
+  private placeIn(folderId: string | undefined, rel: string | undefined): string | undefined {
+    const folder = folderId === undefined ? undefined : this.index.folder(folderId)
+    return folder && rel !== undefined ? joinPath(folder.path, rel) : undefined
+  }
+
+  /**
+   * Waits until the folder was told what gave a place up here (`isGivenUp`). Something moved there from outside and shared
+   * at once went in first, and was `Plan 2.md` for everyone else for good.
+   */
+  private async untilTold(path: string): Promise<void> {
+    while (!this.stopped && this.isGivenUp(path)) await new Promise<void>((resolve) => this.toldWaiters.add(resolve))
+  }
+
+  private wakeTold(): void {
+    const waiters = Array.from(this.toldWaiters)
+    this.toldWaiters.clear()
+    for (const wake of waiters) wake()
   }
 
   /**
@@ -1135,30 +1323,36 @@ export class Folders {
     const to = this.placeOf(change.to)
     if (!entry || entry.deletedAt || entry.folder || !to || this.placeOf(change.from)?.folderId === to.folderId) return
     this.askedEarly.add(change.docId)
-    void this.askMoveIn(to, change.docId, change.lay).catch((error: unknown) => log.error(`${change.to}: asking about it failed`, error))
+    this.ask(to, change)
   }
 
   private onLocalFile(change: LocalFileChange): void {
-    if (this.stopped) return
     if (change.kind === 'created') {
+      if (this.stopped) return
       this.arrived.set(change.fileId, Date.now())
-      void this.createdFile(change).catch((error: unknown) => log.error(`${change.path}: sharing it in its folder failed`, error))
+      const place = this.placeOf(change.path)
+      if (change.found || !place || !this.mayWrite(place.folder) || !this.isGivenUp(change.path)) {
+        void this.createdFile(change).catch((error: unknown) => log.error(`${change.path}: sharing it in its folder failed`, error))
+        return
+      }
+      this.beginBatch()
+      this.gather(this.pendingFiles, change.fileId, { ...change, madeIn: place.folderId })
+      this.scheduleDecide()
       return
     }
     this.beginBatch()
-    const before = this.pendingFiles.get(change.fileId)
-    this.pendingFiles.set(
-      change.fileId,
-      before?.kind === 'renamed' && change.kind === 'renamed' ? { ...change, from: before.from, lay: before.lay } : change
-    )
+    this.gather(this.pendingFiles, change.fileId, change)
+    if (change.kind === 'deleted' && this.pendingFiles.has(change.fileId) && this.decidesHere(this.attachments?.entryOf(change.fileId)?.folder?.id)) {
+      this.attachments?.setDeciding(change.fileId, true)
+    }
     this.scheduleDecide()
-    if (change.kind !== 'renamed') return
+    if (change.kind !== 'renamed' || this.stopped) return
     // Asked at once, as a note is (`askEarly`).
     const entry = this.attachments?.entryOf(change.fileId)
     const to = this.placeOf(change.to)
     if (!entry || entry.deletedAt || entry.folder || !to || this.placeOf(change.from)?.folderId === to.folderId) return
     this.askedEarly.add(`file:${change.fileId}`)
-    void this.askMoveInFile(to, change.fileId, change.lay).catch((error: unknown) => log.error(`${change.to}: asking about it failed`, error))
+    this.ask(to, change)
   }
 
   /** A file new on this device: in a folder this account writes in, it goes into the folder at once - found by a scan, once asked (audit 3, H4). */
@@ -1263,6 +1457,8 @@ export class Folders {
   }
 
   private scheduleDecide(): void {
+    this.store.keepToWeigh(() => this.toWeigh())
+    if (this.stopped) return
     if (this.settleTimer) window.clearTimeout(this.settleTimer)
     this.settleTimer = window.setTimeout(() => {
       this.settleTimer = null
@@ -1274,16 +1470,17 @@ export class Folders {
    * A note new on this device: in a folder this account writes in, it is the folder's from its first frame. One a
    * scan found there - written while the sync stood still, brought by a device meeting the vault - is asked about, as
    * a note moved in is: taken in at once, a private note lying where someone's folder lands went to them (audit 3, H4).
+   * True: the folder is told of it with what is weighed next (`isGivenUp`).
    */
-  private created(change: Extract<LocalChange, { kind: 'created' }>): void {
+  private created(change: Extract<LocalChange, { kind: 'created' }>): boolean {
     const place = this.placeOf(change.path)
     if (!place) {
       this.sayOtherName(change.path)
-      return
+      return false
     }
     if (change.found) {
       void this.askMoveIn(place, change.docId, null).catch((error: unknown) => log.error(`${change.path}: asking about it failed`, error))
-      return
+      return false
     }
     const { folderId, folder } = place
     if (!this.mayWrite(folder)) {
@@ -1291,27 +1488,77 @@ export class Folders {
         this.toldReader.add(folderId)
         this.news({ kind: 'stays-yours', folderPath: folder.path, path: change.path })
       }
-      return
+      return false
     }
     this.index.setFolderOf(change.docId, { id: folderId, path: place.rel, owner: folder.owner, role: folder.role })
+    if (this.isGivenUp(change.path)) return true
     void this.opened(folderId).then((opened) => opened?.index.add(change.docId, place.rel, this.keys.accountId))
+    return false
+  }
+
+  /** A note or file new in a shared folder since the changes now weighed began: told where it lies by now. */
+  private async tellCreated(change: Extract<LocalChange | LocalFileChange, { kind: 'created' }>): Promise<void> {
+    if ('fileId' in change) await this.createdFile(change)
+    else await this.tellNew(change.docId)
+  }
+
+  /**
+   * Names a note of a shared folder in the folder's document, which does not have it yet - at the place it has in it by the
+   * vault's index where it lies elsewhere here by now, or the folder is asked about itself. Told only that it was renamed,
+   * the document ignored it: nobody else ever got the note, and its cloud said synced (audit 20, M4).
+   */
+  private async tellNew(docId: string): Promise<void> {
+    const entry = this.index.entry(docId)
+    const folder = entry?.folder === undefined ? undefined : this.index.folder(entry.folder)
+    if (!entry?.folder || entry.deletedAt || !folder || folder.endedAt || folder.leftAt || !this.mayWrite(folder)) return
+    const place = this.placeOf(entry.path)
+    const rel = place?.folderId === entry.folder ? place.rel : entry.folderPath
+    const opened = await this.opened(entry.folder)
+    if (opened && rel !== undefined && !opened.index.has(docId)) opened.index.add(docId, rel, this.keys.accountId)
+  }
+
+  /**
+   * Notes of this vault that are in a folder which never heard of them, whatever came in between: told now, once the device
+   * that made them had time to. One whose name the folder has for another waits longer, that one's delete or rename may be
+   * still to be told (`to-weigh.json`).
+   */
+  private tellForgotten(folderId: string, fi: FolderIndex): void {
+    for (const { docId, entry } of this.index.live()) {
+      if (entry.folder !== folderId || entry.folderPath === undefined || entry.folderWrite || fi.has(docId)) continue
+      if (this.pending.has(docId) || this.asking.has(docId) || this.undecided(folderId, entry.updatedAt, fi.docIdForPath(entry.folderPath) !== undefined)) continue
+      log.warn(`${entry.path}: in a shared folder that was never told of it; told now`)
+      fi.add(docId, entry.folderPath, this.keys.accountId)
+    }
   }
 
   private async decide(): Promise<void> {
+    // Before the start nothing says what is a shared folder; gathered until then (`takeUp`).
+    if (this.stopped || !this.started) return
+    // A folder not open yet could be told nothing: a delete right after the start came to nothing, and was undone.
+    await Promise.allSettled(this.index.liveFolders().map(({ folderId }) => this.opened(folderId)))
+    if (this.stopped || this.settleTimer !== null) return
     const changes = Array.from(this.pending.values())
     this.pending.clear()
     const fileChanges = Array.from(this.pendingFiles.values())
     this.pendingFiles.clear()
     const folderEvents = this.folderEvents.splice(0)
-    if (this.stopped) return
     this.weighing = [...changes, ...fileChanges]
+    this.weighingFolders = folderEvents
+    for (const change of this.weighing) this.untold.add(change)
     try {
       await this.weigh(changes, fileChanges, folderEvents)
     } finally {
-      this.weighing = []
+      this.untold.clear()
+      this.wakeTold()
+      // Stopped meanwhile, what became of each is not known: weighed again by the next run, where it changes nothing twice.
+      if (!this.stopped) {
+        this.weighing = []
+        this.weighingFolders = []
+        this.store.keepToWeigh(() => this.toWeigh())
+      }
     }
     this.rememberPlaces()
-    if (this.settleTimer !== null || this.pending.size > 0 || this.pendingFiles.size > 0) return
+    if (this.isWeighing()) return
     for (const folderId of Array.from(this.later)) {
       this.later.delete(folderId)
       void this.schedule(folderId)
@@ -1325,22 +1572,24 @@ export class Folders {
     const gone = this.goneFolders(changes, fileChanges, folderEvents, here)
     const whole = new Set([...gone, ...this.saidGone])
     const deleted = new Map<string, DeletedBatch>()
-    for (const change of changes) {
+    // What was deleted first, what is new last: a name given up may be another one's by now.
+    const order = ['deleted', 'renamed', 'created']
+    for (const change of [...changes, ...fileChanges].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))) {
       try {
-        if (change.kind === 'renamed') await this.renamed(change, here)
-        else if (change.kind === 'deleted') this.deleted(change, whole, deleted)
+        if (change.kind === 'created') await this.tellCreated(change)
+        else if ('docId' in change) {
+          if (change.kind === 'renamed') await this.renamed(change, here)
+          else this.deleted(change, whole, deleted)
+        } else if (change.kind === 'renamed') await this.renamedFile(change, here)
+        else this.deletedFile(change, whole, deleted)
       } catch (error) {
         log.error(`${change.kind === 'renamed' ? change.to : change.path}: changing it in its shared folder failed`, error)
       }
+      this.untold.delete(change)
+      this.wakeTold()
     }
-    for (const change of fileChanges) {
-      try {
-        if (change.kind === 'renamed') await this.renamedFile(change, here)
-        else if (change.kind === 'deleted') this.deletedFile(change, whole, deleted)
-      } catch (error) {
-        log.error(`${change.kind === 'renamed' ? change.to : change.path}: changing it in its shared folder failed`, error)
-      }
-    }
+    for (const change of changes) if (change.kind === 'deleted') this.index.setDeciding(change.docId, false)
+    for (const change of fileChanges) if (change.kind === 'deleted') this.attachments?.setDeciding(change.fileId, false)
     for (const batch of deleted.values()) await this.announceDeleted(batch)
     for (const folderId of gone) {
       try {
@@ -1504,8 +1753,13 @@ export class Folders {
       const named = lay && events.some((event) => event.kind === 'deleted' && (event.path === mount || inside(mount, event.path)))
       const went = (change: LocalChange | LocalFileChange): boolean =>
         change.kind === 'deleted' && !change.unseen && inside(change.path, mount)
-      const notesWent = changes.some((change) => went(change) && this.index.entry(change.docId)?.folder === folderId)
-      const filesWent = fileChanges.some((change) => went(change) && this.attachments?.entryOf(change.fileId)?.folder?.id === folderId)
+      // Back by now, restored elsewhere before this was weighed: nothing of the folder went.
+      const isGone = (entry: { deletedAt?: number } | undefined, of: string | undefined): boolean => of === folderId && entry?.deletedAt !== undefined
+      const notesWent = changes.some((change) => went(change) && isGone(this.index.entry(change.docId), this.index.entry(change.docId)?.folder))
+      const filesWent = fileChanges.some((change) => {
+        const entry = went(change) ? this.attachments?.entryOf(change.fileId) : undefined
+        return isGone(entry, entry?.folder?.id)
+      })
       if (named || notesWent || filesWent) gone.add(folderId)
     }
     return gone
@@ -1518,12 +1772,16 @@ export class Folders {
     if (entry.folder) {
       const folderId = entry.folder
       const folder = this.index.folder(folderId)
-      if (!folder || folder.endedAt || folder.leftAt) return
+      // Asked about, nothing here says where the folder is, nor so that one of it left it.
+      if (!folder || folder.endedAt || folder.leftAt || this.missing.has(folderId)) return
       if (to?.folderId === folderId) {
         // Within its folder - or back into it after lying elsewhere.
         if (this.mayWrite(folder)) {
           const opened = await this.opened(folderId)
-          opened?.index.rename(change.docId, to.rel, this.keys.accountId)
+          // Unknown to it, the note is new there - or the folder's document is still on its way, and may say that it is gone.
+          if (opened && !opened.index.has(change.docId) && this.socket.connected) await this.ready(folderId)
+          if (opened?.index.has(change.docId)) opened.index.rename(change.docId, to.rel, this.keys.accountId)
+          else await this.tellNew(change.docId)
           this.index.setFolderOf(change.docId, {
             id: folderId,
             path: to.rel,
@@ -1536,23 +1794,33 @@ export class Folders {
       }
       // Out of its folder. For its owner that ends its share there (E2.2);
       // for anyone else it only lies elsewhere now (E2.3).
-      if (folder.owner) return
+      if (folder.owner) {
+        await this.tellNew(change.docId)
+        return
+      }
       if (!this.isFolder(here.get(folderId) ?? folder.path)) return
       await this.moveOut(folderId, change.docId)
-      if (to) await this.askMoveIn(to, change.docId, change.lay)
+      if (to) this.ask(to, change)
       return
     }
     // Into a folder from outside it; a note moved about inside one it is not
     // in - one that carries on after its share ended - stays as it is.
     if (this.askedEarly.delete(change.docId)) return
     if (!to) this.sayOtherName(change.to)
-    else if (this.placeOf(change.from)?.folderId !== to.folderId) await this.askMoveIn(to, change.docId, change.lay)
+    else if (this.placeOf(change.from)?.folderId !== to.folderId) this.ask(to, change)
+  }
+
+  /** Asks about something moved into a folder. Never waited for: what else was changed here is told the folders before the answer. */
+  private ask(place: FolderPlace, change: Extract<LocalChange | LocalFileChange, { kind: 'renamed' }>): void {
+    const asked = 'docId' in change ? this.askMoveIn(place, change.docId, change.lay) : this.askMoveInFile(place, change.fileId, change.lay)
+    void asked.catch((error: unknown) => log.error(`${change.to}: asking about it failed`, error))
   }
 
   private deleted(change: Extract<LocalChange, { kind: 'deleted' }>, gone: Set<string>, deleted: Map<string, DeletedBatch>): void {
     const entry = this.index.entry(change.docId)
     const folderId = entry?.folder
-    if (!entry || !folderId || gone.has(folderId)) return
+    // Live again: changed or restored on another device before this was weighed, and it stays.
+    if (!entry?.deletedAt || !folderId || gone.has(folderId)) return
     const folder = this.index.folder(folderId)
     const opened = this.open.get(folderId)
     if (!folder || folder.endedAt || folder.leftAt || !opened) return
@@ -1613,7 +1881,7 @@ export class Folders {
     if (link) {
       const folder = this.index.folder(link.id)
       const opened = await this.opened(link.id)
-      if (!folder || folder.endedAt || folder.leftAt || !opened) return
+      if (!folder || folder.endedAt || folder.leftAt || !opened || this.missing.has(link.id)) return
       if (to?.folderId === link.id) {
         if (this.mayWrite(folder)) this.files.renamedWithin(link.id, opened.index, change.fileId, to.rel)
         return
@@ -1622,18 +1890,20 @@ export class Folders {
       if (folder.owner || !this.isFolder(here.get(link.id) ?? folder.path)) return
       this.files.movedOut(link.id, opened.index, change.fileId)
       log.info(`${change.to}: left its shared folder`)
-      if (to) await this.askMoveInFile(to, change.fileId, change.lay)
+      if (to) this.ask(to, change)
       return
     }
     if (this.askedEarly.delete(`file:${change.fileId}`)) return
-    if (!to) this.sayOtherName(change.to)
-    else if (this.placeOf(change.from)?.folderId !== to.folderId) await this.askMoveInFile(to, change.fileId, change.lay)
+    // Made in it a moment ago, and moved with it before it was told.
+    if (change.madeIn !== undefined && to?.folderId === change.madeIn) await this.createdFile({ kind: 'created', fileId: change.fileId, path: change.to })
+    else if (!to) this.sayOtherName(change.to)
+    else if (this.placeOf(change.from)?.folderId !== to.folderId) this.ask(to, change)
   }
 
   private deletedFile(change: Extract<LocalFileChange, { kind: 'deleted' }>, gone: Set<string>, deleted: Map<string, DeletedBatch>): void {
     const entry = this.attachments?.entryOf(change.fileId)
     const link = entry?.folder
-    if (!link || gone.has(link.id) || !this.files) return
+    if (!entry?.deletedAt || !link || gone.has(link.id) || !this.files) return
     const folder = this.index.folder(link.id)
     const opened = this.open.get(link.id)
     if (!folder || folder.endedAt || folder.leftAt || !opened) return
@@ -1686,7 +1956,8 @@ export class Folders {
         backTo: this.backTarget(path, from),
         moot: this.moot(stands)
       })
-      if (!stands()) return
+      if (answer?.choice === 'share') await this.untilTold(path)
+      if (this.stopped || !stands()) return
       if (answer === null) this.dismissed.add(key)
       if (answer?.choice === 'share') await this.files.publish(folderId, opened.index, fileId, place.rel)
       else if (answer?.choice === 'back') await this.moveBack(path, from)
@@ -1851,7 +2122,7 @@ export class Folders {
     this.asking.add(docId)
     try {
       const opened = await this.ready(folderId)
-      if (!opened || opened.index.has(docId)) return
+      if (!opened || opened.index.isIn(docId)) return
       // Its own folder waiting to move on takes nothing in: said once, before a "share" that could only be refused.
       if (!folder.owner && (await this.folderBehind(folderId))) {
         this.waits(docId, folderId, entry.path, folder.path)
@@ -1872,18 +2143,19 @@ export class Folders {
         backTo: this.backTarget(path, from),
         moot: this.moot(() => {
           const now = this.index.entry(docId)
-          return Boolean(now && !now.deletedAt && now.path === path && !opened.index.has(docId))
+          return Boolean(now && !now.deletedAt && now.path === path && !opened.index.isIn(docId))
         })
       })
+      if (answer?.choice === 'share') await this.untilTold(path)
       const now = this.index.entry(docId)
-      if (!now || now.deletedAt || now.path !== path || opened.index.has(docId)) return
+      if (this.stopped || !now || now.deletedAt || now.path !== path || opened.index.isIn(docId)) return
       // Closed without an answer: it stays here, unshared, until asked again after a restart.
       if (answer === null) this.dismissed.add(docId)
       if (answer?.choice === 'share') {
         if (folder.owner) await this.copyIn(this.placeOf(path) as FolderPlace, docId)
         else {
           try {
-            await this.join(this.placeOf(path) as FolderPlace, docId)
+            await this.join(folderId, docId)
           } catch (error) {
             // The server named the folder behind its floor only now.
             if (!(error instanceof FolderBehindError)) throw error
@@ -2000,10 +2272,22 @@ export class Folders {
     }
   }
 
-  /** A note of the owner's joins its folder; its history there starts now. */
-  private async join(place: FolderPlace, docId: string): Promise<void> {
-    const { folderId } = place
+  /** Where in a folder a note of this vault's own lies; null for one deleted, or lying elsewhere. */
+  private relIn(folderId: string, docId: string): string | null {
+    const entry = this.index.entry(docId)
+    const place = entry && !entry.deletedAt && !entry.owner ? this.placeOf(entry.path) : null
+    return place?.folderId === folderId ? place.rel : null
+  }
+
+  /**
+   * A note of the owner's joins its folder; its history there starts now. Sharing a large folder takes minutes, and what was
+   * listed at its beginning may be deleted by now, or taken out: asked before, and once more when it is in. A note deleted
+   * joined all the same, and the folder could not be shared without history any more (audit 19, L5).
+   */
+  private async join(folderId: string, docId: string): Promise<void> {
+    let joined = false
     await this.retrying(async () => {
+      if (this.relIn(folderId, docId) === null) return
       const members = await this.api.members(docId)
       const state = await this.api.folderState(folderId)
       // Nothing joins a folder behind its floor - not its key sealed to the note's members either (audit 8, M1). The folder
@@ -2015,11 +2299,45 @@ export class Folders {
       const snapshot = state.members.length > 0 ? await this.startingPoint(docId, epoch, tie) : undefined
       await this.api.joinFolderNote(folderId, { docId, epoch, folderEpoch: state.epoch, keys, snapshot })
       this.keys.moved(docRoom(docId), epoch)
+      joined = true
     })
     const opened = await this.opened(folderId)
-    opened?.index.add(docId, place.rel, this.keys.accountId)
-    this.index.setFolderOf(docId, { id: folderId, path: place.rel })
-    log.info(`${joinPath(place.mount, place.rel)}: joined its shared folder`)
+    const rel = this.relIn(folderId, docId)
+    const path = this.index.entry(docId)?.path ?? docId
+    if (rel === null) {
+      if (joined) await this.leaveRoom(folderId, docId)
+      log.info(`${path}: deleted or taken out while it was to join its shared folder; it does not`)
+      return
+    }
+    opened?.index.add(docId, rel, this.keys.accountId)
+    this.index.setFolderOf(docId, { id: folderId, path: rel })
+    log.info(`${path}: joined its shared folder`)
+  }
+
+  /** The server lets a note out of its folder, under a key of its own again. */
+  private async leaveRoom(folderId: string, docId: string): Promise<void> {
+    await this.retrying(async () => {
+      const members = await this.api.members(docId)
+      const epoch = this.keys.nextEpoch(docRoom(docId), members.epoch)
+      const keys = await this.sealForMembers(docId, members.members.map((member) => member.account), epoch, null)
+      await this.api.leaveFolderNote(folderId, { docId, rotation: { epoch, keys } })
+      this.keys.moved(docRoom(docId), epoch)
+    })
+  }
+
+  /**
+   * Notes the server has in a folder of this vault's that the vault has not, deleted or lying elsewhere: out of it. No
+   * device makes a starting point for one, so nobody could be given the folder without its history (audit 19, L5).
+   */
+  private async letGoOfStrays(folderId: string, fi: FolderIndex): Promise<void> {
+    for (const { docId } of (await this.api.folderState(folderId)).notes ?? []) {
+      const entry = this.index.entry(docId)
+      if (!entry || entry.owner || entry.folder === folderId || this.relIn(folderId, docId) !== null) continue
+      if (entry.deletedAt) fi.markDeleted(docId, this.keys.accountId)
+      else fi.markLeft(docId, this.keys.accountId)
+      await this.leaveRoom(folderId, docId)
+      log.warn(`${entry.path}: the server had it in the shared folder ${folderId}, this vault does not; taken out`)
+    }
   }
 
   /**
@@ -2043,13 +2361,12 @@ export class Folders {
   /** The owner takes a note out of its folder: everyone who had it only through the folder keeps it as their own. */
   private async moveOut(folderId: string, docId: string): Promise<void> {
     const people = await this.peopleOf(folderId)
-    await this.retrying(async () => {
-      const members = await this.api.members(docId)
-      const epoch = this.keys.nextEpoch(docRoom(docId), members.epoch)
-      const keys = await this.sealForMembers(docId, members.members.map((member) => member.account), epoch, null)
-      await this.api.leaveFolderNote(folderId, { docId, rotation: { epoch, keys } })
-      this.keys.moved(docRoom(docId), epoch)
-    })
+    try {
+      await this.leaveRoom(folderId, docId)
+    } catch (error) {
+      // Out already: this device stopped before it recorded so.
+      if (!(error instanceof ApiError && error.status === 404)) throw error
+    }
     const opened = await this.opened(folderId)
     opened?.index.markLeft(docId, this.keys.accountId)
     this.index.setFolderOf(docId, null)
@@ -2155,15 +2472,32 @@ export class Folders {
   }
 
   /** The notes of this vault's own in a folder shared at `at`, not in it yet. */
-  private notesToJoin(folderId: string, path: string, fi: FolderIndex, at: number): Array<{ docId: string; rel: string }> {
-    const found: Array<{ docId: string; rel: string }> = []
+  private notesToJoin(folderId: string, path: string, fi: FolderIndex, at: number): string[] {
+    const found: string[] = []
     for (const { docId, entry } of this.index.live()) {
-      if (!inside(entry.path, path) || entry.owner || fi.has(docId)) continue
+      // One the folder has as deleted or taken out, and this vault still as in it, is a change on its way here.
+      if (!inside(entry.path, path) || entry.owner || fi.isIn(docId) || (entry.folder === folderId && fi.has(docId))) continue
       if (entry.folder ? entry.folder !== folderId : !this.goesAlong(folderId, at, entry.updatedAt)) continue
       if (this.placeOf(entry.path)?.folderId !== folderId || this.store.isExcluded(entry.path)) continue
-      found.push({ docId, rel: entry.path.slice(path.length + 1) })
+      found.push(docId)
     }
     return found
+  }
+
+  /** Every note and file of a folder shared at `at` goes into it. */
+  private async takeIn(folderId: string, path: string, fi: FolderIndex, at: number, progress: (done: number, total: number) => void): Promise<void> {
+    const joining = this.notesToJoin(folderId, path, fi, at)
+    let done = 0
+    for (const docId of joining) {
+      await this.join(folderId, docId)
+      done += 1
+      progress(done, joining.length)
+    }
+    await this.letGoOfStrays(folderId, fi)
+    if (!this.files || !this.attachments) return
+    const attachments = this.attachments
+    const published = await this.files.publishAll(folderId, fi, path, (entry) => attachments.isExcluded(entry.path) || !this.goesAlong(folderId, at, entry.updatedAt))
+    if (published > 0) log.info(`${path}: ${published} file(s) went into the shared folder`)
   }
 
   /** What sharing the folder at `path` would take along, for the dialog. */
@@ -2202,20 +2536,7 @@ export class Folders {
     const opened = await this.ready(folderId)
     if (!opened) throw new Error('The server is not reachable.')
     if (linkedFiles !== undefined) opened.index.setLinkedFiles(linkedFiles)
-    // Every note and file of the folder in it first.
-    const joining = this.notesToJoin(folderId, path, opened.index, at)
-    let done = 0
-    const total = joining.length
-    for (const { docId, rel } of joining) {
-      await this.join({ folderId, folder: this.index.folder(folderId) as VaultFolder, mount: path, rel }, docId)
-      done += 1
-      progress(done, total)
-    }
-    if (this.files && this.attachments) {
-      const attachments = this.attachments
-      const published = await this.files.publishAll(folderId, opened.index, path, (entry) => attachments.isExcluded(entry.path) || !this.goesAlong(folderId, at, entry.updatedAt))
-      if (published > 0) log.info(`${path}: ${published} file(s) went into the shared folder`)
-    }
+    await this.takeIn(folderId, path, opened.index, at, progress)
     // Shared from here with the files its notes link outside it: those the links show now go along.
     if (opened.index.linkedFiles) {
       for (const { docId, entry } of this.index.live()) if (inside(entry.path, path)) this.sharing.approveFilesOf(docId, folderId)
@@ -2419,6 +2740,8 @@ export class Folders {
         if (roomKind(room) === 'fld') await this.folderStart(folderId)
         else {
           const docId = roomSubject(room)
+          // Taken out since they were listed: nobody of the folder reads it.
+          if (this.index.entry(docId)?.folder !== folderId) return
           const keys = await this.api.keys(room)
           const tie = keys.ties?.[String(keys.epoch)] ?? null
           // Written under the folder's key only for this folder's own epoch, never one the server names elsewhere.
@@ -2509,15 +2832,7 @@ export class Folders {
     const folderId = await this.ownFolder(path)
     const opened = await this.ready(folderId)
     if (!opened) throw new Error('The server is not reachable.')
-    const joining = this.notesToJoin(folderId, path, opened.index, at)
-    for (const { docId, rel } of joining) {
-      await this.join({ folderId, folder: this.index.folder(folderId) as VaultFolder, mount: path, rel }, docId)
-    }
-    if (this.files && this.attachments) {
-      const attachments = this.attachments
-      const published = await this.files.publishAll(folderId, opened.index, path, (entry) => attachments.isExcluded(entry.path) || !this.goesAlong(folderId, at, entry.updatedAt))
-      if (published > 0) log.info(`${path}: ${published} file(s) went into the shared folder`)
-    }
+    await this.takeIn(folderId, path, opened.index, at, () => undefined)
     const room = folderRoom(folderId)
     const { record, bundle, access, recipient } = await this.sharing.prepareLink(room, role, expires, label, opened.index.name || baseName(path), at)
     try {
@@ -2601,6 +2916,21 @@ export class Folders {
     for (const { docId, entry } of this.index.live()) {
       if (entry.folder === folderId && !entry.owner) this.index.setFolderOf(docId, null)
     }
+    this.letFilesGo()
+  }
+
+  /**
+   * Files of shared folders whose share is over are this vault's own. Left linked - as every version before 1.1.21 did -, one
+   * stayed behind when its owner shared the folder anew, and what a former member had changed in the copy they kept went to
+   * everyone once they were given the folder again.
+   */
+  private letFilesGo(): void {
+    for (const { fileId, entry } of this.attachments?.liveFiles() ?? []) {
+      const folder = entry.folder && this.index.folder(entry.folder.id)
+      if (!entry.folder || !folder || (!folder.endedAt && !folder.leftAt)) continue
+      this.attachments?.setFolderLink(fileId, null)
+      this.attachments?.setFolderBase(entry.folder.id, entry.folder.file, null)
+    }
   }
 
   /** The folder itself was deleted here: its owner ends the share (E4.3), anyone else leaves it. */
@@ -2660,6 +2990,7 @@ export class Folders {
     const at = Date.now()
     this.options.marked?.({ kind: 'share-ended', at, path: folder.path, folder: true })
     this.index.setFolder(folderId, { ...folder, endedAt: Date.now(), updatedAt: Date.now() })
+    this.letFilesGo()
     await this.close(folderId)
     let kept = 0
     let reason: ForkReason | undefined

@@ -31,6 +31,8 @@ export interface MoveCandidate {
   /** The file's modification time here. */
   changedAt: number
   size: number
+  /** It came to lie at the place itself, of what is asked about: never taken for it for lying there. */
+  tookPlace?: boolean
 }
 
 /** A note or file gone from its place here, and the files here of its name. */
@@ -48,6 +50,11 @@ export interface MoveQuestion {
   folderId?: string
   /** Most alike first. */
   candidates: MoveCandidate[]
+  /**
+   * Renamed in Obsidian, to a place that is itself asked about: nobody is asked about this one, it is carried out once that
+   * place is free (`Moves.carryOn`).
+   */
+  renamedHere?: boolean
 }
 
 /** A folder here that may be where a shared folder went. */
@@ -104,6 +111,8 @@ export interface MovesHost {
   found(questions: MoveQuestion[], moves: Moves): void
   /** What is asked about changed with no answer given: a share ended, or what was found was renamed. */
   changed?(moves: Moves): void
+  /** These came to lie, in Obsidian, at places of what is asked about, and do not sync until that is answered. */
+  held?(paths: string[]): void
 }
 
 /** What an answer about a shared folder is carried out through (`Folders`). */
@@ -129,6 +138,8 @@ export interface Gone {
   lay?: string
   foreign?: boolean
   folderId?: string
+  /** Files here that may be it whatever they are called: where it was renamed to, or what is to the letter as it last was. */
+  alsoAt?: string[]
 }
 
 /** A note or file this device had in a shared folder, as it last agreed on it. */
@@ -149,8 +160,19 @@ interface Displaced {
   ids: Set<string>
   /** The files at their places, by `pathKey`. */
   paths: Set<string>
-  /** The shared folders they are of. */
+  /** The shared folders gone as a whole that have another one at their place. */
   folders: Set<string>
+  /** Where each one gone from its place lay, by what it was (`Moves.goneByMark`). */
+  marks: Map<string, string>
+}
+
+function kindOf(path: string): MoveKind {
+  return path.endsWith('.md') ? 'note' : 'file'
+}
+
+/** What a file was, as far as its stat tells it from every other. */
+function mark(kind: MoveKind, stat: { mtime: number; size: number }): string {
+  return `${kind}:${stat.mtime}:${stat.size}`
 }
 
 /** How long what came of vault events gathers before the window is drawn again: a folder renamed is an event per file. */
@@ -205,9 +227,10 @@ export async function matchMoves(
   const questions: MoveQuestion[] = []
   for (const item of gone) {
     const names = new Set([nameKey(item.path), nameKey(item.lay ?? item.path)])
-    const named = Array.from(names)
-      .flatMap((name) => byName.get(name) ?? [])
-      .filter((file) => (file.extension === 'md') === (item.kind === 'note'))
+    const also = item.alsoAt?.length ? fresh.filter(({ path }) => item.alsoAt?.includes(path)) : []
+    const named = Array.from(new Set([...Array.from(names).flatMap((name) => byName.get(name) ?? []), ...also])).filter(
+      (file) => (file.extension === 'md') === (item.kind === 'note')
+    )
     const candidates: MoveCandidate[] = []
     let changedAt: number | null = null
     if (item.kind === 'note') {
@@ -248,6 +271,15 @@ export class Moves {
   /** Answers being carried out: what they change in the index is theirs to conclude from. */
   private answering = 0
   private changedTimer: number | null = null
+  private carrying: Promise<void> = Promise.resolve()
+  /** Held since it was last said (`MovesHost.held`). */
+  private untold: string[] = []
+  /**
+   * What was put back by hand of shared folders that are asked about. `tells`: it is that one and no other (`AsLast`);
+   * `moved`: it is the file that was found elsewhere.
+   */
+  private readonly returned = new Map<MoveQuestion, { file: TFile; tells: boolean; moved: boolean }>()
+  private looking: Promise<void> = Promise.resolve()
 
   constructor(private readonly parts: MovesParts) {}
 
@@ -264,7 +296,11 @@ export class Moves {
 
   /** The questions about notes and files not answered yet - but for those of a shared folder that is asked about itself. */
   get waiting(): MoveQuestion[] {
-    return this.open.filter((q) => !this.openFolders.some((folder) => folder.folderId === q.folderId))
+    return this.asked.filter((q) => !this.openFolders.some((folder) => folder.folderId === q.folderId))
+  }
+
+  private get asked(): MoveQuestion[] {
+    return this.open.filter((q) => !q.renamedHere)
   }
 
   /** The shared folders gone from their place, not answered yet. Each comes before its notes. */
@@ -277,7 +313,7 @@ export class Moves {
    * whose share could not be ended yet.
    */
   get held(): number {
-    return this.open.length + this.openFolders.filter((folder) => !this.open.some((q) => q.folderId === folder.folderId)).length
+    return this.asked.length + this.openFolders.filter((folder) => !this.asked.some((q) => q.folderId === folder.folderId)).length
   }
 
   /** Found and held: what the store must not pull or take in until answered. Reads only otherwise. */
@@ -287,6 +323,7 @@ export class Moves {
     const holds = (path: string): boolean => vaultHolds(app.vault, path)
     this.followCase()
     const displaced = this.findDisplaced()
+    state.keepDisplaced(displaced.ids)
     const gone: Gone[] = []
     for (const { docId, entry } of index.live()) {
       if (!entry.path.endsWith('.md') || store.isExcluded(entry.path)) continue
@@ -304,6 +341,7 @@ export class Moves {
       const folderId = entry.folder?.id
       gone.push({ kind: 'file', id: fileId, path: entry.path, lay: known.path, foreign: Boolean(folderId && index.folder(folderId)?.owner), folderId })
     }
+    state.keepWaiting(new Set(gone.map(({ id }) => id)))
     if (gone.length === 0) {
       this.forgetAsked()
       return []
@@ -324,9 +362,17 @@ export class Moves {
       // Larger than the server takes, it never syncs and was never a file of the vault on the server's side.
       return limit === null || file.stat.size <= limit
     })
+    this.alsoAt(gone, fresh, displaced)
     const questions = await matchMoves({ app, store, attachmentIndex }, gone, fresh)
     // Moved on while they were compared: that event is carried out like any other.
-    for (const question of questions) question.candidates = question.candidates.filter(({ path }) => !seen(path) && app.vault.getAbstractFileByPath(path) !== null)
+    for (const question of questions) {
+      question.candidates = question.candidates.filter(({ path }) => !seen(path) && app.vault.getAbstractFileByPath(path) !== null)
+      if (displaced.ids.has(question.id)) for (const candidate of question.candidates) if (this.isPlaceOf(question, candidate.path)) candidate.tookPlace = true
+      // Renamed in Obsidian to a place that was asked about, and still is: carried out once that is free (`carryOn`).
+      const at = question.candidates.filter(({ path }) => path === state.waitsAt(question.id))
+      if (at.length > 0) Object.assign(question, { candidates: at, renamedHere: true })
+      else state.setWaitsAt(question.id, null)
+    }
     this.open = questions
     const held = (kind: MoveKind): [string[], string[], string[]] => {
       const own = questions.filter((q) => q.kind === kind)
@@ -345,6 +391,24 @@ export class Moves {
     const moved = questions.filter((q) => q.candidates.length > 0).length
     log.warn(`found ${moved} note(s) or file(s) moved and ${questions.length - moved} gone while Mycel was not running here; held until answered`)
     return questions
+  }
+
+  /**
+   * Which files here may be one gone from its place that go by another name: where it was renamed to in Obsidian while that
+   * place was asked about, and the file at such a place that is what it last was. Found by its name alone, it was not found,
+   * and the window said that it was most likely deleted (audit 20, L2).
+   */
+  private alsoAt(gone: Gone[], fresh: TFile[], { paths, marks }: Displaced): void {
+    const { state } = this.parts
+    const here = new Set(fresh.map(({ path }) => path))
+    const by = new Map<string, string>()
+    for (const { path } of fresh) {
+      const was = paths.has(pathKey(path)) ? this.whoseWas(path, marks) : undefined
+      if (was !== undefined) by.set(was, path)
+    }
+    for (const item of gone) {
+      item.alsoAt = [state.waitsAt(item.id), by.get(item.lay ?? item.path)].filter((path): path is string => path !== undefined && here.has(path))
+    }
   }
 
   /**
@@ -431,27 +495,49 @@ export class Moves {
   }
 
   /**
-   * What of a shared folder seems to be at its place and is not: the folder was renamed or moved, and another one took its
-   * old name and holds files of the same names - a `README.md` in both. Taken for edits, what the other one's said went to
-   * this one's people before anyone was asked (audit 18, M4). Told by the rest of it: nothing at its place is as this device
-   * last had it, and most of what it held lies somewhere else, each at its place in the folder - and something of it is
-   * either gone from here or, there, exactly the file this device last had. Wrong only as a question asked for nothing: the
-   * place it has stands to choose among the others.
+   * What shared notes and files seem to be at their places and are not. Taken for edits, what another file said went to the
+   * people of the one that had its place, before anyone was asked (audit 18, M4). Told by one of these:
+   * - it was so when this device last asked, and nobody answered;
+   * - the file there is to the letter what another one, gone from its own place, last was (audit 19, M2);
+   * - its shared folder was renamed or moved, and another folder took the old name and holds files of the same names, a
+   *   `README.md` in both (`tookOver`).
+   * Wrong only as a question asked for nothing: the place it has stands to choose among the others.
    */
   private findDisplaced(): Displaced {
-    const { app, index, store, folders } = this.parts
-    const displaced: Displaced = { ids: new Set(), paths: new Set(), folders: new Set() }
+    const { app, index, store, attachments, folders } = this.parts
+    const gone = this.goneByMark()
+    const displaced: Displaced = { ids: new Set(), paths: new Set(), folders: new Set(), marks: gone }
+    const add = ({ id, at }: Had): void => {
+      displaced.ids.add(id)
+      displaced.paths.add(pathKey(at))
+    }
+    const isAnothers = (item: Had, lies: Lies): boolean => {
+      if (lies === 'same' || app.vault.getAbstractFileByPath(item.at) === null) return false
+      if ((item.kind === 'note' ? store : attachments).wasDisplaced(item.id)) return true
+      return lies === 'other' && this.whoseWas(item.at, gone) !== undefined
+    }
+    for (const item of this.sharedAlone()) if (isAnothers(item, this.liesAt(item, item.at))) add(item)
     if (!folders) return displaced
     let byName: Map<string, TFile[]> | null = null
     for (const { folderId } of index.liveFolders()) {
       const lay = folders.layAt(folderId)
-      const had = lay === null ? [] : this.hadIn(folderId, lay)
+      if (lay === null) continue
+      const had = this.hadIn(folderId, lay)
       const here = new Map(had.map((item) => [item.id, this.liesAt(item, item.at)]))
+      const before = store.askedPlace(folderId) !== undefined
       // Asked about before: a file at its place that is another note's by now, the person having said whose place it is.
-      if (store.askedPlace(folderId) !== undefined) {
-        for (const { id, at } of had) if (here.get(id) === 'nothing' && app.vault.getAbstractFileByPath(at) !== null) displaced.ids.add(id)
+      if (before) for (const { id, at } of had) if (here.get(id) === 'nothing' && app.vault.getAbstractFileByPath(at) !== null) displaced.ids.add(id)
+      const others = had.filter((item) => isAnothers(item, here.get(item.id) ?? 'nothing'))
+      others.forEach(add)
+      if (!had.some(({ id }) => here.get(id) === 'other')) continue
+      if (!had.some(({ id }) => here.get(id) === 'same') && (others.length > 0 || this.tookOver(lay, gone))) {
+        displaced.folders.add(folderId)
+        for (const item of had) if (here.get(item.id) !== 'nothing') add(item)
+        continue
       }
-      if (lay === null || !had.some(({ id }) => here.get(id) === 'other')) continue
+      // The rest of it: nothing at its place is as this device last had it, and most of what it held lies somewhere else,
+      // each at its place in the folder - and something of it is either gone from here or, there, exactly the file this
+      // device last had.
       if (!byName) {
         byName = new Map()
         for (const file of app.vault.getFiles()) byName.set(nameKey(file.path), [...(byName.get(nameKey(file.path)) ?? []), file])
@@ -472,13 +558,55 @@ export class Moves {
       }
       if (![...places.values()].some(isThere)) continue
       displaced.folders.add(folderId)
-      for (const { id, at } of had) {
-        if (here.get(id) === 'nothing') continue
-        displaced.ids.add(id)
-        displaced.paths.add(pathKey(at))
-      }
+      for (const item of had) if (here.get(item.id) !== 'nothing') add(item)
     }
     return displaced
+  }
+
+  /** The notes and files shared on their own, in no shared folder, as this device last had them. */
+  private sharedAlone(): Had[] {
+    const { index, attachmentIndex, store, attachments, state } = this.parts
+    const notes = index.live().flatMap(({ docId, entry }): Had[] => {
+      const known = !entry.folder && (entry.shared || entry.owner) && !store.isExcluded(entry.path) ? state.get(docId) : undefined
+      return known ? [{ kind: 'note', id: docId, at: known.path, mtime: known.mtime, size: known.size }] : []
+    })
+    const files = attachmentIndex.live().flatMap(({ fileId, entry }): Had[] => {
+      const known = !entry.folder && entry.via && !attachments.isExcluded(entry.path) ? state.attachment(fileId) : undefined
+      return known ? [{ kind: 'file', id: fileId, at: known.path, mtime: known.mtime, size: known.size }] : []
+    })
+    return [...notes, ...files]
+  }
+
+  /** Where each note and file lay that is no longer at its place as this device last had it, by what it was. */
+  private goneByMark(): Map<string, string> {
+    const { app, state } = this.parts
+    const gone = new Map<string, string>()
+    const look = (kind: MoveKind, known: { path: string; mtime: number; size: number } | undefined): void => {
+      if (!known) return
+      const file = app.vault.getAbstractFileByPath(known.path)
+      if (!(file instanceof TFile) || file.stat.mtime !== known.mtime || file.stat.size !== known.size) gone.set(mark(kind, known), known.path)
+    }
+    for (const docId of state.docIds()) look('note', state.get(docId))
+    for (const fileId of state.fileIds()) look('file', state.attachment(fileId))
+    return gone
+  }
+
+  /** Where the file at `path` lay before, if it is one gone from another place. */
+  private whoseWas(path: string, gone: Map<string, string>): string | undefined {
+    const file = this.parts.app.vault.getAbstractFileByPath(path)
+    const was = file instanceof TFile ? gone.get(mark(kindOf(path), file.stat)) : undefined
+    return was === path ? undefined : was
+  }
+
+  /** Whether another folder, gone from its own place, is what lies at `lay` now: something of it is there as it was. */
+  private tookOver(lay: string, gone: Map<string, string>): boolean {
+    const { vault } = this.parts.app
+    return vault.getFiles().some(({ path }) => {
+      if (!inside(path, lay)) return false
+      const was = this.whoseWas(path, gone)
+      const from = was === undefined ? null : folderAround(was, path.slice(lay.length + 1))
+      return from !== null && from !== lay && vault.getAbstractFileByPath(from) === null
+    })
   }
 
   /**
@@ -543,7 +671,9 @@ export class Moves {
 
   /** Shows what `find` found, once the store started. */
   ask(questions: MoveQuestion[]): void {
-    if (questions.length > 0) this.parts.host?.found(questions, this)
+    const asked = questions.filter((q) => !q.renamedHere)
+    if (asked.length > 0) this.parts.host?.found(asked, this)
+    this.carryOn()
   }
 
   /** The person's answer about a shared folder, carried out at once; what is left of its notes is asked about then. */
@@ -563,6 +693,7 @@ export class Moves {
     // Whatever others added to it meanwhile comes now.
     void store.applyRemoteIndexChanges()
     void attachments.applyRemoteChanges()
+    this.carryOn()
     return outcome
   }
 
@@ -600,43 +731,255 @@ export class Moves {
     return this.isHeldPath(path) && this.open.some((q) => q.candidates.some((c) => c.path === path))
   }
 
+  private keeper(kind: MoveKind): DocStore | AttachmentStore {
+    return kind === 'note' ? this.parts.store : this.parts.attachments
+  }
+
+  /** Whether a path is where what is asked about was: here, or where the index has it. */
+  private isPlaceOf(question: MoveQuestion, path: string): boolean {
+    const lay = this.keeper(question.kind).lastAt(question.id)
+    return pathKey(question.path) === pathKey(path) || (lay !== undefined && pathKey(lay) === pathKey(path))
+  }
+
+  /** What is asked about whose place a path is, not answered yet. */
+  private askedAt(path: string): MoveQuestion[] {
+    const kind = kindOf(path)
+    const keeper = this.keeper(kind)
+    return this.open.filter((q) => q.kind === kind && keeper.isMissing(q.id) && this.isPlaceOf(q, path))
+  }
+
   /**
-   * A file that is asked about was renamed or moved, in Obsidian: it is asked about where it is now - or, back where the server
-   * has it, no more. True: the event is carried out. Taken for a note new there, it was one on every device, beside the one
-   * asked about, and after a restart the window said that one was most likely deleted (audit 18, L3).
+   * Whether the index has another note or file at a path than what is asked about there: put there on another device, and
+   * reported by Obsidian here as anything a person does. Taken for the one asked about, it gave that one its text, on every
+   * device (audit 20, M2).
    */
-  renamed(file: TFile, oldPath: string): boolean {
-    if (!this.isNamed(oldPath)) return false
-    const kind: MoveKind = file.extension === 'md' ? 'note' : 'file'
-    if ((kind === 'note') !== oldPath.endsWith('.md')) {
-      // Another kind of file by now, and no longer what it was asked about as.
-      this.dropped(oldPath)
-      return false
-    }
-    const { store, attachments } = this.parts
-    const keeper = kind === 'note' ? store : attachments
-    const back = this.open.find((q) => q.kind === kind && q.path === file.path && q.candidates.some((c) => c.path === oldPath))
-    keeper.releaseMoves([], [oldPath])
-    if (!back) keeper.holdMoves([], [file.path])
-    for (const question of this.open) {
-      question.candidates = question.candidates.flatMap((c) => (c.path !== oldPath ? [c] : back ? [] : [{ ...c, path: file.path }]))
-    }
-    if (back) void this.putBack(back, file).catch((error: unknown) => log.error(`${file.path}: taking it in where it was failed`, error))
-    this.regroup()
-    this.changed()
+  private isAnothers(path: string, asked: MoveQuestion[]): boolean {
+    const { index, attachmentIndex } = this.parts
+    const id = kindOf(path) === 'note' ? index.docIdForPath(path) : attachmentIndex.idForPath(path)
+    return id !== undefined && !asked.some((question) => question.id === id)
+  }
+
+  /**
+   * Whether a file that comes to lie at its place may be none of the business of those it is shared with: shared on its own,
+   * its folder asked about, or another file there before. A note nobody else has, or of a shared folder that is where it was,
+   * is changed by it as with nothing asked.
+   */
+  private isGuarded(question: MoveQuestion): boolean {
+    if (question.renamedHere || this.keeper(question.kind).isDisplaced(question.id)) return true
+    if (question.folderId !== undefined) return this.openFolders.some(({ folderId }) => folderId === question.folderId)
+    const note = question.kind === 'note' ? this.parts.index.entry(question.id) : undefined
+    return Boolean(note?.shared || note?.owner || (question.kind === 'file' && this.parts.attachmentIndex.entry(question.id)?.via))
+  }
+
+  /**
+   * A file was made, in Obsidian, or came from outside the sync. At the place of what is asked about it is held too: by the
+   * index it was the shared note that lay there, and a private text written into it went to that one's people while the window
+   * was still open (audit 19, M1). True: the event is carried out.
+   */
+  made(file: TFile): boolean {
+    const asked = this.askedAt(file.path)
+    if (asked.length === 0 || this.isAnothers(file.path, asked)) return false
+    if (asked.some((question) => this.isGuarded(question))) {
+      this.occupied(asked, file)
+      this.fromHand(asked[0], file)
+    } else this.back(asked[0], file)
     return true
   }
 
-  /** A note or file asked about lies where the server has it again, put there by hand - and with it its shared folder. */
-  private async putBack(question: MoveQuestion, file: TFile): Promise<void> {
-    const { store, attachments, folders } = this.parts
-    this.open = this.open.filter((q) => q !== question)
+  /**
+   * A file was renamed or moved, in Obsidian. One asked about is asked about where it is now - or, back where the server has
+   * it, no more: taken for a note new there, it was one on every device, beside the one asked about, and after a restart the
+   * window said that one was most likely deleted (audit 18, L3). Another one at the place of what is asked about waits for the
+   * answer (`carryOn`). True: the event is carried out.
+   */
+  renamed(file: TFile, oldPath: string): boolean {
+    const kind = kindOf(file.path)
+    const keeper = this.keeper(kind)
+    const named = this.isNamed(oldPath)
+    if (kind !== kindOf(oldPath)) {
+      // Another kind of file by now, and no longer what it was asked about as.
+      if (named) this.dropped(oldPath)
+      if (this.askedAt(file.path).length === 0) return false
+      const before = this.keeper(kindOf(oldPath))
+      void before.onDelete(oldPath)
+      return this.made(file)
+    }
+    const asked = this.askedAt(file.path)
+    if (!named) {
+      if (asked.length === 0 || this.isAnothers(file.path, asked)) return false
+      const id = keeper.liveAt(oldPath)
+      if (id === undefined) return this.made(file)
+      this.open.push(this.waitsFor(kind, id, file))
+      keeper.holdMoves([id], [])
+      this.occupied(asked, file)
+      this.stays(asked[0], file.path)
+      return true
+    }
+    const returned = asked.find((q) => q.candidates.some((c) => c.path === oldPath))
+    // An empty one is as alike to every empty one.
+    const alike = returned?.candidates.find((c) => c.path === oldPath && !c.tookPlace && c.size > 0)?.alike ?? 0
+    const isBack = returned !== undefined && (returned.renamedHere ? returned.candidates[0]?.path === oldPath : !this.isGuarded(returned))
+    keeper.releaseMoves([], [oldPath])
+    if (!isBack) keeper.holdMoves([], [file.path])
+    for (const question of this.open) {
+      question.candidates = question.candidates.flatMap((c) => (c.path !== oldPath ? [c] : isBack ? [] : [{ ...c, path: file.path }]))
+      if (question.renamedHere) this.parts.state.setWaitsAt(question.id, question.candidates[0]?.path ?? null)
+    }
+    if (isBack) this.back(returned, file)
+    else if (asked.length > 0) {
+      this.occupied(asked, file)
+      this.fromHand(returned ?? asked[0], file, alike >= ALIKE_LOW)
+    }
+    this.regroup()
+    this.changed()
+    this.carryOn()
+    return true
+  }
+
+  /** A note or file renamed onto a place that is asked about: held, and carried out once that place is free. */
+  private waitsFor(kind: MoveKind, id: string, file: TFile): MoveQuestion {
+    const { index, attachmentIndex } = this.parts
+    const note = kind === 'note' ? index.entry(id) : undefined
+    const entry = note ?? attachmentIndex.entry(id)
+    const folderId = note?.folder ?? attachmentIndex.entry(id)?.folder?.id
+    this.parts.state.setWaitsAt(id, file.path)
+    return {
+      kind,
+      id,
+      path: entry?.path ?? file.path,
+      changedAt: null,
+      foreign: Boolean(note ? note.owner : folderId && index.folder(folderId)?.owner),
+      ...(folderId === undefined ? {} : { folderId }),
+      candidates: [{ path: file.path, alike: null, changedAt: file.stat.mtime, size: file.stat.size }],
+      renamedHere: true
+    }
+  }
+
+  /** A file lies at the place of what is asked about: nobody's until answered, and one it may be. */
+  private occupied(asked: MoveQuestion[], file: TFile): void {
+    for (const question of asked) {
+      this.keeper(question.kind).holdMoves([question.id], [file.path], [question.id])
+      const known = question.candidates.find((c) => c.path === file.path)
+      if (known) known.tookPlace = true
+      else question.candidates.push({ path: file.path, alike: null, changedAt: file.stat.mtime, size: file.stat.size, tookPlace: true })
+    }
+    this.regroup()
+    this.changed()
+  }
+
+  /**
+   * Put at its place by hand, and just what this device last had there - restored from the trash, or moved back (`moved`) -,
+   * it is it. A shared folder is back only with most of it: one empty note, made in a private folder of that name, had
+   * the folder shared there again, and everything private made in it went to its people (audit 20, M1).
+   */
+  private fromHand(question: MoveQuestion, file: TFile, moved = false): void {
+    const path = file.path
+    const keeper = this.keeper(question.kind)
+    const look = async (): Promise<void> => {
+      const last = question.renamedHere ? 'other' : moved ? 'itself' : await keeper.asLast(question.id, file)
+      if (!this.open.includes(question) || !keeper.isMissing(question.id) || !this.isFileAt(path, file)) return
+      const folder = this.openFolders.find((q) => q.folderId === question.folderId)
+      if (last === 'other' || (last === 'alike' && !folder)) this.stays(question, path)
+      else if (!folder) await this.putBack(question, file)
+      else {
+        this.returned.set(question, { file, tells: last === 'itself', moved })
+        if (await this.isBack(folder)) await this.putFolderBack(folder)
+        else {
+          this.untold.push(path)
+          this.changed()
+        }
+      }
+    }
+    // One after the other: a folder put back is many at once.
+    this.looking = this.looking.then(look).catch((error: unknown) => log.error(`${path}: looking at what was put there failed`, error))
+  }
+
+  private isFileAt(path: string, file: TFile): boolean {
+    return file.path === path && this.parts.app.vault.getAbstractFileByPath(path) === file
+  }
+
+  /** What of a shared folder asked about lies at its place again. */
+  private backIn(folder: FolderQuestion): Array<{ question: MoveQuestion; file: TFile; tells: boolean; moved: boolean }> {
+    return this.open.flatMap((question) => {
+      const back = question.folderId === folder.folderId ? this.returned.get(question) : undefined
+      return back && this.isPlaceOf(question, back.file.path) && this.isFileAt(back.file.path, back.file) ? [{ question, ...back }] : []
+    })
+  }
+
+  /** Whether more than half of a shared folder asked about was put back, by notes and files that can be nothing else. */
+  private async isBack(folder: FolderQuestion): Promise<boolean> {
+    const isMost = (): boolean => this.backIn(folder).filter(({ tells }) => tells).length * 2 > this.open.filter((q) => q.folderId === folder.folderId).length
+    if (!isMost() || (folder.taken && this.holdsOthers(folder))) return false
+    // Written in since it was looked at, one says nothing any more.
+    for (const { question, file, moved } of this.backIn(folder)) {
+      if (!moved && (await this.keeper(question.kind).asLast(question.id, file)) === 'other') this.returned.delete(question)
+    }
+    return isMost()
+  }
+
+  private async putFolderBack(folder: FolderQuestion): Promise<void> {
+    const back = this.backIn(folder)
+    if (!(await this.parts.folders?.staysAt(folder.folderId))) return
+    this.settled(folder)
+    for (const { question, file } of back) await this.putBack(question, file)
+    this.changed()
+  }
+
+  /** Another file has its place: the person hears why that one does not sync. */
+  private stays(question: MoveQuestion, path: string): void {
     const folder = this.openFolders.find((q) => q.folderId === question.folderId)
-    if (folder && folders && (await folders.staysAt(folder.folderId))) this.settled(folder)
+    if (folder) folder.taken = true
+    this.untold.push(path)
+    this.changed()
+  }
+
+  /** Whether the place of a shared folder asked about holds anything that is not of it. */
+  private holdsOthers(folder: FolderQuestion): boolean {
+    const lay = this.lost.get(folder.folderId)?.lay ?? folder.path
+    const own = this.open.filter((q) => q.folderId === folder.folderId)
+    return this.parts.app.vault.getFiles().some(({ path }) => inside(path, lay) && !own.some((q) => this.isPlaceOf(q, path)))
+  }
+
+  private back(question: MoveQuestion, file: TFile): void {
+    void this.putBack(question, file).catch((error: unknown) => log.error(`${file.path}: taking it in where it was failed`, error))
+  }
+
+  /**
+   * Notes and files renamed, in Obsidian, to places that were asked about: told as renamed once their place is free. Taken
+   * for a renamed note's while it was still another's, the place gave a private text to that one's people (audit 19, M1).
+   */
+  private carryOn(): void {
+    if (!this.open.some((q) => q.renamedHere)) return
+    const carry = async (): Promise<void> => {
+      for (const question of this.open.filter((q) => q.renamedHere)) {
+        const at = question.candidates[0]?.path
+        if (at !== undefined && this.askedAt(at).some((q) => q !== question)) continue
+        const { index, attachmentIndex } = this.parts
+        const taken = at !== undefined && (question.kind === 'note' ? index.docIdForPath(at) : attachmentIndex.idForPath(at)) !== undefined
+        // Thrown away since, or by the answer another one's file: that one is at its old place then.
+        const outcome = await this.answer(question, at === undefined ? { kind: 'deleted' } : taken ? { kind: 'back' } : { kind: 'moved', to: at, keep: 'here' })
+        if (outcome.ok) {
+          for (const other of this.open) other.candidates = other.candidates.filter((c) => c.path !== at)
+          continue
+        }
+        // Not to be carried out as it is: the person is asked after all.
+        question.renamedHere = false
+        this.parts.host?.found(this.waiting, this)
+      }
+      this.changed()
+    }
+    this.carrying = this.carrying.then(carry).catch((error: unknown) => log.error('telling what was renamed to a place asked about failed', error))
+  }
+
+  /** A note or file asked about lies where the server has it again, put there by hand. */
+  private async putBack(question: MoveQuestion, file: TFile): Promise<void> {
+    const { store, attachments } = this.parts
+    this.open = this.open.filter((q) => q !== question)
     log.info(`${file.path}: asked about, and back at its place`)
     if (question.kind === 'note') await store.foundAt(question.id, file)
     else await attachments.foundAt(question.id, file)
     await this.release(question)
+    this.carryOn()
   }
 
   /** A file or folder is gone, in Obsidian: nothing asked about can be there any more. */
@@ -647,6 +990,7 @@ export class Moves {
     for (const at of left) this.dropped(at)
     this.regroup()
     this.changed()
+    this.carryOn()
   }
 
   private dropped(path: string): void {
@@ -689,7 +1033,9 @@ export class Moves {
       question.path = entry.path
       changed = true
     }
-    if (changed) this.changed()
+    if (!changed) return
+    this.changed()
+    this.carryOn()
   }
 
   private changed(): void {
@@ -697,6 +1043,8 @@ export class Moves {
     this.changedTimer = window.setTimeout(() => {
       this.changedTimer = null
       this.parts.host?.changed?.(this)
+      const held = this.untold.splice(0).filter((path) => this.isHeldPath(path))
+      if (held.length > 0) this.parts.host?.held?.(held)
     }, CHANGED_MS)
   }
 
@@ -793,6 +1141,7 @@ export class Moves {
     if (!outcome.ok) return outcome
     this.open = this.open.filter((q) => q !== question)
     await this.release(question)
+    if (!question.renamedHere) this.carryOn()
     return outcome
   }
 
@@ -832,7 +1181,9 @@ export class Moves {
 
   /** The question's candidates that no open question names any more: notes and files of their own from now on. */
   private async release(question: MoveQuestion): Promise<void> {
-    const { app, store, attachments } = this.parts
+    const { app, store, attachments, state } = this.parts
+    state.setWaitsAt(question.id, null)
+    this.returned.delete(question)
     const still = new Set(this.open.flatMap((q) => q.candidates.map((c) => pathKey(c.path))))
     const free = question.candidates.map((c) => c.path).filter((path) => !still.has(pathKey(path)))
     if (question.kind === 'note') store.releaseMoves([question.id], free)

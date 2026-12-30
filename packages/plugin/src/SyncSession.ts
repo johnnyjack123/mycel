@@ -418,6 +418,7 @@ export class SyncSession {
         },
         revokeFolderLink: (folderId, linkId) => folders.revokeLink(folderId, linkId),
         approveFiles: (docId) => this.sharedFiles?.approve(docId),
+        letFilesGo: () => this.sharedFiles?.letGo(),
         claimLinks: async (docId) => this.linkClaims?.claimAll(docId),
         marked: (event) => accountSettings.addEvent(event),
         ownerVaultNews: (rooms) => host.ownerVaultNews?.(rooms),
@@ -670,9 +671,17 @@ export class SyncSession {
 
   // Both stores hear every event of the vault; each takes the files that are its own.
 
+  /** An event being carried out: a file gone while it is read is an ordinary thing, and nobody waits for the answer. */
+  private hear(path: string, carried: Promise<unknown> | undefined): void {
+    carried?.catch((error: unknown) => {
+      if (this.host.app.vault.getAbstractFileByPath(path) === null) log.info(`${path}: gone while it was looked at`)
+      else log.error(`${path}: carrying out a change of it failed`, error)
+    })
+  }
+
   modified(file: TAbstractFile): void {
     if (!(file instanceof TFile)) return
-    void this.store?.onModify(file)
+    this.hear(file.path, this.store?.onModify(file))
     this.attachments?.onModify(file)
   }
 
@@ -681,7 +690,8 @@ export class SyncSession {
     if (!(file instanceof TFile)) return
     // Its event is carried out: never taken for where a note went unseen (`Moves`). A change of a file is no such sign.
     this.moves?.saw(file.path)
-    void this.store?.onCreate(file)
+    if (this.moves?.made(file)) return
+    this.hear(file.path, this.store?.onCreate(file))
     this.attachments?.onCreate(file)
   }
 
@@ -691,12 +701,12 @@ export class SyncSession {
       // Only this vault had it, and the person chose the server's state: no delete for anyone.
       if (this.left(file.path)) return
       this.moves?.gone(file.path)
-      void this.store?.onDelete(file.path)
-      void this.attachments?.onDelete(file.path)
+      this.hear(file.path, this.store?.onDelete(file.path))
+      this.hear(file.path, this.attachments?.onDelete(file.path))
     } else if (file instanceof TFolder) {
       this.moves?.gone(file.path)
-      void this.store?.onDeleteFolder(file.path)
-      void this.attachments?.onDeleteFolder(file.path)
+      this.hear(file.path, this.store?.onDeleteFolder(file.path))
+      this.hear(file.path, this.attachments?.onDeleteFolder(file.path))
       this.folders?.onFolderDeleted(file.path)
     }
   }
@@ -710,8 +720,8 @@ export class SyncSession {
       return
     }
     if (!(file instanceof TFile) || this.moves?.renamed(file, oldPath)) return
-    void this.store?.onRename(file, oldPath)
-    void this.attachments?.onRename(file, oldPath)
+    this.hear(file.path, this.store?.onRename(file, oldPath))
+    this.hear(file.path, this.attachments?.onRename(file, oldPath))
   }
 
   /** Obsidian read a note's links anew: a shared note's files may go along or stay. */

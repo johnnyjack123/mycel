@@ -25,6 +25,8 @@ belong to which shared note. It sees no names, paths or content.
 - Not synced: what the exclude globs match (the same list as for notes), Obsidian's
   config folder and everything else Obsidian hides (dot folders; plugins and their
   settings are a milestone of their own, after 1.0.0), and files over the server's limit.
+  A file moved into an excluded folder on one device is moved there on the others, as a note is
+  (1.1.22), and nothing of it syncs from then on.
 - A file over the limit stays on the device, and the log says so once. *(A mark in
   the file's menu is not built yet.)*
 
