@@ -2205,7 +2205,20 @@ export default class MycelPlugin extends Plugin {
   }
 
   private movesHost(): MovesHost {
-    return { found: (_questions, moves) => this.showMoves(moves), changed: () => this.movesModal?.refresh() }
+    return {
+      found: (_questions, moves) => this.showMoves(moves),
+      changed: () => this.movesModal?.refresh(),
+      held: (paths) => {
+        if (this.movesModal) return
+        noticeWithAction(
+          paths.length === 1
+            ? `Mycel: "${paths[0]}" lies where a note or file lay that you are still asked about. It does not sync until you decide.`
+            : `Mycel: ${paths.length} notes and files lie where others lay that you are still asked about, "${paths[0]}" among them. They do not sync until you decide.`,
+          15_000,
+          { label: 'Decide…', kind: 'moves', data: null, again: true }
+        )
+      }
+    }
   }
 
   /** The window about moves nobody saw: opened, or brought up to date if it is open already. */

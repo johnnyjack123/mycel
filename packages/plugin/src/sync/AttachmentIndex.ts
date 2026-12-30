@@ -78,7 +78,7 @@ export type DeriveFileId = (path: string, generation: number) => Promise<string>
 
 /** The entry without its tombstone. */
 function live(entry: AttachmentEntry): AttachmentEntry {
-  const { deletedAt: _deletedAt, purgedAt: _purgedAt, ...rest } = entry
+  const { deletedAt: _deletedAt, purgedAt: _purgedAt, deciding: _deciding, ...rest } = entry
   return rest
 }
 
@@ -544,6 +544,14 @@ export class AttachmentIndex {
     const entry = this.files.get(fileId)
     if (!entry || entry.deletedAt) return
     this.doc.transact(() => this.files.set(fileId, { ...entry, deletedAt: Date.now(), updatedAt: Date.now() }), 'local')
+  }
+
+  /** As a note's (`VaultIndex.setDeciding`). */
+  setDeciding(fileId: string, deciding: boolean): void {
+    const entry = this.files.get(fileId)
+    if (!entry?.deletedAt || (entry.deciding === true) === deciding) return
+    const { deciding: _deciding, ...rest } = entry
+    this.doc.transact(() => this.files.set(fileId, deciding ? { ...rest, deciding } : rest), 'local')
   }
 
   /** Brings a tombstone back with the content this device has. */

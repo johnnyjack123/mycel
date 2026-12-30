@@ -53,7 +53,8 @@ rounds before 1.0.0 (fixed in 0.9.46), **`docs/AUDIT10.md`**; the eleventh, of 1
 the fifteenth, of 1.1.15's, with four medium and two low (fixed in 1.1.16), **`docs/AUDIT15.md`**;
 the sixteenth, of 1.1.16's, with three medium and two low (fixed in 1.1.17), **`docs/AUDIT16.md`**;
 the seventeenth, of 1.1.17's, with four medium and four low (fixed in 1.1.18), **`docs/AUDIT17.md`**;
-the eighteenth, of 1.1.18's, with six medium and three low (fixed in 1.1.20), **`docs/AUDIT18.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
+the eighteenth, of 1.1.18's, with six medium and three low (fixed in 1.1.20), **`docs/AUDIT18.md`**;
+the nineteenth, of 1.1.20's, with five medium and five low (fixed in 1.1.21), **`docs/AUDIT19.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
 Licence: AGPL-3.0-or-later (`LICENSE.md`, the user, 2026-11-03).
 
 ## Non-negotiable invariants
@@ -141,7 +142,9 @@ someone's notes. Treat them as rules, not preferences.
     rename or delete drops it: remembered longer, a note was taken for the one lying there by then, and the two were mixed (1.1.15).
     The same where the index names a *new* note at that place, a deleted one's successor: the file here is whose this device's state
     says it is (`isAnothers`), and its delete is carried out by that, never by who has the name now. Taken for the new note's, the
-    deleted text came back in it on every device (1.1.20). And two names a case apart are one place: renamed so while Mycel was not
+    deleted text came back in it on every device (1.1.20). That state goes only once the file is gone: one a program holds open stays
+    the deleted note's (`stuck`), read into none and written by none, until the delete goes through (1.1.21) - let go of first, the old
+    file replaced the new one everywhere. And two names a case apart are one place: renamed so while Mycel was not
     running, a note is told as renamed, never taken in as a second one (`Moves.followCase`), and a folder renamed so elsewhere is
     renamed as a folder here (`FolderCase`): its files moved one by one, on Windows it keeps its old name (audit 18, M2).
 14. **Nothing readable leaves the device.** Frames, snapshots, presence, titles
@@ -295,7 +298,8 @@ someone's notes. Treat them as rules, not preferences.
     before its decision reaches the folder: one of them brought a file back that
     a writer's device was still deleting for everyone. Such a delete is left to
     its device for `decideMs` (`Folders.undecided`) and only then taken for one
-    never decided on. And what lay in a folder when it was shared goes in with
+    never decided on. What waits to be weighed is kept (`to-weigh.json`), its tombstone says so (`deciding`), and the others leave it
+    alone for a day then: Obsidian closed within `settleMs` had the note back for everyone (1.1.21, audit 19, L3). And what lay in a folder when it was shared goes in with
     the share (`sharedAt`): asked about as moved in, every device of the owner
     opened a window per note and file while the share took them in. The vault index and
     the folder's document are two rooms, applied apart: whatever a vault records from a
@@ -316,7 +320,8 @@ someone's notes. Treat them as rules, not preferences.
     (`unseen` in `LocalChange`) says nothing
     of the folder - concluded from those answers, each of four audits found another order of them that ended its share. Its place may be another folder's by then, with files of
     the same names: those are nobody's until the person said where the folder is (`Moves.findDisplaced`, `displaced` in both stores) -
-    taken for edits, a private `README.md` went to its people (audit 18, M4). Where the person says it is may hold private things, which are no
+    taken for edits, a private `README.md` went to its people (audit 18, M4). The *place* is held, not only what lay there: whatever comes
+    to it before the answer waits too (`Moves.made`, `renamedHere`, audit 19, M1). Where the person says it is may hold private things, which are no
     part of it, then or at the next share (`VaultFolder.placedAt`, audit 18, L1). And a note
     moved in on another device of the account is left to that device for `decideMs` before this one asks (`checkStrays`): asked on both, it was copied in twice.
     And what a vault records doing as the folder says - a note taken over, a rename followed - is no change made there: it carries the time
@@ -1366,6 +1371,8 @@ npm run test:audit15   # every finding of the fifteenth audit (docs/AUDIT15.md),
 npm run test:audit16   # every finding of the sixteenth audit (docs/AUDIT16.md), of 1.1.16's fixes
 npm run test:audit17   # every finding of the seventeenth audit (docs/AUDIT17.md), of 1.1.17's fixes
 npm run test:audit18   # every finding of the eighteenth audit (docs/AUDIT18.md), of 1.1.18's fixes, and a note put in a deleted one's place
+npm run test:audit19   # every finding of the nineteenth audit (docs/AUDIT19.md), of 1.1.20's fixes, names passed on in a shared folder, and what lies next to the findings
+                       # not in CI, for a new fault: packages/plugin/scripts/fuzz/{vault,folder}.mts, devices doing whatever comes, by a seed
 npm run test:link      # a note shared through a link (1.1): made, listed, read live by guests built from the page's code, a second link's rotation, revoked, expired, the token's scope, a link nobody recorded, the page's headers; a link that edits, carets both ways with their marks, a reader's forged push refused, an expired link revoked by the owner's other device; a note's pictures; a shared folder through a link: read, edited, notes created and renamed, its picture, the token's reach, revoked, expired, ended with the share; offline: the guest's rooms in fake-indexeddb, opened with no network, typed offline and sent later, a log not the one kept held, an ended link's unsent changes, a folder's note sent unopened, the service worker served; the pictures a print waits for — in-process server
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
                        # restic on the PATH or named by MYCEL_RESTIC (where it lies here: docs/PROGRESS.md)
@@ -1444,7 +1451,7 @@ the preview's workings tested in jsdom, `test:sync`); since 1.0.18 the Shared ta
 shares, `test:folders` and `test:link`); since 1.0.12 the
 installers with a real Docker (run with a stand-in for `docker` that logs its calls); since 1.0.6 the list of files that stay on the device in the settings, and since 1.0.8 its exclusions, folded; since 1.0.9
 WebKit closing the databases under Obsidian in the background (sent a `close` event or not), the sync started anew and its
-notice, and the window *Mycel stopped syncing*; since 1.1.20 a folder renamed by its letters' case alone, on Windows, macOS and a phone; since 1.0.7 the window of moves nobody saw (its card about a shared folder, 1.1.18,
+notice, and the window *Mycel stopped syncing*; since 1.1.21 Obsidian's `trashFile` refusing a file a program has open (M3's fix relies on its throwing); since 1.1.20 a folder renamed by its letters' case alone, on Windows, macOS and a phone; since 1.0.7 the window of moves nobody saw (its card about a shared folder, 1.1.18,
 looked at in a headless Chrome), its *View*
 of two notes or pictures, the joining window's moved pairs, and the times in "Compare versions" (their workings are tested in
 jsdom, `test:sync`); since 0.9.45 the window asking about a contact's new keys, and the notice of a note

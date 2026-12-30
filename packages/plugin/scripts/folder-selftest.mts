@@ -4,7 +4,7 @@
 //
 //   PORT=1235 MYCEL_REGISTRATION=open MYCEL_DATA_DIR=<scratch> npm run start:server
 //   npm run test:folders -- ws://localhost:1235
-import { canvasCard, canvasCards, canvasFile, canvasSays, check, delay, Device, eventually, failures, holdPushes, slowed, useServer } from './harness.mjs'
+import { canvasCard, canvasCards, canvasFile, canvasSays, check, delay, Device, eventually, failures, holdPushes, PLUGIN_DIR, slowed, useServer } from './harness.mjs'
 import type { FolderIndex } from '../src/sync/FolderIndex.js'
 
 // Imported after the harness set up the DOM.
@@ -556,17 +556,27 @@ try {
   check(O1.vault.text('Projects/Y/Sub/Deep.md') === 'deep\n' && P1.vault.text('Shared/X/Sub/Deep.md') === 'deep\n', "a reader's delete is theirs alone")
   check(!Q.vault.text('Shared/X/Sub/Deep.md'), 'and the note stays away for them')
 
-  // A delete the device never got to weigh - it stopped first - is undone, not
-  // taken for everyone: the note comes back.
+  // A delete the device stopped before weighing is weighed once it runs again (1.1.21): kept in its state folder meanwhile.
   await P1.vault.trash(P1.vault.file('Shared/X/AfterRename.md'))
   await P1.shutdown()
+  await delay(3_000)
+  check(O1.vault.text('Projects/Y/AfterRename.md') === 'still shared\n', 'a delete the device stopped before weighing reached nobody yet')
   check(await P1.boot(), "the writer's device starts again")
-  check(
-    await eventually(() => P1.vault.text('Shared/X/AfterRename.md') === 'still shared\n'),
-    'a delete never decided on comes back',
-    P1.vault.paths()
-  )
-  check(O1.vault.text('Projects/Y/AfterRename.md') === 'still shared\n', 'and never reached anyone')
+  check(await eventually(() => O1.vault.text('Projects/Y/AfterRename.md') === undefined), 'and then it is one for everyone', O1.vault.paths())
+  check(!P1.vault.text('Shared/X/AfterRename.md'), 'the note staying away here too')
+
+  // One that is never weighed - what the device kept is gone too, as after a reset - is undone: the note comes back.
+  await O1.vault.userCreate('Projects/Y/Unweighed.md', 'still shared\n')
+  check(await eventually(() => P1.vault.text('Shared/X/Unweighed.md') === 'still shared\n'), 'another note reaches the writer')
+  await P1.vault.trash(P1.vault.file('Shared/X/Unweighed.md'))
+  const unweighed = () => P1.index?.deleted().find(({ entry }) => entry.path === 'Shared/X/Unweighed.md')
+  check(await eventually(() => unweighed()?.entry.deciding === true), 'deleted, it says it is still to be weighed', unweighed())
+  P1.index?.setDeciding(unweighed()?.docId ?? '', false)
+  await P1.shutdown()
+  await P1.vault.adapter.write(`${PLUGIN_DIR}/to-weigh.json`, 'null')
+  check(await P1.boot(), "the writer's device starts once more")
+  check(await eventually(() => P1.vault.text('Shared/X/Unweighed.md') === 'still shared\n'), 'a delete never decided on comes back', P1.vault.paths())
+  check(O1.vault.text('Projects/Y/Unweighed.md') === 'still shared\n', 'and never reached anyone')
 
   // --- moving in and out ---------------------------------------------------------------------
   // Every device of the owner asks; this one leaves the window open until the other answered.

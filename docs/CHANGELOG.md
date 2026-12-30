@@ -8,6 +8,22 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.21** (2026-12-30, branch `fix/audit-19`) - **The nineteenth audit's findings, fixed** (`docs/AUDIT19.md`: five medium, five
+  low; it read the fixes of 1.1.18 to 1.1.20). None came with those; most are as old as 1.1.1.
+  - **A file another program has open could not be deleted, and then took the place of the one that has its name now** (M3): the old
+    report, open in a PDF reader on Windows, replaced the new one on every device. It stays what it was until it can be deleted, a
+    notice says so after a while, and the new one comes then.
+  - **A note opened just as another one took its place** got the text of the deleted one, on every device (M4).
+  - **Moved and changed at once on one device**, a folder with many notes kept old texts on another, and the cloud said synced (M5).
+  - **While the window asks where a shared folder is,** a private file made anew at its old place went to the folder's people (M1);
+    so did one of the same name when the shared folder had been thrown away and a private one had its name (M2). Whatever comes to lie
+    there waits for the answer now, and a notice says so.
+  - **In a shared folder:** a file deleted and made anew within two seconds was `Plan 2.md` for everyone else for good (L2), and so
+    were names passed on from one note to another; Obsidian closed within two seconds of a delete or a rename undid the one and lost
+    the other (L3); a note thrown away while its folder was being shared kept the folder from being shared without history (L5) - a
+    folder in that state heals by itself.
+  - **A note thrown away right after another at its name** came back (L1), and a copy put in the original's place left a file behind (L4).
+  - **Checked by** the audit's scripts (`test:audit19`, each with a finding failing on 1.1.20) and two written with the fixes.
 - **1.1.20** (2026-12-30, branch `fix/audit-18`) - **The eighteenth audit's findings, fixed** (`docs/AUDIT18.md`: six medium, three
   low; it read the fixes of 1.1.18), **and what turned up while fixing them.** Most are as old as 1.1.1.
   - **A note deleted and another put in its place** - a new `README.md` for the old one, the next "Untitled" - came out wrong on a

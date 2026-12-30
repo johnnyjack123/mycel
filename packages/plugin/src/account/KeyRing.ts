@@ -1021,7 +1021,6 @@ export class KeyRing {
     this.saveTies(room, { ties, upTo: known.upTo })
   }
 
-  /** Which folder epoch a note's epoch belongs to, if any - asked of the server when it matters and is unknown. */
   /** The folder epoch an epoch of a note of this account's belongs to, as known or as the server says; null for its own key. */
   ownNoteTie(docId: string, epoch: number): Promise<FolderTie | null> {
     return this.tieOf(docId, epoch, { owned: true, folder: true })
@@ -1037,6 +1036,7 @@ export class KeyRing {
     return !tie || !this.noteFolder || this.noteFolder(docId) === tie.folder
   }
 
+  /** Which folder epoch a note's epoch belongs to, if any - asked of the server when it matters and is unknown. */
   private async tieOf(docId: string, epoch: number, options: NoteKeyPlace): Promise<FolderTie | null> {
     const room = docRoom(docId)
     const known = this.knownTies(room)

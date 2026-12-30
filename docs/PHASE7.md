@@ -571,4 +571,10 @@ decision:
   note while the share took it in.
 - A delete another device of the account made in a folder is left to that device for
   half a minute before it counts as never decided on (the crash case of invariant 29):
-  its decision travels a moment behind the delete itself.
+  its decision travels a moment behind the delete itself. Since 1.1.21 what waits to be
+  weighed is kept in the device's `to-weigh.json`, so Obsidian closed within those two
+  seconds weighs it at the next start; the entry says so meanwhile (`deciding`), and the
+  other devices then leave it to that device for a day.
+- What is new at a place that is being given up is told the folder after what gives it up,
+  and names passed on - a chain, a swap - are followed together (1.1.21): one by one, a
+  note stayed `Plan 2.md` for everyone else for good.

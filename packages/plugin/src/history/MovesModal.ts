@@ -291,7 +291,7 @@ export class MovesModal extends Modal {
       cls: 'mycel-moves-text',
       text:
         candidates.length === 0
-          ? 'The shared folder is gone from this vault, and nothing of it was found elsewhere. Deleted while Mycel was not running, most likely.'
+          ? `The shared folder is gone from this vault, and nothing of it was found elsewhere. Deleted while Mycel was not running, most likely.${taken ? ' Another folder has its place by now: nothing in that one is shared.' : ''}`
           : taken
             ? 'Another folder seems to have the place of this shared folder: what lies there has names it had, too, and says something else. Where is it now?'
             : 'Nothing of the shared folder is left at its place. Where is it now?'

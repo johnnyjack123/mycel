@@ -78,7 +78,9 @@ The search reads the vault index, the device's records (`StateStore`) and the va
   `README.md`. That file is not this folder's, though the index says so. A shared folder counts as gone from its place when nothing
   of it is there as this device last had it, more than half of it lies elsewhere, each at its place in the folder, and
   something of it is either gone from here or, there, exactly the file this device last had. The files at its old place are then
-  nobody's until answered (`displaced` in both stores). A copy made beside a folder that was then changed looks the same, so its
+  nobody's until answered (`displaced` in both stores), over a restart too (`FileState.displaced`). A file that is, to the letter, what
+  another note last said that is gone from its own place counts as that one's wherever the rest of the folder is - thrown away, say -,
+  and also where the note asked about is shared on its own (1.1.21). A copy made beside a folder that was then changed looks the same, so its
   own place is offered as well, last: "It is still here".
 - **New here:** a file in the vault that the index does not know at its path and this device has no record of.
 - **The match:** a *gone* entry and *new* files with the same name (`pathKey` of the last segment). Each new file can be
@@ -109,6 +111,10 @@ Everything else syncs.
 - **What happens meanwhile** (1.1.20): a file that was found is renamed, and asked about where it is then - or, back at its
   note's place, no more; deleted, it is no candidate any more (`Moves.renamed`, `gone`). A share that ends takes its question along to
   the note that carries on, and a note deleted elsewhere is not asked about (`tidy`).
+- **What comes to lie at a place asked about** (1.1.21, `made`, `renamedHere`) - made there, or another note moved there - is held as
+  well: the index still has the missing note at it, and the new text would be that note's, for whoever it is shared with. It joins the
+  question, a notice with *Decide…* says so, and it is taken in, or gets its place, once the question is answered (`carryOn`). Only the
+  missing note itself, put back by hand, answers it: a file that says what the note last did, or something alike.
 - Where a shared folder lay is kept until it is answered (`asked:` in `folders.json`): another one the person placed there
   makes its record move away, and the next start no longer knew it as gone.
 - An answer checks first that its premise still holds: the new file is still there, and the entry is still gone. If not,

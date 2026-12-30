@@ -5,7 +5,7 @@ import type { ConnectApi } from '../account/api.js'
 import type { SharedBase } from '../sync/AttachmentIndex.js'
 import type { AttachmentStore } from '../sync/AttachmentStore.js'
 import type { FolderIndex } from '../sync/FolderIndex.js'
-import { numbered } from '../sync/renames.js'
+import { numbered, renameNames } from '../sync/renames.js'
 import { mergeBases, mergedCards, versionStep, versionsHeld } from './sharedVersion.js'
 import { log } from '../log.js'
 
@@ -31,7 +31,7 @@ export interface FolderFileKeys {
 /** What a folder's pass leaves alone for now (`reconcile`). */
 export interface FileWaits {
   pending(fileId: string): boolean
-  undecided(deletedAt: number): boolean
+  undecided(deletedAt: number, deciding?: boolean): boolean
 }
 
 function joinPath(mount: string, rel: string): string {
@@ -68,12 +68,14 @@ export class FolderFiles {
     private readonly attachments: AttachmentStore,
     private readonly api: ConnectApi,
     private readonly keys: FolderFileKeys,
-    /** Whether a path holds anything in this vault. */
-    private readonly taken: (path: string) => boolean,
+    /** Whether a path holds anything in this vault. `except`: the file's own path, when it is renamed by its case alone. */
+    private readonly taken: (path: string, except?: string) => boolean,
     /** Whether a file this vault let go of in a folder it only reads stays away. */
     private readonly declined: (folderId: string, file: string) => boolean,
     /** The folder's epoch as this device has it, for the ids of new files. */
-    private readonly folderEpoch: (folderId: string) => number
+    private readonly folderEpoch: (folderId: string) => number,
+    /** Several changes of the vault index as one. */
+    private readonly together: (act: () => void) => void
   ) {}
 
   get ready(): boolean {
@@ -176,8 +178,10 @@ export class FolderFiles {
   async publishAll(folderId: string, fi: FolderIndex, mount: string, stays: (entry: AttachmentEntry) => boolean): Promise<number> {
     if (!this.ready) return 0
     let published = 0
-    for (const { fileId, entry } of this.attachments.liveFiles()) {
-      if (!inside(entry.path, mount) || entry.folder || entry.via || stays(entry)) continue
+    for (const { fileId } of this.attachments.liveFiles()) {
+      // As it is by now: deleted or taken out while the ones before it went in, it does not go along.
+      const entry = this.attachments.entryOf(fileId)
+      if (!entry || entry.deletedAt || !inside(entry.path, mount) || entry.folder || entry.via || stays(entry)) continue
       await this.publish(folderId, fi, fileId, entry.path.slice(mount.length + 1))
       published += 1
     }
@@ -198,14 +202,39 @@ export class FolderFiles {
     const write = !folder.owner || folder.role === 'write'
     const room = folderRoom(folderId)
     const all = fi.allFiles()
-    for (const { fileId: file, entry: listed } of [...all.filter((each) => each.entry.deletedAt), ...all.filter((each) => !each.entry.deletedAt)]) {
-      try {
-        await this.reconcileOne(folderId, folder, fi, file, listed, { mount, write, room, waits })
-      } catch (error) {
-        log.warn(`${joinPath(mount, listed.path)}: following the folder's file failed`, error)
+    const step = async (which: typeof all): Promise<void> => {
+      for (const { fileId: file, entry: listed } of which) {
+        try {
+          await this.reconcileOne(folderId, folder, fi, file, listed, { mount, write, room, waits })
+        } catch (error) {
+          log.warn(`${joinPath(mount, listed.path)}: following the folder's file failed`, error)
+        }
       }
     }
+    await step(all.filter(({ entry }) => entry.deletedAt))
+    const live = all.filter(({ entry }) => !entry.deletedAt)
+    this.followNames(folderId, fi, mount, waits, live)
+    await step(live)
     if (!folder.owner && members) await this.adoptLeftovers(folderId, fi, members)
+  }
+
+  /** The files that go by another name in the folder by now, as its notes (`Folders.followNames`). */
+  private followNames(folderId: string, fi: FolderIndex, mount: string, waits: FileWaits, live: Array<{ fileId: string; entry: FolderFile }>): void {
+    const waiting = live.flatMap(({ fileId: file, entry: listed }) => {
+      const local = this.attachments.linked(folderId, file)
+      const base = this.attachments.folderBase(folderId, file)
+      if (!local || local.entry.deletedAt || listed.leftAt || !base || base.path === listed.path || waits.pending(local.fileId)) return []
+      if (!isFilePath(listed.path) || portablePathProblem(listed.path) !== null || (base.write && !fi.holds(base.write))) return []
+      if (this.declined(folderId, file) || local.entry.path !== joinPath(mount, base.path)) return []
+      const said = Math.max(listed.updatedAt, changedAt(local.entry.updatedAt, base.followed))
+      const follow = (): void => {
+        this.attachments.renameFromFolder(local.fileId, joinPath(mount, listed.path))
+        const at = this.attachments.entryOf(local.fileId)?.updatedAt
+        this.attachments.setFolderBase(folderId, file, { ...base, path: listed.path, ...(at === undefined ? {} : { followed: { at, said } }) })
+      }
+      return [{ from: local.entry.path, to: joinPath(mount, listed.path), follow }]
+    })
+    renameNames(waiting, this.taken, this.together)
   }
 
   private async reconcileOne(
@@ -268,10 +297,14 @@ export class FolderFiles {
       const at = this.attachments.entryOf(fileId)?.updatedAt
       return at === undefined ? {} : { followed: { at, said } }
     }
+    // Another file of the folder has its place here: it follows once that one went (`followNames`).
+    const place = joinPath(mount, listed.path)
+    const isHeld = local?.entry.path !== place && this.attachments.fileAt(place)?.entry.folder?.id === folderId
+    const rel = base !== undefined && local?.entry.path === joinPath(mount, base.path) && isHeld ? base.path : listed.path
     const agreed = (into?: string, following?: string): SharedBase => {
       const current = this.attachments.folderBase(folderId, file)
       const again = current?.hash === listed.hash
-      const agreed: SharedBase = { hash: listed.hash, path: listed.path }
+      const agreed: SharedBase = { hash: listed.hash, path: rel }
       if (again && current.prev !== undefined) agreed.prev = current.prev
       if (typeof listed.prev === 'string') agreed.parent = listed.prev
       const merged = into ?? (again ? current.into : undefined)
@@ -299,18 +332,11 @@ export class FolderFiles {
     if (local.entry.deletedAt) {
       // Brought back in the folder - or a delete here never decided on. Its
       // own place, which its file may still hold, unless another took it.
-      if (waits.undecided(local.entry.deletedAt)) return
-      const place = joinPath(mount, listed.path)
+      if (waits.undecided(local.entry.deletedAt, local.entry.deciding)) return
       const own = local.entry.path === place && this.attachments.fileAt(place) === null
       this.attachments.reviveFromFolder(local.fileId, own ? place : this.freePlace(place))
       if (base) this.attachments.setFolderBase(folderId, file, { ...base, ...did(local.fileId) })
       return
-    }
-    // Where it lies: it follows the folder's renames while it lies where the folder had it.
-    const rel = base?.path ?? listed.path
-    if (listed.path !== rel && local.entry.path === joinPath(mount, rel) && !this.taken(joinPath(mount, listed.path))) {
-      this.attachments.renameFromFolder(local.fileId, joinPath(mount, listed.path))
-      if (base) this.attachments.setFolderBase(folderId, file, { ...base, ...did(local.fileId) })
     }
     const now = this.attachments.entryOf(local.fileId) as AttachmentEntry
     const agree = (into?: string): void => this.attachments.setFolderBase(folderId, file, agreed(into))
