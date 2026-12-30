@@ -5,7 +5,7 @@ canvas, and every patch since 1.1.1. 1.0.0 was released on 2026-12-05, 1.1.0 - s
 same day, as 1.1.0's two errors in the directory's review had taken the plugin out of it. Bugs found from now on are fixed as they
 come (the user). A release is made from a minor version alone (the user, 2026-12-06; 1.1.1 their exception): the next is 1.3.0,
 after its audit (`audit-22..HEAD`). The audits before 1.2.0 were the twelfth to the twenty-second (`docs/AUDIT12.md` to
-`docs/AUDIT22.md`); what the last one left, five low findings and two older things, comes in a patch._
+`docs/AUDIT22.md`); what the last one left, five low findings and three older things, comes in a patch._
 
 ## Where we are
 
@@ -116,7 +116,7 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.10 | 12-10 | 1.1, stages 3 and 4: a shared folder through a link - made and revoked like a note's, listed in the folder's access window; the page's tree, creating, renaming and moving notes; pictures in notes and folders, read-only; the page offline - rooms kept in the browser, opened without a network, a banner, a server restored, an ended link's unsent changes as Markdown. |
 
 **Next** (what came before it is in `docs/CHANGELOG.md`):
-1. The five low findings of the last audit and the two older things seen on its way, as a patch (`docs/AUDIT22.md`).
+1. The five low findings of the last audit and the three older things seen on its way, as a patch (`docs/AUDIT22.md`).
 2. The phone with the user's large vault, and what "Still to try on devices" names.
 3. What the user finds is fixed as patches.
 

@@ -19,7 +19,7 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
   - **What lies in an excluded folder is each device's own** (1.1.22 to 1.1.24).
   - **The settings are Obsidian's own pages** now (1.1.9): 1.2 needs Obsidian 1.13.1. An older one keeps Mycel 1.1.1.
   - **Known:** a share that lacked something before 1.1.18 is not mended by the update - end it and share anew. The low findings of the
-    last audit (`docs/AUDIT22.md`, L1 to L5) and two older things seen on its way come in a patch.
+    last audit (`docs/AUDIT22.md`, L1 to L5) and three older things seen on its way come in a patch.
 - **1.1.24** (2026-12-30, branch `fix/audit-22`) - **The twenty-second audit's medium findings, fixed** (`docs/AUDIT22.md`: five
   medium, five low; the last round before 1.2.0, of two questions).
   - **What is written in an excluded folder stays there.** A note still shared, moved into the archive and written on there, sent that
