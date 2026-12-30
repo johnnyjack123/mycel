@@ -99,6 +99,8 @@ interface Watched {
   viewTimer: number | null
   view: Seen[] | null
   version: number
+  /** Claims being signed and views being made: what the view says is not the last word yet. */
+  underWay: number
   /** Lets the note be let go for memory again (`DocStore.keep`); null while nothing typed in it waits. */
   release: (() => void) | null
 }
@@ -267,7 +269,7 @@ export class LinkClaims {
     const previous = this.notes.get(docId)
     if (previous) for (const timer of [previous.settleTimer, previous.askTimer, previous.viewTimer]) if (timer !== null) window.clearTimeout(timer)
     previous?.release?.()
-    const watched: Watched = { handle, pending: new Set(), elsewhere: new Set(), settleTimer: null, askTimer: null, viewTimer: null, view: null, version: 0, release: null }
+    const watched: Watched = { handle, pending: new Set(), elsewhere: new Set(), settleTimer: null, askTimer: null, viewTimer: null, view: null, version: 0, underWay: 0, release: null }
     this.notes.set(docId, watched)
     handle.ytext.observe((event, transaction) => this.changed(docId, watched, event.delta, transaction.origin))
     claimsOf(handle).observe(() => this.scheduleView(docId, watched))
@@ -305,10 +307,19 @@ export class LinkClaims {
     if (typed) {
       // What was typed is named and asked about only in a moment: let go before that, the note's links stayed nobody's.
       watched.release ??= this.store.keep(docId)
-      watched.settleTimer = this.restart(watched.settleTimer, this.options.settleMs, () => void this.settle(docId, watched).finally(() => this.letGo(watched)))
+      watched.settleTimer = this.restart(watched.settleTimer, this.options.settleMs, () => void this.during(watched, this.settle(docId, watched)).finally(() => this.letGo(watched)))
       watched.askTimer = this.restart(watched.askTimer, this.options.askMs, () => void this.askAbout(docId, watched).finally(() => this.letGo(watched)))
     }
     this.scheduleView(docId, watched)
+  }
+
+  private async during(watched: Watched, work: Promise<void>): Promise<void> {
+    watched.underWay += 1
+    try {
+      await work
+    } finally {
+      watched.underWay -= 1
+    }
   }
 
   private restart(timer: number | null, delayMs: number, run: () => void): number {
@@ -374,8 +385,9 @@ export class LinkClaims {
   private async askAbout(docId: string, watched: Watched): Promise<void> {
     watched.askTimer = null
     if (!this.live(docId, watched) || !this.covers(docId) || this.store.isReadOnly(docId)) return
-    // Claims first, if they are still to come.
-    if (watched.settleTimer !== null || watched.pending.size > 0) {
+    // Claims first, if they are still to come, and the view that has them: asked by the one before, a link signed for longer
+    // than the wait was asked about only with the next thing typed.
+    if (watched.settleTimer !== null || watched.pending.size > 0 || watched.viewTimer !== null || watched.underWay > 0) {
       watched.askTimer = this.restart(watched.askTimer, this.options.settleMs, () => void this.askAbout(docId, watched).finally(() => this.letGo(watched)))
       return
     }
@@ -413,7 +425,7 @@ export class LinkClaims {
 
   private scheduleView(docId: string, watched: Watched): void {
     if (!this.live(docId, watched)) return
-    watched.viewTimer = this.restart(watched.viewTimer, 150, () => void this.computeView(docId, watched))
+    watched.viewTimer = this.restart(watched.viewTimer, 150, () => void this.during(watched, this.computeView(docId, watched)))
   }
 
   /** The note's links with the claims that hold for them. */

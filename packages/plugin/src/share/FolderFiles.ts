@@ -173,11 +173,11 @@ export class FolderFiles {
   }
 
   /** Every file of this vault's own inside a folder that is not in it yet - when the folder is first shared. */
-  async publishAll(folderId: string, fi: FolderIndex, mount: string, isExcluded: (path: string) => boolean): Promise<number> {
+  async publishAll(folderId: string, fi: FolderIndex, mount: string, stays: (entry: AttachmentEntry) => boolean): Promise<number> {
     if (!this.ready) return 0
     let published = 0
     for (const { fileId, entry } of this.attachments.liveFiles()) {
-      if (!inside(entry.path, mount) || entry.folder || entry.via || isExcluded(entry.path)) continue
+      if (!inside(entry.path, mount) || entry.folder || entry.via || stays(entry)) continue
       await this.publish(folderId, fi, fileId, entry.path.slice(mount.length + 1))
       published += 1
     }
@@ -197,7 +197,8 @@ export class FolderFiles {
     const mount = folder.path
     const write = !folder.owner || folder.role === 'write'
     const room = folderRoom(folderId)
-    for (const { fileId: file, entry: listed } of fi.allFiles()) {
+    const all = fi.allFiles()
+    for (const { fileId: file, entry: listed } of [...all.filter((each) => each.entry.deletedAt), ...all.filter((each) => !each.entry.deletedAt)]) {
       try {
         await this.reconcileOne(folderId, folder, fi, file, listed, { mount, write, room, waits })
       } catch (error) {

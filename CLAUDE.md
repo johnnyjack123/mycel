@@ -52,7 +52,8 @@ rounds before 1.0.0 (fixed in 0.9.46), **`docs/AUDIT10.md`**; the eleventh, of 1
 1.1.14), **`docs/AUDIT13.md`**; the fourteenth, of 1.1.14's, with three medium and three low (fixed in 1.1.15), **`docs/AUDIT14.md`**;
 the fifteenth, of 1.1.15's, with four medium and two low (fixed in 1.1.16), **`docs/AUDIT15.md`**;
 the sixteenth, of 1.1.16's, with three medium and two low (fixed in 1.1.17), **`docs/AUDIT16.md`**;
-the seventeenth, of 1.1.17's, with four medium and four low (fixed in 1.1.18), **`docs/AUDIT17.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
+the seventeenth, of 1.1.17's, with four medium and four low (fixed in 1.1.18), **`docs/AUDIT17.md`**;
+the eighteenth, of 1.1.18's, with six medium and three low (fixed in 1.1.20), **`docs/AUDIT18.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
 Licence: AGPL-3.0-or-later (`LICENSE.md`, the user, 2026-11-03).
 
 ## Non-negotiable invariants
@@ -63,6 +64,7 @@ someone's notes. Treat them as rules, not preferences.
 1. **Never act on a document state the server never sent.** Seeding or merging
    against an unknown state duplicates notes or deletes the other side's work.
    `DocHandle.whenRemoteReady()` returning `false` means *unknown*, not *empty*.
+   Nor is unknown the end of it: a note answered for later than waited is looked at again by itself (`DocStore.answeredInTime`, 1.1.20).
 2. **Never delete text without a backup first.** Every branch in
    `DocStore.applyOutcome` that can remove content writes to `BackupStore` first.
    And a note emptied elsewhere keeps a copy on every device it reaches, by the
@@ -137,6 +139,11 @@ someone's notes. Treat them as rules, not preferences.
     index's, `lay` where it lay here): a shared folder moving is told by the second, and by the first its record stayed behind
     and every share in it ended (1.1.14). A kept name holds only while this device's state has the file at that place, and a
     rename or delete drops it: remembered longer, a note was taken for the one lying there by then, and the two were mixed (1.1.15).
+    The same where the index names a *new* note at that place, a deleted one's successor: the file here is whose this device's state
+    says it is (`isAnothers`), and its delete is carried out by that, never by who has the name now. Taken for the new note's, the
+    deleted text came back in it on every device (1.1.20). And two names a case apart are one place: renamed so while Mycel was not
+    running, a note is told as renamed, never taken in as a second one (`Moves.followCase`), and a folder renamed so elsewhere is
+    renamed as a folder here (`FolderCase`): its files moved one by one, on Windows it keeps its old name (audit 18, M2).
 14. **Nothing readable leaves the device.** Frames, snapshots, presence, titles
     and keys are encrypted before they reach the socket or the REST API, and
     every ciphertext is bound to its room and epoch through the associated data
@@ -191,6 +198,9 @@ someone's notes. Treat them as rules, not preferences.
     meanwhile was taken unasked (audit 4, L1). In a room whose keys derive from the account's own (`RoomCrypto.derived`)
     a frame it stood on that its key does not open is another log, never a key still to come: waited on, a frame
     damaged on the server's disk stopped the index, and all sync, for good (audit 6, L3).
+    Nor does the place ever move past a frame put off for want of its key (`stall`, `putOff`), whatever is applied or acknowledged
+    meanwhile, and a frame is given up only once every request for its key was answered: this device's own change acknowledged moved
+    the place past it, and nothing its writer wrote after it could be shown here any more (audit 18, M1).
 20. **A share that ends is forked, never dropped** — revoked, detached, a
     contact removed, the owner's account removed. The participant's note
     carries on as their own, with the history they could read and what they
@@ -217,7 +227,9 @@ someone's notes. Treat them as rules, not preferences.
     other version downloaded was overwritten and lost. mtime and size only
     ever let a scan skip work; they decide nothing, and a base records the
     stat the file had *when read* — recording the later one made a canvas
-    saved during its upload look sent, and its card names never left.
+    saved during its upload look sent, and its card names never left. How long a version stood is told by
+    since when the entry has its *content* (`AttachmentEntry.since`), never by when the entry was written: renamed or moved with its
+    folder and then changed, a picture of a year counted as one of a moment, and the server deleted it (audit 18, M3).
 24. **Take another device's version of a file only if it knew yours.** An
     attachment entry is replaced whole, so of two devices writing at once one
     write simply vanishes from the index, and its device would take the other
@@ -302,7 +314,10 @@ someone's notes. Treat them as rules, not preferences.
     notes, only to where the folder was shared then and nothing else lies now (`Folders.rolledBack`). A shared folder gone from its place while Mycel was not running is asked about as a whole,
     before its notes (`Moves`, 1.1.18), and nothing of it is pulled meanwhile: what the person answers about a single note later
     (`unseen` in `LocalChange`) says nothing
-    of the folder - concluded from those answers, each of four audits found another order of them that ended its share. And a note
+    of the folder - concluded from those answers, each of four audits found another order of them that ended its share. Its place may be another folder's by then, with files of
+    the same names: those are nobody's until the person said where the folder is (`Moves.findDisplaced`, `displaced` in both stores) -
+    taken for edits, a private `README.md` went to its people (audit 18, M4). Where the person says it is may hold private things, which are no
+    part of it, then or at the next share (`VaultFolder.placedAt`, audit 18, L1). And a note
     moved in on another device of the account is left to that device for `decideMs` before this one asks (`checkStrays`): asked on both, it was copied in twice.
     And what a vault records doing as the folder says - a note taken over, a rename followed - is no change made there: it carries the time
     of the change it followed (`Followed`, `changedAt`, 1.1.19), never its own as the time of a change. Weighed by its own, a delete
@@ -688,7 +703,8 @@ lines both have (`alikeLines`), a file's by hash. What was found is **held** - t
 the file never fetched (`followOne`), the candidates never taken in (`syncFile`, `syncLocal`) - until the person answered
 in `history/MovesModal.ts`: moved (this device's place: the rename that never came; the server's: the file moved back,
 then reconciled three ways), deleted (the delete that never came), or brought back. Holds live in memory; a start finds
-the same again. A shared folder gone as a whole comes before its notes, once (`answerFolder`, 1.1.18, M9; invariant 29). A path any vault event named since the session was built is never taken for an unseen move (`saw`). A
+the same again, a shared folder by where it lay when it was first asked about (`askedPlace`). What happens to what was found meanwhile - renamed,
+deleted, its share ended - is followed (`Moves.renamed`, `gone`, `tidy`, 1.1.20). A shared folder gone as a whole comes before its notes, once (`answerFolder`, 1.1.18, M9; invariant 29). A path any vault event named since the session was built is never taken for an unseen move (`saw`). A
 device new to the vault gets the same matching in its joining window (`JoinPlan.moves`, `Joining.placeMoves`). A note's
 last change on the server (`DocStore.lastChange`) is shown there, in the joining window and in "Compare versions"
 (`Review.mineAt`, `theirsAt`).
@@ -1349,6 +1365,7 @@ npm run test:audit14   # every finding of the fourteenth audit (docs/AUDIT14.md)
 npm run test:audit15   # every finding of the fifteenth audit (docs/AUDIT15.md), of 1.1.15's fixes
 npm run test:audit16   # every finding of the sixteenth audit (docs/AUDIT16.md), of 1.1.16's fixes
 npm run test:audit17   # every finding of the seventeenth audit (docs/AUDIT17.md), of 1.1.17's fixes
+npm run test:audit18   # every finding of the eighteenth audit (docs/AUDIT18.md), of 1.1.18's fixes, and a note put in a deleted one's place
 npm run test:link      # a note shared through a link (1.1): made, listed, read live by guests built from the page's code, a second link's rotation, revoked, expired, the token's scope, a link nobody recorded, the page's headers; a link that edits, carets both ways with their marks, a reader's forged push refused, an expired link revoked by the owner's other device; a note's pictures; a shared folder through a link: read, edited, notes created and renamed, its picture, the token's reach, revoked, expired, ended with the share; offline: the guest's rooms in fake-indexeddb, opened with no network, typed offline and sent later, a log not the one kept held, an ended link's unsent changes, a folder's note sent unopened, the service worker served; the pictures a print waits for — in-process server
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
                        # restic on the PATH or named by MYCEL_RESTIC (where it lies here: docs/PROGRESS.md)
@@ -1427,7 +1444,7 @@ the preview's workings tested in jsdom, `test:sync`); since 1.0.18 the Shared ta
 shares, `test:folders` and `test:link`); since 1.0.12 the
 installers with a real Docker (run with a stand-in for `docker` that logs its calls); since 1.0.6 the list of files that stay on the device in the settings, and since 1.0.8 its exclusions, folded; since 1.0.9
 WebKit closing the databases under Obsidian in the background (sent a `close` event or not), the sync started anew and its
-notice, and the window *Mycel stopped syncing*; since 1.0.7 the window of moves nobody saw (its card about a shared folder, 1.1.18,
+notice, and the window *Mycel stopped syncing*; since 1.1.20 a folder renamed by its letters' case alone, on Windows, macOS and a phone; since 1.0.7 the window of moves nobody saw (its card about a shared folder, 1.1.18,
 looked at in a headless Chrome), its *View*
 of two notes or pictures, the joining window's moved pairs, and the times in "Compare versions" (their workings are tested in
 jsdom, `test:sync`); since 0.9.45 the window asking about a contact's new keys, and the notice of a note

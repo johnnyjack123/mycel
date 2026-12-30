@@ -318,6 +318,11 @@ export class VaultIndex {
   }
 
   /** True when the path changed. */
+  /** Several changes as one: other devices hear of all of them at once. The files' index is in the same document. */
+  together(act: () => void): void {
+    this.doc.transact(act, 'local')
+  }
+
   rename(docId: string, path: string): boolean {
     const entry = this.files.get(docId)
     if (!entry || entry.path === path) return false

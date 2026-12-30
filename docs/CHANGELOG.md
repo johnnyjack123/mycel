@@ -8,6 +8,26 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.20** (2026-12-30, branch `fix/audit-18`) - **The eighteenth audit's findings, fixed** (`docs/AUDIT18.md`: six medium, three
+  low; it read the fixes of 1.1.18), **and what turned up while fixing them.** Most are as old as 1.1.1.
+  - **A note deleted and another put in its place** - a new `README.md` for the old one, the next "Untitled" - came out wrong on a
+    device that was away: the deleted text was merged into the new note, everywhere, or took the place of a note moved there.
+  - **A change could be missing on one device for good** (M1), with everything its writer wrote after it, when the server did not
+    answer for a moment just as access to a note or folder had changed, and something was typed meanwhile.
+  - **A folder or note renamed by its letters' case alone while Obsidian was closed** (`Notes` to `notes`) became two that never
+    met (M2). It is followed as any rename now, on every device.
+  - **A picture or canvas renamed, or moved with its folder, and then changed** lost the version before from its history, and the
+    server its content (M3).
+  - **A folder that took a shared one's old name while Obsidian was closed** sent its `README.md` to the shared folder's people (M4).
+    The window asks where the shared folder is now, before anything is sent.
+  - **A note taken out of a shared folder while someone renamed the rest** took the share along to where it went (M6).
+  - **The window about a shared folder:** both questions about two folders are there again after a restart (M5); private things in
+    the place chosen are asked about, and no longer go out when the folder is shared with one more person (L1); a "Deleted" that failed
+    leaves nothing behind (L2); a share that ends or a rename meanwhile is followed while the window is open (L3).
+  - **Waiting for the next change, or a restart, with a slow server or device:** a new note whose server answered later than five
+    seconds stayed where it was made; a note renamed and written in at once kept its old text elsewhere; a link to a note the others
+    lack was not asked about.
+  - **Checked by** the audit's scripts (`test:audit18`, each failing on 1.1.18) and three written with the fixes.
 - **1.1.19** (2026-12-30, branch `fix/audit-18`) - **A note or file deleted in a shared folder came back when someone's device was
   just taking it over.** Taken over, or renamed because the folder said so, it was recorded as changed at that moment; a delete made
   a little earlier and still on its way was then older than the "change", and that device brought it back for everyone. As old as

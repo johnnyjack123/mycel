@@ -95,6 +95,11 @@ export interface VaultFolder {
    * the share, and is never asked about as moved in.
    */
   sharedAt?: number
+  /**
+   * When the person said, asked where it went while Mycel was not running, that it is at its place (1.1.20). What lay there
+   * before was never shared, however old it is, and is asked about.
+   */
+  placedAt?: number
   /** Whose folder it is, when it is someone else's. */
   owner?: string
   role?: ShareRole
@@ -149,6 +154,11 @@ export interface AttachmentEntry {
   merged?: string
   /** When a canvas's content was saved, as opposed to sent (1.1.12, `savedTime`). */
   saved?: SavedAt
+  /**
+   * Since when it has its content (1.1.20): `updatedAt` moves with a rename, too, and by it a version that was the file's
+   * for months was one of a moment once the file was changed soon after being moved. Names its content as `saved` does.
+   */
+  since?: SavedAt
   deletedAt?: number
   /** The server let go of its content, so it can no longer be restored. */
   purgedAt?: number

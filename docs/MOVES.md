@@ -72,6 +72,14 @@ The search reads the vault index, the device's records (`StateStore`) and the va
 - **Gone here:** a live index entry (a note or a file) that this device agreed on: it has a record of it, with the path
   where it last had it. The file is missing both at the index's path and at that recorded path. Excluded paths are
   skipped.
+- **Renamed by the letters' case alone** (`followCase`, 1.1.20): `Notes` to `notes` is the same place to most devices. Nothing is
+  asked: the index is told, a shared folder first with what lies in it, before anything else is looked for.
+- **Its place taken** (`findDisplaced`, 1.1.20): "Team" became "Team 2025", and another folder is "Team" now, both with a
+  `README.md`. That file is not this folder's, though the index says so. A shared folder counts as gone from its place when nothing
+  of it is there as this device last had it, more than half of it lies elsewhere, each at its place in the folder, and
+  something of it is either gone from here or, there, exactly the file this device last had. The files at its old place are then
+  nobody's until answered (`displaced` in both stores). A copy made beside a folder that was then changed looks the same, so its
+  own place is offered as well, last: "It is still here".
 - **New here:** a file in the vault that the index does not know at its path and this device has no record of.
 - **The match:** a *gone* entry and *new* files with the same name (`pathKey` of the last segment). Each new file can be
   the candidate of several gone entries; once it is taken for one, it drops out of the others.
@@ -98,12 +106,18 @@ Everything else syncs.
 - Holds live in memory. A start finds the same things again, because nothing about them changed.
 - *Later* (closing the window) leaves them held until the next start, which asks again. A notice with a button, kept in
   the notification center, opens the window again.
+- **What happens meanwhile** (1.1.20): a file that was found is renamed, and asked about where it is then - or, back at its
+  note's place, no more; deleted, it is no candidate any more (`Moves.renamed`, `gone`). A share that ends takes its question along to
+  the note that carries on, and a note deleted elsewhere is not asked about (`tidy`).
+- Where a shared folder lay is kept until it is answered (`asked:` in `folders.json`): another one the person placed there
+  makes its record move away, and the next start no longer knew it as gone.
 - An answer checks first that its premise still holds: the new file is still there, and the entry is still gone. If not,
   the answer says so and does nothing.
 
 **A shared folder** that is gone (`Moves.findFolders`) is found at the start, before anything is pulled: every note and
 file of it this device had there is gone, and its place is no folder any more - or it is one, and what was found
-elsewhere lies together in a folder that holds little else (two that swapped names). A candidate is a folder in which
+elsewhere lies together in a folder that holds little else (two that swapped names). Or another folder has its place by now, with
+files of the same names (`findDisplaced`, 1.1.20, below). A candidate is a folder in which
 its notes lie at their places in the shared one, with how many were found there and how many other notes and files it
 holds. Until answered, nothing new of the folder comes to this device (`holdFolder`): a note somebody else added made its
 old place a folder again, and every note that had moved then left the share. Nor does anything on the device lie in it
@@ -219,4 +233,4 @@ new device has no record of anything.
   the others brought back; two renamed, one to the other's old name; put into a private folder and back; a member's copy
   moved, then deleted; deleted by its owner.
 
-The window, with a folder's card, in jsdom: `test:sync`.
+The window, with a folder's card, in jsdom: `test:sync`. What the audits found about it: `test:audit16` to `test:audit18`.

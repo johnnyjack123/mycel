@@ -21,9 +21,10 @@ import { KeptNames, keptNameNotice, numbered, renameInRounds } from './renames.j
 import { memoryHistory, type HistoryEntry, type HistoryStore } from './History.js'
 import type { BackupStore } from './BackupStore.js'
 import type { EmptyReads } from './EmptyReads.js'
+import type { FolderCase } from './folderCase.js'
 import type { Review, ReviewKind } from './Reviews.js'
 import { DocHandle, LocalCursor, openIndexedDb, type LocalStore, type OpenLocalStore } from './DocHandle.js'
-import type { StateStore } from './StateStore.js'
+import type { FileState, StateStore } from './StateStore.js'
 import type { VaultIndex } from './VaultIndex.js'
 import { vaultFind, vaultHolds } from './vaultPaths.js'
 import type { RoomCrypto, VaultSocket } from './VaultSocket.js'
@@ -198,6 +199,15 @@ export class DocStore {
    */
   private readonly heldMoves = new Set<string>()
   private readonly heldMovePaths = new Set<string>()
+  /**
+   * Of those held, notes at whose place lies another file by now (`Moves.findDisplaced`): the file there is not theirs,
+   * whatever the index says, and nothing of the note is read from it, written into it or told by it.
+   */
+  private readonly displaced = new Set<string>()
+  /** Deletes made here on their way into the index, by the note's path (`pathKey`): what comes to lie there waits for them. */
+  private readonly leavingPaths = new Map<string, Promise<void>>()
+  /** Gives the folders above a path the letters' case another device gave them. */
+  private folderCase: FolderCase | null = null
   /** Shared folders gone from their place, asked about as a whole (`Moves`): none of their notes come here meanwhile. */
   private readonly heldFolders = new Set<string>()
   /** Per note, the author's time of the newest change its document took since it was opened - for the windows. */
@@ -934,15 +944,47 @@ export class DocStore {
     this.state.setFolderPlace(folderId, path)
   }
 
+  /** Where a shared folder lay that the person is still asked about (`StateStore.askedPlace`). */
+  askedPlace(folderId: string): string | undefined {
+    return this.state.askedPlace(folderId)
+  }
+
+  setAskedPlace(folderId: string, path: string | undefined): void {
+    this.state.setAskedPlace(folderId, path)
+  }
+
   keepFolderPlaces(live: Set<string>): void {
     this.state.keepFolderPlaces(live)
   }
 
   // --- moves nobody saw (`Moves`, docs/MOVES.md) ------------------------------------
 
-  holdMoves(docIds: string[], paths: string[]): void {
+  /** `displaced`: of `docIds`, those with another file at their place. */
+  holdMoves(docIds: string[], paths: string[], displaced: string[] = []): void {
     for (const docId of docIds) this.heldMoves.add(docId)
     for (const path of paths) this.heldMovePaths.add(pathKey(path))
+    for (const docId of displaced) this.displaced.add(docId)
+  }
+
+  /** Whether the file at a path is asked about: nobody's yet. */
+  isHeldPath(path: string): boolean {
+    return this.heldMovePaths.has(pathKey(path))
+  }
+
+  setFolderCase(folderCase: FolderCase): void {
+    this.folderCase = folderCase
+  }
+
+  /**
+   * A note whose file changed its place by the letters' case alone while nobody looked, the index told already: the folder it
+   * is shared in hears of it once the store runs.
+   */
+  recased(docId: string, change: { from: string; lay: string; to: string; told: boolean }): void {
+    const known = this.state.get(docId)
+    if (known) this.state.set(docId, { ...known, path: change.to })
+    if (!change.told) return
+    const { from, lay, to } = change
+    this.early.push(() => Promise.resolve(this.told({ kind: 'renamed', docId, from, lay, to, unseen: true })))
   }
 
   /** Whether a note is gone from its place since nobody looked, and not answered about yet. */
@@ -951,7 +993,10 @@ export class DocStore {
   }
 
   releaseMoves(docIds: string[], paths: string[]): void {
-    for (const docId of docIds) this.heldMoves.delete(docId)
+    for (const docId of docIds) {
+      this.heldMoves.delete(docId)
+      this.displaced.delete(docId)
+    }
     for (const path of paths) this.heldMovePaths.delete(pathKey(path))
   }
 
@@ -998,9 +1043,17 @@ export class DocStore {
    */
   async takeMove(docId: string, file: TFile, keep: 'here' | 'server'): Promise<boolean> {
     const from = this.index.pathFor(docId)
-    if (!this.ready || !from || this.index.entry(docId)?.deletedAt || !this.exists(file) || vaultHolds(this.app.vault, from)) return false
+    if (!this.ready || !from || this.index.entry(docId)?.deletedAt || !this.exists(file)) return false
     const at = file.path
     const lay = this.state.get(docId)?.path ?? from
+    const displaced = this.displaced.has(docId)
+    if (displaced && at === from && at === lay) {
+      // The file at its place is the note after all, changed while nobody looked.
+      this.releaseMoves([docId], [at])
+      await this.syncFile(file)
+      return true
+    }
+    if (vaultHolds(this.app.vault, from) && !(displaced && keep === 'here')) return false
     if (keep === 'here' && this.index.pathTaken(at)) return false
     this.releaseMoves([docId], [at])
     if (keep === 'here') {
@@ -1040,11 +1093,12 @@ export class DocStore {
    */
   async deleteUnseen(docId: string): Promise<boolean> {
     const path = this.index.pathFor(docId)
-    if (!this.ready || !path || this.index.entry(docId)?.deletedAt || vaultHolds(this.app.vault, path)) return false
+    if (!this.ready || !path || this.index.entry(docId)?.deletedAt) return false
+    if (vaultHolds(this.app.vault, path) && !this.displaced.has(docId)) return false
     const text = await this.serverText(docId).catch(() => null)
     if (text) await this.backups.write(path, 'remote', text)
     const lay = this.lastAt(docId) ?? path
-    this.heldMoves.delete(docId)
+    this.releaseMoves([docId], [])
     await this.onDelete(path, lay)
     return Boolean(this.index.entry(docId)?.deletedAt)
   }
@@ -1053,7 +1107,9 @@ export class DocStore {
   async bringBack(docId: string): Promise<boolean> {
     const path = this.index.pathFor(docId)
     if (!this.ready || !path || this.index.entry(docId)?.deletedAt) return false
-    this.heldMoves.delete(docId)
+    // Another file lies there: no place to bring it back to.
+    if (this.displaced.has(docId) && vaultHolds(this.app.vault, path)) return false
+    this.releaseMoves([docId], [])
     await this.withLock(docId, () => this.pull(docId))
     return this.fileFor(docId) !== null
   }
@@ -1078,13 +1134,14 @@ export class DocStore {
 
   /** The note a path of this vault is, by the same rule. */
   private idAt(path: string): string | undefined {
-    return this.oldNames.idAt(path) ?? this.index.docIdForPath(path)
+    const docId = this.oldNames.idAt(path) ?? this.index.docIdForPath(path)
+    return docId !== undefined && this.displaced.has(docId) ? undefined : docId
   }
 
   /** The file a note has here, if any. */
   fileFor(docId: string): TFile | null {
     const path = this.pathOf(docId)
-    if (!path) return null
+    if (!path || this.displaced.has(docId)) return null
     const file = this.app.vault.getAbstractFileByPath(path)
     return file instanceof TFile ? file : null
   }
@@ -1219,10 +1276,12 @@ export class DocStore {
    * through here, and every branch that can delete takes a backup first.
    */
   async syncFile(file: TFile, found = false, overwritten = false): Promise<void> {
+    const leaving = this.leavingPaths.get(pathKey(file.path))
+    if (leaving) await leaving
     if (!this.tracks(file) || this.aside.has(file.path) || this.heldMovePaths.has(pathKey(file.path))) return
     const path = file.path
     const known = this.idAt(path)
-    if (!known && this.movedOn(path)) return
+    if (known ? this.isAnothers(known, path) : this.movedOn(path)) return
     let created = false
     // A note found, not made here, takes an id of the vault's own even in a shared folder's place: it is the folder's
     // only once asked, and an id of the folder's scheme would make it the folder's room from its first frame.
@@ -1253,15 +1312,24 @@ export class DocStore {
    * Taken for a note new here - this device's own write into it reported a moment after the index moved on is enough -,
    * the note came back at its old place, on every device (1.1.12).
    */
-  private movedOn(path: string): boolean {
+  movedOn(path: string): boolean {
     const docId = this.state.docAt(path)
     return docId !== undefined && this.index.entry(docId) !== undefined && this.pathOf(docId) !== path
+  }
+
+  /**
+   * Whether the file at the place of a note is still the one another note had there: deleted or moved away on another device,
+   * where this one took its name since, and not carried out here yet. Taken for the note's own, the text of the one deleted
+   * came back in the other - merged into a new note, or in place of what a note moved there said, on every device (1.1.20).
+   */
+  private isAnothers(docId: string, path: string): boolean {
+    return this.state.docAt(path) !== docId && this.movedOn(path)
   }
 
   /** The live note whose file still lies at a path another device moved it from: renamed here meanwhile, it stays that note. */
   private onItsWay(path: string): string | undefined {
     const docId = this.state.docAt(path)
-    return docId !== undefined && this.index.pathFor(docId) !== undefined ? docId : undefined
+    return docId !== undefined && this.index.pathFor(docId) !== undefined && !this.displaced.has(docId) ? docId : undefined
   }
 
   /**
@@ -1279,10 +1347,34 @@ export class DocStore {
     return docId
   }
 
+  /** Notes waited for in vain (`answeredInTime`), looked at again once the server answers. */
+  private readonly answersLate = new WeakSet<DocHandle>()
+
+  /**
+   * Whether the server's state of a note is known, waited for no longer than `syncTimeoutMs`. Answered only after that, the
+   * note is looked at again by itself: nothing else would have, the connection standing, and a note made here stayed here,
+   * one made elsewhere away, until the next change to it or to the index (1.1.20). Offline, the reconnect does it (`resume`).
+   */
+  private async answeredInTime(docId: string, handle: DocHandle): Promise<boolean> {
+    if (await handle.whenRemoteReady(this.options.syncTimeoutMs)) return true
+    if (this.socket.connected && !this.answersLate.has(handle)) {
+      this.answersLate.add(handle)
+      void this.socket.whenSynced(docRoom(docId)).then(async () => {
+        this.answersLate.delete(handle)
+        if (this.stopped || this.handles.get(docId) !== handle) return
+        const file = this.fileFor(docId)
+        await (file ? this.syncFile(file, true) : this.withLock(docId, () => this.pull(docId)))
+        // Shown in an editor, it can be bound now.
+        for (const listener of this.readyListeners) listener()
+      }).catch((error: unknown) => log.error(`${docId}: looking at it again once the server answered failed`, error))
+    }
+    return false
+  }
+
   private async reconcileFile(docId: string, file: TFile, overwritten = false): Promise<void> {
     // The index may have moved the note on while this waited for the lock,
     // or the file may be gone.
-    if (this.stopped || this.pathOf(docId) !== file.path || !this.exists(file)) return
+    if (this.stopped || this.pathOf(docId) !== file.path || !this.exists(file) || this.isAnothers(docId, file.path)) return
     const handle = await this.handleFor(docId)
 
     if (this.editorOwned.has(docId)) {
@@ -1301,7 +1393,7 @@ export class DocStore {
       return
     }
 
-    const remoteKnown = await handle.whenRemoteReady(this.options.syncTimeoutMs)
+    const remoteKnown = await this.answeredInTime(docId, handle)
     const local = await this.app.vault.read(file)
     const remote = handle.text()
 
@@ -1388,7 +1480,7 @@ export class DocStore {
    * the way every device seeds it (invariant 18); the file is left alone.
    */
   private async settleShown(docId: string, file: TFile, handle: DocHandle, overwritten = false): Promise<void> {
-    const remoteKnown = await handle.whenRemoteReady(this.options.syncTimeoutMs)
+    const remoteKnown = await this.answeredInTime(docId, handle)
     const local = await this.app.vault.read(file)
     if (!remoteKnown && handle.text().length === 0) {
       if (local.length > 0) log.warn(`server unreachable, leaving ${file.path} untouched`)
@@ -1634,6 +1726,13 @@ export class DocStore {
       this.early.push(() => this.onRename(file, oldPath, lay, unseen))
       return
     }
+    // Deleted a moment ago, the note that lay there is not the one moved there now.
+    const leaving = this.leavingPaths.get(pathKey(file.path)) ?? this.leavingPaths.get(pathKey(oldPath))
+    if (leaving) {
+      await leaving
+      await this.onRename(file, oldPath, lay, unseen)
+      return
+    }
     // Moved out of another's way by `applyRemoteRenames`, which keeps the state itself.
     if (this.aside.has(file.path)) return
     // Out of the way of another note, under a name of its own here (`makeWay`): nobody's rename.
@@ -1675,7 +1774,8 @@ export class DocStore {
     const docId = this.idAt(path)
     if (!docId) return
     const foreign = Boolean(this.index.entry(docId)?.owner)
-    await this.withLock(docId, async () => {
+    const key = pathKey(path)
+    const leaving = this.withLock(docId, async () => {
       const handle = this.handles.get(docId)
       if (handle) {
         // Keep a copy: a delete that arrives on another device is irreversible
@@ -1687,6 +1787,14 @@ export class DocStore {
       this.state.seenDeleted(docId)
       this.forget(docId)
     })
+    // Never failing for those who only wait for it.
+    const gone = leaving.catch(() => undefined)
+    this.leavingPaths.set(key, gone)
+    try {
+      await leaving
+    } finally {
+      if (this.leavingPaths.get(key) === gone) this.leavingPaths.delete(key)
+    }
     this.told(unseen === undefined ? { kind: 'deleted', docId, path } : { kind: 'deleted', docId, path: unseen, unseen: true })
     log.info(`${path}: deleted here${foreign ? ', leaving its share' : ''}`)
     // Deleting a note someone else owns only removes it from this vault. The
@@ -1814,9 +1922,14 @@ export class DocStore {
     // be the note that was deleted. Anything else is not ours to remove.
     const known = this.state.get(docId)
     if (!known || !this.index.entry(docId)?.deletedAt) return
-    const claimant = this.index.docIdForPath(known.path)
+    if (this.displaced.has(docId)) {
+      this.releaseMoves([docId], [])
+      this.forget(docId)
+      return
+    }
     const file = this.app.vault.getAbstractFileByPath(known.path)
-    if ((claimant && claimant !== docId) || !(file instanceof TFile)) {
+    // The file of whichever note this device last had there: one that took the name elsewhere has none here yet.
+    if (this.state.docAt(known.path) !== docId || !(file instanceof TFile)) {
       this.forget(docId)
       return
     }
@@ -1831,7 +1944,7 @@ export class DocStore {
       // delete elsewhere does not get to discard that, so the note stays -
       // for every device.
       log.info(`${known.path}: deleted elsewhere but changed here, kept`)
-      this.index.revive(docId, known.path)
+      await this.keepRevived(docId, known, file)
       // What was written while the delete was on its way (`movedOn`).
       void this.syncFile(file).catch((error: unknown) => log.error(`syncing ${known.path} failed`, error))
       new Notice(`${file.basename} was deleted on another device but changed here, so it was kept.`, 10_000)
@@ -1856,12 +1969,33 @@ export class DocStore {
     }
   }
 
+  /** A note deleted elsewhere is live again where it lies - or beside, when another note has its name by now. */
+  private async keepRevived(docId: string, known: FileState, file: TFile): Promise<void> {
+    const claimant = this.index.docIdForPath(known.path)
+    if (claimant === undefined || claimant === docId) {
+      this.index.revive(docId, known.path)
+      return
+    }
+    let free = numbered(known.path, 2)
+    for (let n = 3; vaultHolds(this.app.vault, free) || this.index.pathTaken(free); n += 1) free = numbered(known.path, n)
+    // Before the rename, whose event must find it.
+    this.index.revive(docId, free)
+    this.state.set(docId, { ...known, path: free })
+    try {
+      await this.app.vault.rename(file, free)
+    } catch (error) {
+      // Tried again with the other renames.
+      this.state.set(docId, known)
+      log.error(`${known.path}: moving it beside the note that has its name now failed`, error)
+    }
+  }
+
   /** Renames other devices made, in rounds, two that swapped names via a free one (`renameInRounds`, `aside`). */
   private async applyRemoteRenames(): Promise<void> {
     do {
       const pending = this.index.live().flatMap(({ docId, entry }) => {
         const known = this.state.get(docId)
-        return known && known.path !== entry.path && !this.oldNames.waits(docId) ? [{ id: docId, at: known.path, to: entry.path }] : []
+        return known && known.path !== entry.path && !this.oldNames.waits(docId) && !this.displaced.has(docId) ? [{ id: docId, at: known.path, to: entry.path }] : []
       })
       await renameInRounds(pending, {
         taken: (path) => Boolean(this.app.vault.getAbstractFileByPath(path)),
@@ -1908,7 +2042,10 @@ export class DocStore {
   /** Moves a note's file where the index has it - or, `aside`, out of another's way for a moment. */
   private followRename(docId: string, target: string, aside = false): Promise<boolean> {
     return this.withLock(docId, async () => {
+      if (!aside) await this.folderCase?.follow(parentOf(target))
       const known = this.state.get(docId)
+      // Along with its folder.
+      if (!aside && known?.path === target && this.app.vault.getAbstractFileByPath(target) instanceof TFile) return true
       const current = known ? this.app.vault.getAbstractFileByPath(known.path) : null
       if (!known || !(current instanceof TFile) || this.app.vault.getAbstractFileByPath(target)) return false
       if (!aside && this.index.pathFor(docId) !== target) return false
@@ -1924,6 +2061,8 @@ export class DocStore {
         await this.app.vault.rename(current, target)
         this.oldNames.drop(docId)
         this.state.set(docId, { ...known, path: target })
+        // What the note was to say here meanwhile found no file at its place by the index, and was not written (`writeToFile`).
+        if (this.handles.has(docId)) this.scheduleWrite(docId)
         // Written at the old place while the rename was on its way (`movedOn`).
         if (!aside && (current.stat.mtime !== known.mtime || current.stat.size !== known.size)) {
           void this.syncFile(current).catch((error: unknown) => log.error(`syncing ${target} failed`, error))
@@ -1966,8 +2105,8 @@ export class DocStore {
     // Here already, under a name this device could give it.
     if (this.fileFor(docId) || this.clashes(docId, path)) return
     const handle = await this.handleFor(docId)
-    const remoteKnown = await handle.whenRemoteReady(this.options.syncTimeoutMs)
-    // Unknown, not empty. The next index change or reconnect tries again.
+    const remoteKnown = await this.answeredInTime(docId, handle)
+    // Unknown, not empty. Tried again once the server answers, or with the next index change or reconnect.
     if (!remoteKnown && handle.text().length === 0) return
     if (this.index.pathFor(docId) !== path || this.app.vault.getAbstractFileByPath(path)) return
 
@@ -2137,6 +2276,10 @@ export class DocStore {
       const path = current ?? this.index.pathFor(newDocId)
       const known = this.state.get(docId)
       if (!current && !known) return null
+      // Asked about where it went (`Moves`): so is the note that carries on, or it was pulled to the old place besides, and
+      // what was found stayed held until a restart (audit 18, L3).
+      const held = this.heldMoves.has(docId)
+      if (held) this.holdMoves([newDocId], [], this.displaced.has(docId) ? [newDocId] : [])
       // Where the note lies here, which under a name of its own (`KeptNames`) is not where the index has it.
       const lies = [current ? this.pathOf(docId) : path, known?.path].find((at) => at && this.app.vault.getAbstractFileByPath(at) instanceof TFile)
       const file = lies ? this.app.vault.getAbstractFileByPath(lies) : null
@@ -2149,6 +2292,7 @@ export class DocStore {
       // Not `forget`: the name it kept here goes on with the new note, once the index has that one.
       this.state.forget(docId)
       this.agreed.delete(docId)
+      if (held && known) this.state.set(newDocId, { path: known.path, mtime: known.mtime, size: known.size })
       await this.history.clear(docRoom(docId))
       if (current) this.index.replace(docId, newDocId, current)
       this.oldNames.handOver(docId, newDocId)
@@ -2158,7 +2302,7 @@ export class DocStore {
       // that came just before - a note moved into someone's shared folder and
       // copied in there at once - was not applied here yet. The file is this
       // note, so it moves along; left behind, it became a note of its own.
-      if (!current && known && path && known.path !== path && this.pathOf(newDocId) === path && !this.app.vault.getAbstractFileByPath(path)) {
+      if (!held && !current && known && path && known.path !== path && this.pathOf(newDocId) === path && !this.app.vault.getAbstractFileByPath(path)) {
         const left = this.app.vault.getAbstractFileByPath(known.path)
         if (left instanceof TFile) {
           try {

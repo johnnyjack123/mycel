@@ -802,6 +802,7 @@ export class KeyRing {
         if (changed) this.forgetKeys(room)
         return changed
       },
+      unanswered: () => this.unanswered,
       pack: async (epoch, authorTs, update) => {
         if (!this.epochHolds(room, epoch)) return null
         const tie = await this.tieOf(docId, epoch, options)
@@ -955,6 +956,7 @@ export class KeyRing {
         return folderKey ? this.cached(id, () => folderKeys.room(folderKey)) : null
       },
       learn: (epoch) => this.learnEpoch(room, epoch),
+      unanswered: () => this.unanswered,
       pack: async (epoch, authorTs, update) => (this.epochHolds(room, epoch) ? this.packFor(room, epoch, ownerId, null, authorTs, update) : null),
       mayEncrypt: async (epoch) => this.epochHolds(room, epoch),
       check: (kind, _seq, epoch, frame) => this.checkFrame(room, epoch, ownerId, null, kind, frame)
@@ -1049,6 +1051,9 @@ export class KeyRing {
     return this.knownTies(room).ties[String(epoch)] ?? null
   }
 
+  /** Requests for keys that failed, so far (`RoomCrypto.unanswered`). */
+  private unanswered = 0
+
   private async fetchKeys(room: string): Promise<KeysResponse | null> {
     try {
       const response = await this.api.keys(room)
@@ -1070,6 +1075,7 @@ export class KeyRing {
       this.saveTies(room, { ties, upTo: Math.max(known.upTo, response.epoch) })
       return response
     } catch (error) {
+      this.unanswered += 1
       log.warn(`fetching the keys of ${room} failed`, error)
       return null
     }
