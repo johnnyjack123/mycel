@@ -151,7 +151,9 @@ export class EditorSync implements EditorSyncHost {
           this.store() !== store ||
           handle.isDestroyed ||
           store.isShared(docId) !== shared ||
-          store.isReadOnly(docId) !== readOnly,
+          store.isReadOnly(docId) !== readOnly ||
+          store.isExcluded(note.path),
+        hasLeft: () => store.isExcluded(note.path),
         release
       }
     } catch (error) {

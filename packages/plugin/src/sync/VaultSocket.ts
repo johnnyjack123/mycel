@@ -54,9 +54,10 @@ export interface RoomCrypto {
   /**
    * The plaintext of what this device sends, signed by its account. Null
    * while it may not sign yet - a writer whose certificate has not come: the
-   * change waits rather than go out unsigned.
+   * change waits rather than go out unsigned. `key`: what it is encrypted with
+   * next, had from `key` before; null too when that is no longer the one to write with.
    */
-  pack(epoch: number, authorTs: number, update: Uint8Array): Promise<Bytes | null>
+  pack(epoch: number, authorTs: number, update: Uint8Array, key?: CryptoKey): Promise<Bytes | null>
   /**
    * Whether this device may encrypt anything under the epoch's key - false
    * while the server ties it to a folder this vault does not have the note in.
@@ -70,7 +71,7 @@ export interface RoomCrypto {
    */
   check(kind: 'frame' | 'snapshot', seq: number, epoch: number, frame: OpenedFrame): Promise<FrameVerdict>
   /** Presence this device sends, signed by its account; null: not sent. Absent: sent as it is. */
-  packPresence?(epoch: number, update: Uint8Array): Promise<Bytes | null>
+  packPresence?(epoch: number, update: Uint8Array, key?: CryptoKey): Promise<Bytes | null>
   /**
    * Presence read: whose it is, when its signature holds and this device can
    * tell - its own account, a contact, a writer the owner certified -, and the
@@ -133,6 +134,8 @@ export interface RoomCursor {
    * frame anew, and the log is still the one this device knew.
    */
   lastContent: string | null
+  /** The epoch `lastHash` was made under, where it is a snapshot's; absent for one kept before 1.1.24. */
+  snapshotEpoch?: number
   /**
    * The server's log turned out not to be the one this device knew. Nothing
    * is sent until the user decided whose state is right - or a restored
@@ -177,6 +180,8 @@ export interface LogPlace {
   seq: number
   hash: string
   content: string | null
+  /** As `RoomCursor.snapshotEpoch`. */
+  snapshotEpoch?: number
 }
 
 /** Where this device left a note's log: its last frame's seq and fingerprint. */
@@ -296,7 +301,7 @@ interface Registration {
   /** The author time of a replayed change being sent, so its history keeps its time. */
   sendingTs: number | null
   /** Whether the frame the cursor ends at came back unchanged in this catch-up. */
-  verify: { seq: number; hash: string | null; content: string | null; state: Verification }
+  verify: { seq: number; hash: string | null; content: string | null; snapshotEpoch?: number; state: Verification }
   sendTimer: number | null
   /**
    * A push being signed and encrypted. One at a time: a second one, started
@@ -707,9 +712,9 @@ export class VaultSocket {
     const lastSeq = cursor.lastSeq
     const recheck = cursor.recheck && lastSeq < cursor.recheck.seq ? cursor.recheck : null
     registration.verify = recheck
-      ? { seq: recheck.seq, hash: recheck.hash, content: recheck.content, state: 'pending' }
+      ? { seq: recheck.seq, hash: recheck.hash, content: recheck.content, snapshotEpoch: recheck.snapshotEpoch, state: 'pending' }
       : lastSeq > 0 && cursor.lastHash
-        ? { seq: lastSeq, hash: cursor.lastHash, content: cursor.lastContent, state: 'pending' }
+        ? { seq: lastSeq, hash: cursor.lastHash, content: cursor.lastContent, snapshotEpoch: cursor.snapshotEpoch, state: 'pending' }
         : { seq: 0, hash: null, content: null, state: 'none' }
     this.send((encoder) => {
       encoding.writeVarUint(encoder, MUX.subscribe)
@@ -1169,7 +1174,10 @@ export class VaultSocket {
     // members from a new snapshot of the same state, under the new key, and a
     // member who had stood on the first one was asked whether the server lost
     // data. A server restored from a backup hands back its snapshot as it was.
-    const reKeyed = uptoSeq === verify.seq && verify.hash?.startsWith('snapshot:') === true && epoch !== registration.options.cursor.epoch
+    // Another epoch than the one it stood on, not than the room's: a member online
+    // while someone else was given the note heard of the new epoch at once, and was
+    // asked at the next connection (audit 22, M4). Not known, it is not asked.
+    const reKeyed = uptoSeq === verify.seq && verify.hash?.startsWith('snapshot:') === true && epoch !== verify.snapshotEpoch
     const folded = uptoSeq > verify.seq || (uptoSeq === verify.seq && !verify.hash?.startsWith('snapshot:')) || reKeyed
     const hash = `snapshot:${await fingerprint(data)}`
     let comparing = false
@@ -1209,6 +1217,7 @@ export class VaultSocket {
       cursor.lastSeq = uptoSeq
       cursor.lastHash = hash
       cursor.lastContent = content
+      cursor.snapshotEpoch = epoch
       // Not `lastEpoch`: a snapshot is sealed under the room's epoch when it was made, and the frames after it,
       // younger than the retention, may be of older ones - a rotation within it. Taken for a place in the log, it
       // dropped every honest frame after it on a device reading from before it (audit 3, H1).
@@ -1353,7 +1362,7 @@ export class VaultSocket {
       log.error(`no key to send ${registration.room} under epoch ${epoch}`)
       return
     }
-    const plaintext = await registration.options.crypto.pack(epoch, authorTs, payload)
+    const plaintext = await registration.options.crypto.pack(epoch, authorTs, payload, key)
     if (!plaintext) {
       // Kept until this device may sign it here; tried again a little later - at once when the room moved on meanwhile.
       if (registration.sendTimer === null) {
@@ -1406,7 +1415,7 @@ export class VaultSocket {
       return
     }
     const crypto = registration.options.crypto
-    const plaintext = crypto.packPresence ? await crypto.packPresence(epoch, update) : bytes(update)
+    const plaintext = crypto.packPresence ? await crypto.packPresence(epoch, update, key) : bytes(update)
     if (!plaintext || !this.connected) return
     const data = await encrypt(key, plaintext, awarenessAad(registration.room, epoch))
     this.send((encoder) => {

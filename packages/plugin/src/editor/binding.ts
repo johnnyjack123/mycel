@@ -69,6 +69,8 @@ export interface EditorSession {
   agreedText(): string
   /** True once the session no longer matches the store: restarted, unshared, deleted. */
   isStale(): boolean
+  /** True once the note lies where nothing written into it may leave this device, an excluded folder. */
+  hasLeft?(): boolean
   /** `rebinding`: the same editor binds again at once, so the file stays Obsidian's meanwhile. */
   release(rebinding?: boolean): void
 }
@@ -281,7 +283,7 @@ export class EditorBinding implements PluginValue {
   refresh(): void {
     if (this.destroyed) return
     if (this.session?.isStale()) {
-      log.info(`${this.note?.path ?? 'a note'}: binding its editor again (shared or unshared, access changed, or sync restarted)`)
+      log.info(`${this.note?.path ?? 'a note'}: letting go of its editor, to bind it again where it may (shared or unshared, access changed, excluded, or sync restarted)`)
       this.unbind(true)
     }
     if (!this.session && this.cooldown === null) void this.connect()
@@ -316,6 +318,10 @@ export class EditorBinding implements PluginValue {
       update.docChanged &&
       !this.applyingRemote &&
       !update.transactions.some((transaction) => transaction.annotation(remoteUpdate))
+    if (local && session.hasLeft?.()) {
+      this.unbind()
+      return
+    }
     if (local) this.applyLocalChanges(update, session)
 
     if (session.awareness) {
@@ -381,6 +387,11 @@ export class EditorBinding implements PluginValue {
           this.cooldown = null
           this.refresh()
         }, ALIGN_COOLDOWN_MS)
+        session.release()
+        return
+      }
+      // Moved there while it was aligned: the rename found no session to end.
+      if (session.hasLeft?.()) {
         session.release()
         return
       }

@@ -1309,6 +1309,7 @@ export class DocStore {
         return
       }
       const base = await this.baseFor(docId)
+      if (this.keptApart(file.path, current, base)) return
       // A plain overwrite is only safe for a note that agreed with its
       // document this session, and whose file has not changed since. Anything
       // else - a document whose state was never confirmed, a file edit not yet
@@ -1328,6 +1329,15 @@ export class DocStore {
     } catch (error) {
       log.error(`writing ${file.path} failed`, error)
     }
+  }
+
+  /**
+   * Whether what a file in an excluded folder says was written there: this device's alone, neither sent nor written over.
+   * The next change from anywhere else had it merged into the note, and so on every device and with everyone the note is
+   * shared with (audit 22, M1). Out of the folder again, it is merged three ways from where file and note last agreed.
+   */
+  private keptApart(path: string, text: string, base: string | null): boolean {
+    return this.isExcluded(path) && text !== base
   }
 
   /**
@@ -1458,8 +1468,18 @@ export class DocStore {
    * So with one that keeps an old name here and is still to make way (`KeptNames`).
    */
   private isAnothers(docId: string, path: string): boolean {
-    if (this.isExcluded(path)) return this.state.docAt(path) !== docId
-    return this.state.docAt(path) !== docId && (this.movedOn(path) || (this.oldNames.idAt(path) ?? docId) !== docId)
+    if (this.state.docAt(path) === docId) return false
+    return this.isExcluded(path) || this.movedOn(path) || (this.oldNames.idAt(path) ?? docId) !== docId || this.liesElsewhere(docId, path)
+  }
+
+  /**
+   * Whether the file this device has of a note still lies where it was, its rename to `path` to be carried out: what lies at
+   * `path` is a file nobody knew, never the note. Taken for it, a private file replaced the text of a shared note, for
+   * everyone who has it (audit 22, M2).
+   */
+  private liesElsewhere(docId: string, path: string): boolean {
+    const lies = this.state.get(docId)?.path
+    return lies !== undefined && lies !== path && this.app.vault.getAbstractFileByPath(lies) instanceof TFile
   }
 
   private leavingAt(path: string): Promise<void> | undefined {
@@ -1503,7 +1523,8 @@ export class DocStore {
         this.answersLate.delete(handle)
         if (this.stopped || this.handles.get(docId) !== handle) return
         const file = this.fileFor(docId)
-        await (file ? this.syncFile(file, true) : this.withLock(docId, () => this.pull(docId)))
+        if (file) await this.syncFile(file, true)
+        else if (!this.isExcluded(this.index.pathFor(docId) ?? '')) await this.withLock(docId, () => this.pull(docId))
         // Shown in an editor, it can be bound now.
         for (const listener of this.readyListeners) listener()
       }).catch((error: unknown) => log.error(`${docId}: looking at it again once the server answered failed`, error))
@@ -1511,10 +1532,14 @@ export class DocStore {
     return false
   }
 
-  private async reconcileFile(docId: string, file: TFile, overwritten = false): Promise<void> {
+  /** `outside`: the file came into an excluded folder just now, with something written into it before (`followRename`). */
+  private async reconcileFile(docId: string, file: TFile, overwritten = false, outside = false): Promise<void> {
     // The index may have moved the note on while this waited for the lock,
     // or the file may be gone.
     if (this.stopped || this.pathOf(docId) !== file.path || !this.exists(file) || this.isAnothers(docId, file.path)) return
+    // Asked again below, once the server answered: written there meanwhile, it is the folder's.
+    const apart = async (text: string): Promise<boolean> => !outside && this.isExcluded(file.path) && this.keptApart(file.path, text, await this.baseFor(docId))
+    if (this.isExcluded(file.path) && (await apart(await this.app.vault.read(file)))) return
     const handle = await this.handleFor(docId)
 
     if (this.editorOwned.has(docId)) {
@@ -1546,6 +1571,7 @@ export class DocStore {
       }
       return
     }
+    if (await apart(local)) return
     const wasEmpty = this.wasEmpty.delete(docId)
 
     if (local === remote) {
@@ -1576,16 +1602,70 @@ export class DocStore {
     // without a base, the file's text went into their document - a private note of the person's, made on a
     // device that was offline while another of theirs accepted the share at that path (audit 2, H3).
     // A note never written yet is this device's own new one in their folder - a writer's: it seeds as ever.
-    const theirs = this.index.entry(docId)
-    if (base === null && theirs?.owner && !handle.pristine) {
-      await this.setAsideFor(docId, file, local, remote, theirs.folder ?? null)
+    if (base === null && this.isForeign(docId, file.path, handle, wasEmpty)) {
+      await this.setAsideFor(docId, file, local, remote, this.index.entry(docId)?.folder ?? null)
       return
     }
+    this.toMerge.delete(file.path)
     const outcome = reconcile({ base, local, remote, pristine: handle.pristine })
     await this.applyOutcome(docId, file, handle, local, remote, base, outcome)
   }
 
-  /** The file goes to a name of its own, a note of this account's; someone else's note takes its place. */
+  /**
+   * Whether the text in the place of a note is another note's: one this device never agreed on there, and the note goes to
+   * other people - someone else's, or this account's own with others in it. Merged without a base it went to all of them
+   * (audit 2, H3; the own ones audit 22, M2). Not where the person chose to merge the two as this device joined the vault.
+   */
+  private isForeign(docId: string, path: string, handle: DocHandle, wasEmpty: boolean): boolean {
+    const entry = this.index.entry(docId)
+    if (handle.pristine || !entry) return false
+    if (entry.owner) return true
+    return entry.shared === true && this.state.docAt(path) !== docId && !wasEmpty && !this.toMerge.has(path)
+  }
+
+  /** Notes the person chose to merge with the server's as this device joined the vault, by path, until they are. */
+  private readonly toMerge = new Set<string>()
+
+  mergeAsChosen(paths: string[]): void {
+    for (const path of paths) this.toMerge.add(path)
+  }
+
+  /**
+   * A file out of the place of a note that is not it, renamed to a name of its own, where it becomes a note of its own -
+   * the editor showing it goes along, which `setAsideFor` would write under.
+   */
+  private async giveWay(file: TFile, docId: string): Promise<boolean> {
+    const path = file.path
+    const target = this.asidePath(path, this.index.entry(docId)?.folder ?? null)
+    let own: string | null = null
+    try {
+      await this.ensureFolder(parentOf(target))
+      // Before the rename, whose event must find it: by its old place alone it was the note's that has this name.
+      own = await this.index.ensure(target, undefined, true)
+      await this.app.vault.rename(file, target)
+    } catch (error) {
+      if (own !== null) this.index.markDeleted(own)
+      log.error(`${path}: moving it out of another note's place failed`, error)
+      return false
+    }
+    this.told({ kind: 'created', docId: own, path: target, found: true })
+    this.setAside(docId, path, target)
+    void this.syncFile(file, true)
+      .then(() => {
+        for (const listener of this.readyListeners) listener()
+      })
+      .catch((error: unknown) => log.error(`syncing ${target} failed`, error))
+    return true
+  }
+
+  private setAside(docId: string, path: string, target: string): void {
+    log.warn(`${path}: a note of this vault lay where another note is; kept as ${target}, nothing of it went into that one`)
+    const entry = this.index.entry(docId)
+    const [there, went] = entry?.owner ? ['a note shared with you', 'to them'] : entry?.shared ? ['a note you share', 'to anyone'] : ['another note', 'into that one']
+    new Notice(`A note of yours lay where ${there} is: yours is now "${target}", and nothing of it went ${went}.`, 15_000)
+  }
+
+  /** The file goes to a name of its own, a note of this account's; the note others have takes its place. */
   private async setAsideFor(docId: string, file: TFile, local: string, remote: string, folder: string | null): Promise<void> {
     await this.backups.write(file.path, 'local', local)
     const target = this.asidePath(file.path, folder)
@@ -1593,8 +1673,7 @@ export class DocStore {
     await this.app.vault.create(target, local)
     await this.writeFile(docId, file, remote, true)
     await this.recordAgreement(docId, file, remote)
-    log.warn(`${file.path}: a note of this vault lay where a note someone shared is; kept as ${target}, nothing of it went to them`)
-    new Notice(`A note of yours lay where a note shared with you is: yours is now "${target}", and nothing of it went to them.`, 15_000)
+    this.setAside(docId, file.path, target)
   }
 
   /**
@@ -1624,6 +1703,10 @@ export class DocStore {
     const local = await this.app.vault.read(file)
     if (!remoteKnown && handle.text().length === 0) {
       if (local.length > 0) log.warn(`server unreachable, leaving ${file.path} untouched`)
+      return
+    }
+    if (local.length > 0 && local !== handle.text() && this.isForeign(docId, file.path, handle, this.wasEmpty.has(docId)) && (await this.baseFor(docId)) === null) {
+      if (await this.giveWay(file, docId)) await this.pull(docId)
       return
     }
     if (handle.pristine && handle.text().length === 0 && local.length > 0 && !this.isReadOnly(docId)) this.seedDocument(handle, local)
@@ -1850,7 +1933,21 @@ export class DocStore {
       await this.applyRemoteIndexChanges()
       return
     }
-    await this.syncFile(file, false, true)
+    if (had !== undefined && this.isExcluded(file.path)) await this.savedLate(had, file)
+    else await this.syncFile(file, false, true)
+  }
+
+  /**
+   * A file saved in an excluded folder with exactly what its note says: the save of an editor that let go as the note was
+   * moved there, of what had gone out before. Not known as agreed on, it counted as written in the folder.
+   */
+  private savedLate(docId: string, file: TFile): Promise<void> {
+    return this.withLock(docId, async () => {
+      const handle = this.handles.get(docId)
+      if (this.stopped || !handle || !this.exists(file) || this.state.docAt(file.path) !== docId) return
+      const text = await this.app.vault.read(file)
+      if (text === handle.text()) await this.recordAgreement(docId, file, text)
+    })
   }
 
   async onCreate(file: TFile): Promise<void> {
@@ -1884,6 +1981,8 @@ export class DocStore {
     if (this.aside.has(file.path)) return
     // Out of the way of another note, under a name of its own here (`makeWay`): nobody's rename.
     if (this.oldNames.idAt(file.path)) return
+    // Its editor lets go at once: bound on, every keystroke in the excluded folder went out (audit 22, M1).
+    if (this.isExcluded(file.path)) for (const listener of this.readyListeners) listener()
     // Not `tracks`: moving a note into an excluded folder still moves it. Left
     // at the old path in the index, it would be pulled back in right there.
     //
@@ -1911,8 +2010,11 @@ export class DocStore {
     this.arrived(docId)
     if (renamed) this.told({ kind: 'renamed', docId, from, lay, to, ...(unseen ? { unseen } : {}) })
     if (to !== file.path) void this.applyRemoteIndexChanges()
-    // It syncs from here on, and so does what was written in the excluded folder.
-    else if (this.isExcluded(oldPath)) await this.syncFile(file)
+    // It syncs from here on, and so does what was written in the excluded folder - and its editor binds again.
+    else if (this.isExcluded(oldPath)) {
+      await this.syncFile(file)
+      for (const listener of this.readyListeners) listener()
+    }
   }
 
   async onDelete(path: string): Promise<void> {
@@ -2033,9 +2135,12 @@ export class DocStore {
       // Notes of different people - or of different shared folders - at one path are different notes: folded
       // together, one's text went into another's document (audit 2, H3). The group of the id every device
       // sorts first keeps the path; every other moves aside, to a name of its own, the same on every device.
+      // So is one this account shares on its own from any other: folded into it, a private one went to its people - and what
+      // lies in an excluded folder, where a name says nothing: archived on two devices, they are two notes (audit 22, M2).
       const placeOf = (docId: string): string => {
         const entry = this.index.entry(docId)
-        return `${entry?.owner ?? ''}|${entry?.folder ?? ''}`
+        const alone = this.isExcluded(path) || (entry?.folder === undefined && (entry?.shared === true || entry?.owner !== undefined))
+        return alone ? docId : `${entry?.owner ?? ''}|${entry?.folder ?? ''}`
       }
       const keeping = placeOf(duplicate.docIds[0])
       for (const other of duplicate.docIds.filter((docId) => placeOf(docId) !== keeping)) await this.moveAside(other, path)
@@ -2079,7 +2184,7 @@ export class DocStore {
         await this.ensureFolder(parentOf(target))
         await this.app.vault.rename(file, target)
       }
-      log.warn(`${path}: two notes of different people lay here; ${docId.slice(0, 8)} moved to ${target}`)
+      log.warn(`${path}: two different notes lay here; ${docId.slice(0, 8)} moved to ${target}`)
     })
   }
 
@@ -2123,6 +2228,14 @@ export class DocStore {
     // good (audit 2, M2).
     const unsent = this.state.namedUnsent(docId) || !this.socket.isSettled(docRoom(docId))
     if (base === null || local !== base || unsent) {
+      new Notice(`${file.basename} was deleted on another device but changed here, so it was kept.`, 10_000)
+      if (this.isExcluded(known.path)) {
+        // Brought back for every device, it took along what was written in the excluded folder.
+        log.info(`${known.path}: deleted elsewhere but changed here, in an excluded folder; kept as this device's alone`)
+        await this.dropHandle(docId)
+        this.forget(docId)
+        return
+      }
       // Changed here after this device last agreed with the document. A
       // delete elsewhere does not get to discard that, so the note stays -
       // for every device.
@@ -2130,7 +2243,6 @@ export class DocStore {
       await this.keepRevived(docId, known, file)
       // What was written while the delete was on its way (`movedOn`).
       void this.syncFile(file).catch((error: unknown) => log.error(`syncing ${known.path} failed`, error))
-      new Notice(`${file.basename} was deleted on another device but changed here, so it was kept.`, 10_000)
       return
     }
     // Once, however often it is tried: what it holds is what was agreed on.
@@ -2194,6 +2306,7 @@ export class DocStore {
         return follows ? [{ id: docId, at: known.path, to: entry.path }] : []
       })
       await this.archiveBeside(pending)
+      for (const item of pending) await this.freePlace(item)
       await renameInRounds(pending, {
         taken: (path) => Boolean(this.app.vault.getAbstractFileByPath(path)),
         claimed: (path) => Boolean(this.idAt(path)),
@@ -2201,6 +2314,40 @@ export class DocStore {
         stopped: () => this.stopped
       })
     } while (await this.makeWay())
+  }
+
+  /**
+   * A note is to come to a place where a file lies that nobody knew - made while Mycel was not running, or in a folder that
+   * was excluded until now: that file makes way. Left there, the note stayed where it was, and the file was taken for it.
+   * One that says the same goes to the trash: a share that ended and began again at once leaves such, written here a moment
+   * ago, and as a note of its own each went to the folder's people as a second one.
+   */
+  private async freePlace(item: PendingRename): Promise<void> {
+    const there = this.app.vault.getAbstractFileByPath(item.to)
+    if (!(there instanceof TFile) || this.state.docAt(item.to) !== undefined || !this.liesElsewhere(item.id, item.to)) return
+    // Asked about, waiting for a moment, or being made here just now.
+    if (this.heldMovePaths.has(pathKey(item.to)) || this.aside.has(item.to) || this.creating.has(pathKey(item.to))) return
+    await this.withLock(item.id, async () => {
+      if (this.stopped || this.index.pathFor(item.id) !== item.to || !this.exists(there) || there.path !== item.to) return
+      const own = this.app.vault.getAbstractFileByPath(item.at)
+      const text = await this.app.vault.read(there)
+      // Read as empty it may hold something after all (invariant 37).
+      const same = text !== '' && own instanceof TFile && !this.shownInEditor(item.to) && (await this.app.vault.read(own)) === text
+      if (!same) {
+        await this.giveWay(there, item.id)
+        return
+      }
+      await this.backups.write(item.to, 'local', text)
+      this.trashing.add(item.to)
+      try {
+        await this.app.fileManager.trashFile(there)
+        log.info(`${item.to}: said what the note does that comes here from ${item.at}; moved to the trash for it`)
+      } catch (error) {
+        log.error(`${item.to}: moving it out of the same note's place failed; tried again with the next change`, error)
+        if (this.exists(there)) this.trashing.delete(item.to)
+      }
+      window.setTimeout(() => this.trashing.delete(item.to), TRASH_EVENT_MS)
+    })
   }
 
   /**
@@ -2297,7 +2444,9 @@ export class DocStore {
         if (!aside) this.arrived(docId)
         // Written at the old place while the rename was on its way (`movedOn`).
         if (!aside && (current.stat.mtime !== known.mtime || current.stat.size !== known.size)) {
-          void this.syncFile(current).catch((error: unknown) => log.error(`syncing ${target} failed`, error))
+          const outside = this.isExcluded(target) && !this.isExcluded(known.path)
+          const settled = outside ? this.withLock(docId, () => this.reconcileFile(docId, current, false, true)) : this.syncFile(current)
+          void settled.catch((error: unknown) => log.error(`syncing ${target} failed`, error))
         }
         log.info(aside ? `${known.path}: out of the way at ${target}, two notes swap names` : `${known.path}: renamed on another device to ${target}`)
         return true

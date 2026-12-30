@@ -440,7 +440,8 @@ export class SharedFiles {
       this.approved.add(`${docId}:${ref}`)
     } else {
       const file = this.store.fileFor(docId)
-      if (file) for (const link of this.refsOf(file)) this.approved.add(`${docId}:${link}`)
+      // Not what the file of a note in an excluded folder links to: written there, it is in no one else's note.
+      if (file && !this.store.isExcluded(file.path)) for (const link of this.refsOf(file)) this.approved.add(`${docId}:${link}`)
     }
     this.schedule(docId)
   }

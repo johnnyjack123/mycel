@@ -154,6 +154,11 @@ function parentOf(path: string): string {
   return slash < 0 ? '' : path.slice(0, slash)
 }
 
+/** What tells a file written into from one left as it was. */
+function asLeft(file: TFile): string {
+  return `${file.stat.mtime}:${file.stat.size}`
+}
+
 function nameOf(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1)
 }
@@ -706,6 +711,17 @@ export class AttachmentStore {
    */
   private readonly madeHere = new Set<string>()
 
+  /** Files that came into an excluded folder with something put into them before, as they lay then (`renameTo`): that still goes out. */
+  private readonly outside = new Map<string, string>()
+
+  /**
+   * Whether what a file in an excluded folder holds was put into it there: this device's alone, neither sent nor written
+   * over, as a note's text is (`DocStore.keptApart`).
+   */
+  private keptApart(fileId: string, file: TFile, hash: string): boolean {
+    return this.isExcluded(file.path) && hash !== this.state.attachment(fileId)?.hash && this.outside.get(fileId) !== asLeft(file)
+  }
+
   private settle(file: TFile): void {
     if (!this.tracks(file)) return
     const path = file.path
@@ -753,8 +769,14 @@ export class AttachmentStore {
 
   /** Whether the file at the place of one is still that other one's (`DocStore.isAnothers`). */
   private isAnothers(fileId: string, path: string): boolean {
-    if (this.isExcluded(path)) return this.state.attachmentAt(path) !== fileId
-    return this.state.attachmentAt(path) !== fileId && (this.movedOn(path) || (this.oldNames.idAt(path) ?? fileId) !== fileId)
+    if (this.state.attachmentAt(path) === fileId) return false
+    return this.isExcluded(path) || this.movedOn(path) || (this.oldNames.idAt(path) ?? fileId) !== fileId || this.liesElsewhere(fileId, path)
+  }
+
+  /** Whether this device's file of it still lies where it was, its rename to `path` to be carried out (`DocStore.liesElsewhere`). */
+  private liesElsewhere(fileId: string, path: string): boolean {
+    const lies = this.state.attachment(fileId)?.path
+    return lies !== undefined && lies !== path && this.app.vault.getAbstractFileByPath(lies) instanceof TFile
   }
 
   /** The file lying at a path, by what this device last had there (`DocStore.lyingAt`). */
@@ -855,6 +877,7 @@ export class AttachmentStore {
       return
     }
 
+    if (this.keptApart(fileId, file, hash)) return
     // Changed here, or never agreed: the content goes to the server before
     // the index names it.
     await this.upload(data, hash)
@@ -973,7 +996,9 @@ export class AttachmentStore {
     const copy = await this.app.vault.createBinary(copyPath, buffer(read.data))
     const copyId = await this.index.add(copyPath, read.hash, read.data.length)
     this.agree(copyId, copyPath, { mtime: copy.stat.mtime, size: read.data.length }, read.hash)
-    this.created(copyId, copyPath)
+    // Never agreed on: a file of this vault's own that lay where one of a shared folder is, asked about before anyone there
+    // gets it (audit 22, M2).
+    this.created(copyId, copyPath, known === undefined)
     // Saved in the moment the copy took: that save is a change of its own,
     // and gets a copy of its own rather than being overwritten.
     if (!(await this.stillHolds(file, read))) {
@@ -1391,6 +1416,12 @@ export class AttachmentStore {
       return
     }
     const seen = read.hash === entry.hash || this.index.replaced(fileId, read.hash)
+    if (this.keptApart(fileId, file, read.hash)) {
+      log.info(`${file.path}: deleted elsewhere but changed here, in an excluded folder; kept as this device's alone`)
+      new Notice(`${file.name} was deleted on another device but changed here, so it was kept.`, 10_000)
+      this.forget(fileId)
+      return
+    }
     if (read.hash !== known.hash || !seen) {
       // Revived with this device's content.
       await this.reviveLocal(fileId, file, read)
@@ -1434,7 +1465,7 @@ export class AttachmentStore {
     await this.followRenames()
     const changed = this.index.live().filter(({ fileId, entry }) => {
       const known = this.state.attachment(fileId)
-      return known && !this.displaced.has(fileId) && (known.path !== entry.path || known.hash !== entry.hash)
+      return known && !this.displaced.has(fileId) && (known.path !== entry.path || known.hash !== entry.hash || this.outside.has(fileId))
     })
     await this.pool(changed, ({ fileId, entry }) =>
       this.guarded(fileId, Math.max(entry.size, this.state.attachment(fileId)?.size ?? 0), () => this.followOne(fileId))
@@ -1456,6 +1487,7 @@ export class AttachmentStore {
         return follows ? [{ id: fileId, at: known.path, to: entry.path }] : []
       })
       await this.archiveBeside(pending)
+      for (const item of pending) await this.freePlace(item)
       await renameInRounds(pending, {
         taken: (path) => Boolean(this.app.vault.getAbstractFileByPath(path)),
         claimed: (path) => Boolean(this.idAt(path)),
@@ -1467,6 +1499,48 @@ export class AttachmentStore {
         stopped: () => this.stopped
       })
     } while (await this.makeWay())
+  }
+
+  /**
+   * A file nobody knew, where another is to come, makes way as a note does (`DocStore.freePlace`), and is a file of its own
+   * there - or goes to the trash where it is the same, whose content the server holds.
+   */
+  private async freePlace(item: PendingRename): Promise<void> {
+    const { to } = item
+    const there = this.app.vault.getAbstractFileByPath(to)
+    if (!(there instanceof TFile) || this.state.attachmentAt(to) !== undefined || !this.liesElsewhere(item.id, to)) return
+    if (this.heldMovePaths.has(pathKey(to)) || this.aside.has(to)) return
+    const same = there.stat.size > 0 && !this.isOpen(there) ? await this.read(there) : null
+    if (this.stopped || !this.exists(there) || there.path !== to) return
+    if (same && same.hash === this.index.entry(item.id)?.hash) {
+      this.trashing.add(to)
+      try {
+        await this.app.fileManager.trashFile(there)
+        log.info(`${to}: the same as the file that comes here from ${item.at}; moved to the trash for it`)
+      } catch (error) {
+        log.error(`${to}: moving it out of the same file's place failed; tried again with the next change`, error)
+        if (this.exists(there)) this.trashing.delete(to)
+      }
+      window.setTimeout(() => this.trashing.delete(to), TRASH_EVENT_MS)
+      return
+    }
+    let target = besides(to, 'own copy', 1)
+    for (let n = 2; vaultHolds(this.app.vault, target) || this.index.pathTaken(target); n += 1) target = besides(to, 'own copy', n)
+    // Before the rename: its event would find the file that is to come there.
+    this.aside.add(target)
+    try {
+      await this.app.vault.rename(there, target)
+    } catch (error) {
+      this.aside.delete(target)
+      log.error(`${to}: moving it out of another file's place failed`, error)
+      return
+    }
+    log.warn(`${to}: a file of this vault lay where another one is to come; kept as ${target}`)
+    new Notice(`A file of yours lay where another one, moved on another device, comes to lie: yours is now "${target}".`, 15_000)
+    window.setTimeout(() => {
+      this.aside.delete(target)
+      void this.syncLocal(there).catch((error: unknown) => this.failed(error))
+    }, TRASH_EVENT_MS)
   }
 
   /** Files moved into an excluded folder elsewhere where this device has something of its own at that name (`DocStore.archiveBeside`). */
@@ -1555,6 +1629,7 @@ export class AttachmentStore {
     }
     this.oldNames.drop(fileId)
     this.state.setAttachment(fileId, { ...known, path: target })
+    if (this.isExcluded(target) && !this.isExcluded(known.path) && (file.stat.mtime !== known.mtime || file.stat.size !== known.size)) this.outside.set(fileId, asLeft(file))
     log.info(aside ? `${known.path}: out of the way at ${target}, two files swap names` : `${known.path}: renamed on another device to ${target}`)
     return true
   }
@@ -1578,7 +1653,10 @@ export class AttachmentStore {
       else await this.renameTo(fileId, entry.path)
       file = this.app.vault.getAbstractFileByPath(this.state.attachment(fileId)?.path ?? '')
     }
-    if (file instanceof TFile && entry.hash !== known.hash) await this.takeIn(fileId, file, file.path)
+    if (!(file instanceof TFile) || (entry.hash === known.hash && !this.outside.has(fileId))) return
+    await this.takeIn(fileId, file, file.path)
+    // Not before: with no network it is sent later.
+    this.outside.delete(fileId)
   }
 
   /** Whether a file of this size stays on this device: larger than the server takes. */
