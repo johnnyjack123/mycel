@@ -49,12 +49,15 @@ export interface RoomCrypto {
   learn?(epoch: number, tie: FolderTie | null): void
   /** A frame did not open with the key given: ask what the epochs belong to. True when that changed something. */
   refresh?(): Promise<boolean>
+  /** How many requests for keys got no answer so far: a key not had meanwhile may still be this account's. */
+  unanswered?(): number
   /**
    * The plaintext of what this device sends, signed by its account. Null
    * while it may not sign yet - a writer whose certificate has not come: the
-   * change waits rather than go out unsigned.
+   * change waits rather than go out unsigned. `key`: what it is encrypted with
+   * next, had from `key` before; null too when that is no longer the one to write with.
    */
-  pack(epoch: number, authorTs: number, update: Uint8Array): Promise<Bytes | null>
+  pack(epoch: number, authorTs: number, update: Uint8Array, key?: CryptoKey): Promise<Bytes | null>
   /**
    * Whether this device may encrypt anything under the epoch's key - false
    * while the server ties it to a folder this vault does not have the note in.
@@ -68,7 +71,7 @@ export interface RoomCrypto {
    */
   check(kind: 'frame' | 'snapshot', seq: number, epoch: number, frame: OpenedFrame): Promise<FrameVerdict>
   /** Presence this device sends, signed by its account; null: not sent. Absent: sent as it is. */
-  packPresence?(epoch: number, update: Uint8Array): Promise<Bytes | null>
+  packPresence?(epoch: number, update: Uint8Array, key?: CryptoKey): Promise<Bytes | null>
   /**
    * Presence read: whose it is, when its signature holds and this device can
    * tell - its own account, a contact, a writer the owner certified -, and the
@@ -131,6 +134,8 @@ export interface RoomCursor {
    * frame anew, and the log is still the one this device knew.
    */
   lastContent: string | null
+  /** The epoch `lastHash` was made under, where it is a snapshot's; absent for one kept before 1.1.24. */
+  snapshotEpoch?: number
   /**
    * The server's log turned out not to be the one this device knew. Nothing
    * is sent until the user decided whose state is right - or a restored
@@ -175,6 +180,8 @@ export interface LogPlace {
   seq: number
   hash: string
   content: string | null
+  /** As `RoomCursor.snapshotEpoch`. */
+  snapshotEpoch?: number
 }
 
 /** Where this device left a note's log: its last frame's seq and fingerprint. */
@@ -294,7 +301,7 @@ interface Registration {
   /** The author time of a replayed change being sent, so its history keeps its time. */
   sendingTs: number | null
   /** Whether the frame the cursor ends at came back unchanged in this catch-up. */
-  verify: { seq: number; hash: string | null; content: string | null; state: Verification }
+  verify: { seq: number; hash: string | null; content: string | null; snapshotEpoch?: number; state: Verification }
   sendTimer: number | null
   /**
    * A push being signed and encrypted. One at a time: a second one, started
@@ -308,9 +315,14 @@ interface Registration {
   /** Presence client id -> the account whose signature first named it; nobody else speaks for it. */
   presenceAuthors: Map<number, string>
   dead: boolean
-  /** Waiting to catch up again after a frame there was no key for (`stall`). */
-  stalled: boolean
+  /** Waiting to catch up again after a frame there was no key for (`stall`): until when nothing more is applied. */
+  stallTimer: number | null
   stalls: number
+  /**
+   * The place in the log of a frame put off (`stall`), until it came again. The place this device stands at does not move
+   * past it before, whatever does come: a later frame, or this device's own change acknowledged (audit 18, M1).
+   */
+  putOff: number | null
   onDocUpdate: (update: Uint8Array, origin: unknown) => void
   onAwarenessUpdate: (changes: { added: number[]; updated: number[]; removed: number[] }, origin: unknown) => void
 }
@@ -347,6 +359,8 @@ export class VaultSocket {
   private reconnectTimer: number | null = null
   private closed = false
   private nextRef = 1
+  /** Requests for a room's keys that failed outright (`unanswered`). */
+  private keysFailed = 0
   private applying: number | null = null
   /** The vault is locked for this device (`docs/TIMEMACHINE.md`): what it writes waits. */
   private locked = false
@@ -456,7 +470,10 @@ export class VaultSocket {
       this.emit('connected')
       // Before anything is pushed: the server handles a connection's messages in order.
       if (this.lockId) this.sendHoldLock(this.lockId)
-      for (const registration of this.registrations.values()) this.subscribe(registration)
+      for (const registration of this.registrations.values()) {
+        registration.putOff = null
+        this.catchUpAgain(registration)
+      }
       // What changed in the notes let go while the connection was down is announced now.
       this.toUnwatch.clear()
       this.toWatch.clear()
@@ -677,6 +694,14 @@ export class VaultSocket {
     }
   }
 
+  /** Asks for the room from where this device stands, at once: a frame put off comes again with the rest. */
+  private catchUpAgain(registration: Registration): void {
+    if (registration.stallTimer !== null) window.clearTimeout(registration.stallTimer)
+    registration.stallTimer = null
+    registration.stalls = 0
+    this.subscribe(registration)
+  }
+
   /**
    * Asks for one frame more than needed: the one the cursor ends at. It has
    * to come back exactly as this device saw it, or the server's log is not
@@ -687,9 +712,9 @@ export class VaultSocket {
     const lastSeq = cursor.lastSeq
     const recheck = cursor.recheck && lastSeq < cursor.recheck.seq ? cursor.recheck : null
     registration.verify = recheck
-      ? { seq: recheck.seq, hash: recheck.hash, content: recheck.content, state: 'pending' }
+      ? { seq: recheck.seq, hash: recheck.hash, content: recheck.content, snapshotEpoch: recheck.snapshotEpoch, state: 'pending' }
       : lastSeq > 0 && cursor.lastHash
-        ? { seq: lastSeq, hash: cursor.lastHash, content: cursor.lastContent, state: 'pending' }
+        ? { seq: lastSeq, hash: cursor.lastHash, content: cursor.lastContent, snapshotEpoch: cursor.snapshotEpoch, state: 'pending' }
         : { seq: 0, hash: null, content: null, state: 'none' }
     this.send((encoder) => {
       encoding.writeVarUint(encoder, MUX.subscribe)
@@ -829,6 +854,7 @@ export class VaultSocket {
             // Another log, read from its start: its epochs from the first.
             cursor.lastEpoch = 0
             cursor.persist(true)
+            registration.putOff = null
             this.subscribe(registration)
             return
           }
@@ -864,6 +890,14 @@ export class VaultSocket {
           if (!frame || cursor.sending === frame.payload) cursor.sending = null
           // Everything the server sent before this acknowledgement has been
           // applied - the chain keeps that order - so nothing below seq is missing.
+          // Unless a frame was put off: then this change comes again behind it, and
+          // counts then. Counted now, that frame was never asked for again, nothing its
+          // writer wrote later could be shown here, and nobody was told (audit 18, M1).
+          if (registration.putOff !== null) {
+            cursor.persist()
+            this.scheduleSend(registration)
+            return
+          }
           if (seq > cursor.lastSeq) {
             cursor.lastSeq = seq
             cursor.lastHash = frame?.hash ?? null
@@ -897,10 +931,13 @@ export class VaultSocket {
           // not open before is asked for again, before anything after it moves
           // the cursor past it.
           if (registration.stalls > 0 || registration.verify.state === 'unreadable') {
-            registration.stalls = 0
-            this.subscribe(registration)
+            this.catchUpAgain(registration)
             return
           }
+          // What could not be signed under the epoch before can be now, and never waits out its retry: a folder just shared
+          // moves on at once, and its first change reached the account's other devices five seconds late (audit 17, L4).
+          if (registration.sendTimer !== null) window.clearTimeout(registration.sendTimer)
+          registration.sendTimer = null
           this.scheduleSend(registration)
         })
         return
@@ -970,9 +1007,7 @@ export class VaultSocket {
     let retried = 0
     for (const registration of this.registrations.values()) {
       if (registration.dead || (registration.stalls === 0 && registration.verify.state !== 'unreadable')) continue
-      registration.stalls = 0
-      registration.stalled = false
-      if (this.connected) this.subscribe(registration)
+      if (this.connected) this.catchUpAgain(registration)
       retried += 1
     }
     return retried
@@ -984,18 +1019,37 @@ export class VaultSocket {
    * is caught up again a little later. Applied anyway, the frames after it
    * moved the cursor past it and it was never asked for again. Given up after
    * a few tries, as before: an epoch this device may not read must not hold
-   * up the rest.
+   * up the rest - but never for want of an answer (`unanswered`: how many
+   * requests had none before this frame), when nobody said so.
+   * `at`: the frame's place in the log; null for the one the cursor ends at.
    */
-  private stall(registration: Registration): void {
-    if (registration.stalled || registration.stalls >= STALL_TRIES) return
-    registration.stalled = true
+  private stall(registration: Registration, at: number | null, unanswered: number): void {
+    if (registration.stallTimer !== null) return
+    if (registration.stalls >= STALL_TRIES && this.unanswered(registration) === unanswered) return
+    registration.putOff = at
     registration.stalls += 1
-    window.setTimeout(() => {
-      registration.stalled = false
+    registration.stallTimer = window.setTimeout(() => {
+      registration.stallTimer = null
       if (this.registrations.get(registration.room) !== registration || !this.connected || registration.dead) return
       log.info(`${registration.room}: catching up again for a frame there was no key for`)
       this.subscribe(registration)
-    }, STALL_RETRY_MS * registration.stalls)
+    }, STALL_RETRY_MS * Math.min(registration.stalls, STALL_TRIES))
+  }
+
+  private unanswered(registration: Registration): number {
+    return this.keysFailed + (registration.options.crypto.unanswered?.() ?? 0)
+  }
+
+  /**
+   * Whether what comes from the log at `seq` is passed over while a frame is put off. The server is asked for that one
+   * again, and for everything behind it; what it had sent already when it heard that is behind it, too.
+   */
+  private passedOver(registration: Registration, seq: number): boolean {
+    if (registration.stallTimer !== null) return true
+    if (registration.putOff === null) return false
+    if (seq > registration.putOff) return true
+    if (seq === registration.putOff) registration.putOff = null
+    return false
   }
 
   /**
@@ -1004,7 +1058,10 @@ export class VaultSocket {
    */
   private async open(registration: Registration, epoch: number, data: Uint8Array, aad: string): Promise<Uint8Array | null> {
     const crypto = registration.options.crypto
-    const key = await crypto.key(epoch).catch(() => null)
+    const key = await crypto.key(epoch).catch(() => {
+      this.keysFailed += 1
+      return null
+    })
     if (!key) {
       log.error(`no key for ${registration.room} epoch ${epoch}`)
       return null
@@ -1040,7 +1097,8 @@ export class VaultSocket {
     if (this.otherLog(registration, seq)) return
     // The catch-up and the live stream can overlap by a frame or two, and the
     // catch-up starts one frame early on purpose: that one is only compared.
-    if ((seq <= cursor.lastSeq && !comparing) || registration.stalled) return
+    if ((seq <= cursor.lastSeq && !comparing) || this.passedOver(registration, seq)) return
+    const unanswered = this.unanswered(registration)
     const aad = frameAad(registration.room, epoch)
     const plaintext = comparing ? await this.openToCompare(registration, epoch, data, aad) : await this.open(registration, epoch, data, aad)
     if (registration.dead) return
@@ -1051,7 +1109,7 @@ export class VaultSocket {
         return
       }
       if (comparing) this.sameContent(registration, seq, null)
-      this.stall(registration)
+      this.stall(registration, comparing ? null : seq, unanswered)
       return
     }
     const frame = unpackFrame(plaintext)
@@ -1061,7 +1119,7 @@ export class VaultSocket {
     const verdict = frame ? await registration.options.crypto.check('frame', seq, epoch, frame) : 'forged'
     if (registration.dead) return
     if (verdict === 'unknown') {
-      this.stall(registration)
+      this.stall(registration, seq, unanswered)
       return
     }
     registration.stalls = 0
@@ -1116,12 +1174,18 @@ export class VaultSocket {
     // members from a new snapshot of the same state, under the new key, and a
     // member who had stood on the first one was asked whether the server lost
     // data. A server restored from a backup hands back its snapshot as it was.
-    const reKeyed = uptoSeq === verify.seq && verify.hash?.startsWith('snapshot:') === true && epoch !== registration.options.cursor.epoch
+    // Another epoch than the one it stood on, not than the room's: a member online
+    // while someone else was given the note heard of the new epoch at once, and was
+    // asked at the next connection (audit 22, M4). Not known, it is not asked.
+    const reKeyed = uptoSeq === verify.seq && verify.hash?.startsWith('snapshot:') === true && epoch !== verify.snapshotEpoch
     const folded = uptoSeq > verify.seq || (uptoSeq === verify.seq && !verify.hash?.startsWith('snapshot:')) || reKeyed
     const hash = `snapshot:${await fingerprint(data)}`
     let comparing = false
     if (verify.state === 'pending' && folded) verify.state = 'match'
     else comparing = this.sameBytes(registration, uptoSeq, hash) === false && verify.state === 'pending'
+    // A snapshot past a frame put off has it folded in.
+    if (registration.stallTimer === null && registration.putOff !== null && uptoSeq >= registration.putOff) registration.putOff = null
+    const unanswered = this.unanswered(registration)
     const aad = snapshotAad(registration.room, epoch)
     const plaintext = comparing ? await this.openToCompare(registration, epoch, data, aad) : await this.open(registration, epoch, data, aad)
     if (registration.dead) return
@@ -1134,12 +1198,12 @@ export class VaultSocket {
     if (comparing) this.sameContent(registration, uptoSeq, content)
     if (!plaintext || !content) {
       // Only the frame the cursor ends at, which nothing confirmed, is asked for again.
-      if (registration.verify.state === 'unreadable') this.stall(registration)
+      if (registration.verify.state === 'unreadable') this.stall(registration, null, unanswered)
       return
     }
     const verdict = snapshot ? await registration.options.crypto.check('snapshot', uptoSeq, epoch, snapshot) : 'forged'
     if (verdict === 'unknown') {
-      this.stall(registration)
+      this.stall(registration, uptoSeq > registration.options.cursor.lastSeq ? uptoSeq : null, unanswered)
       return
     }
     if (verdict === 'forged' || !snapshot) {
@@ -1153,6 +1217,7 @@ export class VaultSocket {
       cursor.lastSeq = uptoSeq
       cursor.lastHash = hash
       cursor.lastContent = content
+      cursor.snapshotEpoch = epoch
       // Not `lastEpoch`: a snapshot is sealed under the room's epoch when it was made, and the frames after it,
       // younger than the retention, may be of older ones - a rotation within it. Taken for a place in the log, it
       // dropped every honest frame after it on a device reading from before it (audit 3, H1).
@@ -1297,14 +1362,17 @@ export class VaultSocket {
       log.error(`no key to send ${registration.room} under epoch ${epoch}`)
       return
     }
-    const plaintext = await registration.options.crypto.pack(epoch, authorTs, payload)
+    const plaintext = await registration.options.crypto.pack(epoch, authorTs, payload, key)
     if (!plaintext) {
-      // Kept until this device may sign it here; tried again a little later.
+      // Kept until this device may sign it here; tried again a little later - at once when the room moved on meanwhile.
       if (registration.sendTimer === null) {
-        registration.sendTimer = window.setTimeout(() => {
-          registration.sendTimer = null
-          this.scheduleSend(registration)
-        }, UNSIGNED_RETRY_MS)
+        registration.sendTimer = window.setTimeout(
+          () => {
+            registration.sendTimer = null
+            this.scheduleSend(registration)
+          },
+          cursor.epoch === epoch ? UNSIGNED_RETRY_MS : SEND_DELAY_MS
+        )
       }
       return
     }
@@ -1347,7 +1415,7 @@ export class VaultSocket {
       return
     }
     const crypto = registration.options.crypto
-    const plaintext = crypto.packPresence ? await crypto.packPresence(epoch, update) : bytes(update)
+    const plaintext = crypto.packPresence ? await crypto.packPresence(epoch, update, key) : bytes(update)
     if (!plaintext || !this.connected) return
     const data = await encrypt(key, plaintext, awarenessAad(registration.room, epoch))
     this.send((encoder) => {
@@ -1460,8 +1528,9 @@ export class VaultSocket {
       present: 0,
       presenceAuthors: new Map(),
       dead: false,
-      stalled: false,
+      stallTimer: null,
       stalls: 0,
+      putOff: null,
       onDocUpdate: (update, origin) => {
         // What this socket applied came from the server already.
         if (origin === this || registration.options.readOnly) return

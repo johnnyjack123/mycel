@@ -58,6 +58,11 @@ Offline with Mycel running is fine. The rename goes into the device's own copy o
 - **M8. The last change, everywhere.** Both sides show when they last changed: in this window, in the joining window,
   and in *Compare versions*.
 
+- **M9. A shared folder first, as a whole** (the user, 2026-12-29, for 1.1.18). Nothing of a shared folder is at its place
+  any more: it is asked about once, before its notes - where it is now, deleted, or to be brought back. Only the notes
+  that did not come along are asked about by themselves afterwards. Until 1.1.17 where the folder went was concluded from
+  the answers about its notes, and four audits in a row found another order of answers that ended its share.
+
 ## How it works
 
 ### Finding them (`sync/Moves.ts`)
@@ -67,6 +72,16 @@ The search reads the vault index, the device's records (`StateStore`) and the va
 - **Gone here:** a live index entry (a note or a file) that this device agreed on: it has a record of it, with the path
   where it last had it. The file is missing both at the index's path and at that recorded path. Excluded paths are
   skipped.
+- **Renamed by the letters' case alone** (`followCase`, 1.1.20): `Notes` to `notes` is the same place to most devices. Nothing is
+  asked: the index is told, a shared folder first with what lies in it, before anything else is looked for.
+- **Its place taken** (`findDisplaced`, 1.1.20): "Team" became "Team 2025", and another folder is "Team" now, both with a
+  `README.md`. That file is not this folder's, though the index says so. A shared folder counts as gone from its place when nothing
+  of it is there as this device last had it, more than half of it lies elsewhere, each at its place in the folder, and
+  something of it is either gone from here or, there, exactly the file this device last had. The files at its old place are then
+  nobody's until answered (`displaced` in both stores), over a restart too (`FileState.displaced`). A file that is, to the letter, what
+  another note last said that is gone from its own place counts as that one's wherever the rest of the folder is - thrown away, say -,
+  and also where the note asked about is shared on its own (1.1.21). A copy made beside a folder that was then changed looks the same, so its
+  own place is offered as well, last: "It is still here".
 - **New here:** a file in the vault that the index does not know at its path and this device has no record of.
 - **The match:** a *gone* entry and *new* files with the same name (`pathKey` of the last segment). Each new file can be
   the candidate of several gone entries; once it is taken for one, it drops out of the others.
@@ -93,8 +108,29 @@ Everything else syncs.
 - Holds live in memory. A start finds the same things again, because nothing about them changed.
 - *Later* (closing the window) leaves them held until the next start, which asks again. A notice with a button, kept in
   the notification center, opens the window again.
+- **What happens meanwhile** (1.1.20): a file that was found is renamed, and asked about where it is then - or, back at its
+  note's place, no more; deleted, it is no candidate any more (`Moves.renamed`, `gone`). A share that ends takes its question along to
+  the note that carries on, and a note deleted elsewhere is not asked about (`tidy`).
+- **What comes to lie at a place asked about** (1.1.21, `made`, `renamedHere`) - made there, or another note moved there - is held as
+  well: the index still has the missing note at it, and the new text would be that note's, for whoever it is shared with. It joins the
+  question, a notice with *Decide…* says so, and it is taken in, or gets its place, once the question is answered (`carryOn`), after a
+  restart too (`waitsAt`, 1.1.22). Only the missing note itself, put back by hand, answers it: the file that was found elsewhere, or
+  one that says what the note last did and no other note says - an empty one never (`asLast`, 1.1.22). A shared folder is back only
+  with more than half of what was gone from it. What another device put there is that one's by the index, and answers nothing.
+  All of that holds for private notes as for shared ones, after a restart too (`renamedInto`, 1.1.23).
+- Where a shared folder lay is kept until it is answered (`asked:` in `folders.json`): another one the person placed there
+  makes its record move away, and the next start no longer knew it as gone.
 - An answer checks first that its premise still holds: the new file is still there, and the entry is still gone. If not,
   the answer says so and does nothing.
+
+**A shared folder** that is gone (`Moves.findFolders`) is found at the start, before anything is pulled: every note and
+file of it this device had there is gone, and its place is no folder any more - or it is one, and what was found
+elsewhere lies together in a folder that holds little else (two that swapped names). Or another folder has its place by now, with
+files of the same names (`findDisplaced`, 1.1.20, below). A candidate is a folder in which
+its notes lie at their places in the shared one, with how many were found there and how many other notes and files it
+holds. Until answered, nothing new of the folder comes to this device (`holdFolder`): a note somebody else added made its
+old place a folder again, and every note that had moved then left the share. Nor does anything on the device lie in it
+(`Folders.missing`): no mark, nothing shared by being made there.
 
 ### The window (`history/MovesModal.ts`)
 
@@ -110,6 +146,10 @@ that nothing of these syncs until decided, and everything else syncs as usual. I
   every action confirms when it is done). Candidates no answer took become notes or files of their own.
 - **Someone else's note** (shared with this account) offers no *Deleted*: deleting it here would leave the share. It can
   be brought back, and deleted then on purpose.
+- **A shared folder** has one card, before all others: *It is here now* and *Put it back* for each folder it may be, then
+  *Deleted*, *Bring it back* and *Ask about each note*. What else lies in such a folder is said, with what choosing it
+  means: what is added there later is shared.
+- **Someone else's folder:** a file in it offers no *Deleted* either, as a note does not.
 - **Many at once** (a reorganized vault): with two or more moves that have a single candidate at least half alike (a
   file: identical), *All: keep this device's places* and *All: keep the server's places* answer those, each with its own
   file. The rest is left for a click each. This is not choosing in advance (M4): the person presses it.
@@ -131,6 +171,17 @@ that nothing of these syncs until decided, and everything else syncs as usual. I
 - **Moved, the server's place:** the file is moved back to the index's path (`vault.rename`, invariant 22 - links stay as
   they are), the record's path moved, then reconciled the same way. If another file took the place meanwhile, nothing
   is done and the card says so.
+- **A shared folder** asked about (M9) is carried out as said, through `Folders`; nothing is concluded from what was
+  answered about its notes one by one. A single note's answer is that note's alone: kept outside its folder by the owner,
+  it is no longer shared, as with Obsidian open, and its card says so beforehand.
+  - *It is here now* (`movedTo`): the folder's record and the place of every note and file in it move there in one step,
+    then each file found is taken for its note (`foundAt`). Another shared folder that lay there and is still asked about
+    makes room under a free name; one that lies there still refuses it.
+  - *Put it back* and *Bring it back* (`staysAt`): a folder is made at its place again, then each of its notes is moved
+    back or pulled.
+  - *Deleted* (`deletedWhole`): what the vault has of it is deleted, and its share ends; someone else's is left. Only with
+    the server reachable.
+  - *Ask about each note*: the folder stays at its place, and its notes get cards of their own.
 - **Deleted:** the delete event that never came (`onDelete(the index's path)`). The note gets a tombstone and is
   restorable from the trash; the text this device held is backed up first. A file's content stays on the server as a
   version.
@@ -186,4 +237,9 @@ new device has no record of anything.
 - *Later*: nothing pulled, nothing uploaded, asked again at the next start;
 - a rename made before the index arrived is not asked about;
 - a picture moved: identical, kept here, followed elsewhere;
-- joining: a vault whose note lies in another folder - the pair listed with its percentage, each place.
+- joining: a vault whose note lies in another folder - the pair listed with its percentage, each place;
+- a shared folder, with an owner's two devices and a member: moved while a note was added to it; gone, one note deleted and
+  the others brought back; two renamed, one to the other's old name; put into a private folder and back; a member's copy
+  moved, then deleted; deleted by its owner.
+
+The window, with a folder's card, in jsdom: `test:sync`. What the audits found about it: `test:audit16` to `test:audit18`.

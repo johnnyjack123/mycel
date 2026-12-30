@@ -744,6 +744,8 @@ check(
   const { JoinModal } = await import('../src/history/JoinModal.js')
   type Question = import('../src/sync/Moves.js').MoveQuestion
   type Answer = import('../src/sync/Moves.js').MoveAnswer
+  type FolderQuestion = import('../src/sync/Moves.js').FolderQuestion
+  type FolderAnswer = import('../src/sync/Moves.js').FolderAnswer
   const button = (root: HTMLElement, text: string): HTMLButtonElement | undefined =>
     Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((each) => each.textContent?.trim() === text)
   const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20))
@@ -767,8 +769,12 @@ check(
   const answers: Array<{ id: string; answer: Answer }> = []
   let open = [...questions]
   const moves = {
+    folders: [] as FolderQuestion[],
     get waiting() {
       return [...open]
+    },
+    get held() {
+      return open.length
     },
     async answer(question: Question, answer: Answer) {
       answers.push({ id: question.id, answer })
@@ -819,6 +825,48 @@ check(
   )
   button(modal.contentEl, 'Later')?.click()
   check(closedWith === 1 && Modal.open.length === 0, 'Later closes it with the one still open told', closedWith)
+
+  // A shared folder gone as a whole: one card, before the notes', and its notes only once it was answered about.
+  {
+    const inTeam: Question = { kind: 'note', id: 'n9', path: 'Team/Log.md', changedAt: at, foreign: false, folderId: 'team', candidates: [] }
+    const folderAnswers: FolderAnswer[] = []
+    let answered = false
+    const team: FolderQuestion = {
+      folderId: 'team',
+      path: 'Team',
+      foreign: false,
+      count: 3,
+      candidates: [{ path: 'Work/Team', found: new Map([['n7', 'Work/Team/Hub.md'], ['n8', 'Work/Team/Plan.md']]), others: 1 }]
+    }
+    const withFolder = {
+      get folders() {
+        return answered ? [] : [team]
+      },
+      get waiting() {
+        return answered ? [inTeam] : []
+      },
+      held: 3,
+      async answerFolder(_question: FolderQuestion, given: FolderAnswer) {
+        folderAnswers.push(given)
+        answered = true
+        return { ok: true, text: 'done' }
+      }
+    }
+    const window = new MovesModal({} as never, withFolder as never, () => undefined)
+    window.open()
+    const all = (): HTMLElement[] => Array.from(window.contentEl.querySelectorAll<HTMLElement>('.mycel-moves-card'))
+    check(
+      all().length === 1 && all()[0].textContent?.includes('2 of 3 notes and files') === true && all()[0].querySelector('.mycel-moves-low')?.textContent?.includes('one note or file that is not shared') === true,
+      'a shared folder gone has one card: what was found where, and what else lies there',
+      all().map((card) => card.textContent)
+    )
+    check(['It is here now', 'Put it back', 'Deleted - end the share', 'Bring it back', 'Ask about each note'].every((text) => button(all()[0], text) !== undefined), 'with every answer there is')
+    button(all()[0], 'It is here now')?.click()
+    await settled()
+    check(JSON.stringify(folderAnswers) === JSON.stringify([{ kind: 'moved', to: 'Work/Team', keep: 'here' }]), 'the place taken is the answer', folderAnswers)
+    check(all().length === 2 && button(all()[0], 'It is here now') === undefined && all()[1].textContent?.includes('Team/Log.md') === true, 'then the note left has a card of its own', all().map((card) => card.textContent))
+    window.close()
+  }
 
   // Both versions line beside line, what both have folded beyond a few lines, the line that differs marked.
   const compare = new MoveCompareModal({} as never, {
@@ -1196,7 +1244,7 @@ check(
   const { checksCard } = await import('../src/backup/ChecksCard.js')
   const at = (day: number): number => Date.UTC(2026, 11, day, 3, 0)
   const said = (ms: number): string => `day ${new Date(ms).getUTCDate()}`
-  const task = { server: 'r', where: 'local' as const, password: 'p', everyHours: 24, decrypted: true, createdAt: 0, checkPercent: 25 }
+  const task = { server: 'r', where: 'local' as const, password: 'p', keep: { daily: 7 }, everyHours: 24, decrypted: true, createdAt: 0, checkPercent: 25 }
   const draw = (checks: Parameters<typeof checksCard>[1]): { card: HTMLElement; rows: Map<string, string>; set: number[] } => {
     const host = document.createElement('div')
     const set: number[] = []
@@ -1233,6 +1281,7 @@ check(
     good.rows.get('Decrypted copy') === 'Level with the vault since day 19: 120 files. 3 written then, each compared with the hash the vault names for it while written.' &&
       good.rows.get('Decrypted copy read again')?.startsWith('Part 2 of 4, day 15: no error. 1 of 4 parts read so far') === false &&
       good.rows.get('Decrypted copy read again')?.includes('30 file(s) read from the disk and compared with the hash each was written with') === true &&
+      !good.rows.has('Older backups') &&
       !good.card.classList.contains('is-failed'),
     'and when the decrypted copy was written and read again from the disk',
     Array.from(good.rows)
@@ -1252,8 +1301,9 @@ check(
     bad.card.classList.contains('is-failed') &&
       bad.rows.get('Repository read in full')?.startsWith('Part 3 of 4, day 19: FAILED - repository contains errors. 2 of 4 parts read so far') === true &&
       bad.rows.get('Decrypted copy read again')?.includes("1 damaged and 1 gone, written anew from the backup - the backup server's disk may be failing") === true &&
-      bad.card.querySelectorAll('.mycel-check-failed').length === 3,
-    'a failed check is marked in the card, and says what failed',
+      bad.rows.get('Older backups')?.startsWith('All kept, whatever the retention says, until the check that failed passes') === true &&
+      bad.card.querySelectorAll('.mycel-check-failed').length === 4,
+    'a failed check is marked in the card, and says what failed, and that no older backup goes meanwhile',
     Array.from(bad.rows)
   )
   const none = draw(undefined)

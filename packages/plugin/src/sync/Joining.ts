@@ -1,7 +1,7 @@
 import { TFile, type App } from 'obsidian'
 import { contentHash } from '@mycel/shared/crypto'
 import { pathKey, type AttachmentEntry } from '@mycel/shared'
-import type { AttachmentIndex } from './AttachmentIndex.js'
+import { contentSince, type AttachmentIndex } from './AttachmentIndex.js'
 import type { AttachmentStore } from './AttachmentStore.js'
 import type { BackupStore } from './BackupStore.js'
 import type { DocStore } from './DocStore.js'
@@ -368,7 +368,7 @@ export class Joining {
   }
 
   private async apply(record: JoinRecord, plan: JoinPlan, resumed: boolean): Promise<boolean> {
-    const { state, vaultId, host } = this.parts
+    const { state, vaultId, host, store } = this.parts
     let taken = 0
     let trashed = 0
     const notTaken: string[] = []
@@ -378,6 +378,8 @@ export class Joining {
       ;({ taken, trashed } = outcome)
       notTaken.push(...outcome.notTaken)
     }
+    // Any other text found where a note of this account's with other people in it is stays out of that note (`isForeign`).
+    store.mergeAsChosen(record.choice === 'server' || record.choice === 'here' ? notTaken : [...plan.notes.different, ...plan.notes.unknown])
     // What the choice recorded - the server's versions taken for bases - on the disk before the join counts as done: a
     // crash in between left files without a base, kept twice (audit 2, L5).
     await state.flush()
@@ -621,7 +623,7 @@ export class Joining {
       try {
         const same = file.stat.size === entry.size && (await contentHash(new Uint8Array(await app.vault.readBinary(file)))) === entry.hash
         ;(same ? files.same : files.different).push(file.path)
-        if (!same) times[file.path] = { here: file.stat.mtime, there: entry.updatedAt }
+        if (!same) times[file.path] = { here: file.stat.mtime, there: contentSince(entry) ?? entry.updatedAt }
       } catch (error) {
         log.warn(`${file.path}: comparing it with the server failed`, error)
         files.different.push(file.path)

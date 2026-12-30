@@ -34,6 +34,8 @@ export interface IndexEntry {
    * merges what it still holds of the old note into it instead of dropping it.
    */
   forkedTo?: string
+  /** This vault's own notes that former shares of this one carry on as, once it was shared with this account again (1.1.21). */
+  carriedOn?: string[]
   /**
    * On the tombstone of a note deleted longer ago than the history retention:
    * the server let go of it, so it can no longer be restored.
@@ -49,6 +51,29 @@ export interface IndexEntry {
   folderPath?: string
   /** The write to the folder's document `folderPath` was taken from. */
   folderWrite?: FolderWrite
+  /** Set when this vault only did as the folder says - took the note over, followed a rename (1.1.19). */
+  followed?: Followed
+  /**
+   * On the tombstone of a note of a shared folder: the device it was deleted on has not told the folder yet (1.1.21). It
+   * does once it runs again, however long that takes: for the others, until then, no delete that was never decided on.
+   */
+  deciding?: true
+}
+
+/**
+ * What a vault recorded doing as a shared folder says is no change made there: the time of the change it followed counts,
+ * not when it did (`changedAt`). A device that took a note over while its delete was on its way undid it for everyone.
+ */
+export interface Followed {
+  /** The entry's `updatedAt` then. Another one by now: it was changed since. */
+  at: number
+  /** When what it followed was changed. */
+  said: number
+}
+
+/** When an entry of the vault index was changed, by whoever did - never after this vault heard of it, whatever they say. */
+export function changedAt(updatedAt: number, followed: Followed | undefined): number {
+  return followed?.at === updatedAt ? Math.min(followed.said, updatedAt) : updatedAt
 }
 
 /**
@@ -77,6 +102,11 @@ export interface VaultFolder {
    * the share, and is never asked about as moved in.
    */
   sharedAt?: number
+  /**
+   * When the person said, asked where it went while Mycel was not running, that it is at its place (1.1.20). What lay there
+   * before was never shared, however old it is, and is asked about.
+   */
+  placedAt?: number
   /** Whose folder it is, when it is someone else's. */
   owner?: string
   role?: ShareRole
@@ -131,6 +161,11 @@ export interface AttachmentEntry {
   merged?: string
   /** When a canvas's content was saved, as opposed to sent (1.1.12, `savedTime`). */
   saved?: SavedAt
+  /**
+   * Since when it has its content (1.1.20): `updatedAt` moves with a rename, too, and by it a version that was the file's
+   * for months was one of a moment once the file was changed soon after being moved. Names its content as `saved` does.
+   */
+  since?: SavedAt
   deletedAt?: number
   /** The server let go of its content, so it can no longer be restored. */
   purgedAt?: number
@@ -138,6 +173,8 @@ export interface AttachmentEntry {
   via?: { docId: string; ref: string }
   /** It is a file of a shared folder: which folder, and its id in the folder's document. */
   folder?: { id: string; file: string }
+  /** As a note's (`IndexEntry.deciding`). */
+  deciding?: true
 }
 
 /**

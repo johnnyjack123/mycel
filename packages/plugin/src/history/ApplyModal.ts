@@ -180,6 +180,14 @@ export class ApplyModal extends Modal {
     this.list('Files that come back from the backup', files.filter((file) => file.create).map(path))
     this.list('Files that move back', files.filter((file) => file.move).map(moved))
 
+    this.list('Shared folders that move back, shared as before', plan.folders.map(({ from, to }) => `${from} → ${to}`))
+    if (plan.leaving.length > 0) {
+      contentEl.createEl('p', {
+        cls: 'mod-warning',
+        text: `${plan.leaving.length === 1 ? 'One note or file was' : `${plan.leaving.length} notes or files were`} not in your shared folder then. Moving back ends the share there: the others keep a copy that no longer changes with yours.`
+      })
+      this.list('Out of a shared folder', plan.leaving)
+    }
     const shared = notes.filter((note) => note.shared)
     if (shared.length > 0) {
       contentEl.createEl('p', {

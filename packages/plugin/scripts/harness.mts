@@ -59,6 +59,8 @@ type Unlocked = Awaited<ReturnType<InstanceType<typeof Session>['login']>>
 type ViewT = InstanceType<typeof FakeMarkdownView>
 type MoveQuestionT = import('../src/sync/Moves.js').MoveQuestion
 type MoveAnswerT = import('../src/sync/Moves.js').MoveAnswer
+type FolderQuestionT = import('../src/sync/Moves.js').FolderQuestion
+type FolderAnswerT = import('../src/sync/Moves.js').FolderAnswer
 
 export const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -303,6 +305,8 @@ export class Device {
   downloadLimit: number | null = null
   /** How long a file must stay unchanged before it is taken in; Obsidian's device waits longer (`main.ts`). */
   settle = { settleMs: 100, canvasSettleMs: 100 }
+  /** How long a delete is left to the device it was made on; 30 s on a device. */
+  folderDecideMs = 2_000
   /** Files shown in a view that is not a Markdown editor, such as a canvas. */
   readonly openFiles = new Set<string>()
   /** What the person answers when a note is moved into a shared folder; null leaves the window open. */
@@ -315,6 +319,8 @@ export class Device {
   readonly moveInQuestions: Array<{ path: string; files: string[]; linked: string[]; strangers: number; people: string[]; at: number }> = []
   /** What the person answers when a note of theirs lies outside its shared folder after a crash. */
   outsideAnswer: 'end' | 'back' | null = null
+  /** The account's exclusions, as the sync starts with them. */
+  excludeGlobs: string[] = []
   /** What this device said about shared folders, oldest first. */
   readonly folderNews: Array<{ kind: string; batch?: unknown; [key: string]: unknown }> = []
   /** Contacts who redeemed a code of this account's with keys it never heard them replace, as the notice names them. */
@@ -351,6 +357,9 @@ export class Device {
   moveAnswer: (question: MoveQuestionT) => MoveAnswerT | null = () => null
   /** Each answer carried out, oldest first. */
   readonly moveOutcomes: Array<{ question: MoveQuestionT; answer: MoveAnswerT; ok: boolean; text: string }> = []
+  /** The same for a shared folder gone as a whole, asked about before its notes; null leaves it open. */
+  folderAnswer: (question: FolderQuestionT) => FolderAnswerT | null = () => null
+  readonly folderOutcomes: Array<{ question: FolderQuestionT; answer: FolderAnswerT; ok: boolean; text: string }> = []
   /** The answers to the last questions, carried out; the tests wait for it. */
   movesSettled: Promise<void> = Promise.resolve()
   /** Every comparison this device was shown, oldest first. */
@@ -464,7 +473,7 @@ export class Device {
       timing: {
         syncTimeoutMs: 4_000,
         folderSettleMs: 300,
-        folderDecideMs: 2_000,
+        folderDecideMs: this.folderDecideMs,
         linkSettleMs: 150,
         linkAskMs: 500,
         sharedFilesClaimMs: 300,
@@ -475,7 +484,7 @@ export class Device {
       storeOptions: () => ({
         vaultId: openVault.vaultId,
         user,
-        excludeGlobs: [],
+        excludeGlobs: this.excludeGlobs,
         maxLoadedDocuments: this.maxLoaded,
         syncTimeoutMs: 4_000,
         writeDebounceMs: 150
@@ -569,7 +578,11 @@ export class Device {
         found: (questions, moves) => {
           this.moveQuestions.push(questions)
           this.movesSettled = (async () => {
-            for (const question of questions) {
+            for (const question of moves.folders) {
+              const answer = this.folderAnswer(question)
+              if (answer) this.folderOutcomes.push({ question, answer, ...(await moves.answerFolder(question, answer)) })
+            }
+            for (const question of moves.waiting) {
               const answer = this.moveAnswer(question)
               if (!answer) continue
               const outcome = await moves.answer(question, answer)
@@ -847,7 +860,8 @@ export class Device {
       root: PLUGIN_DIR,
       isExcluded: () => false,
       clockMarginMs: this.rollbackClockMarginMs,
-      lock: (folder) => this.lockForRollback(folder)
+      lock: (folder) => this.lockForRollback(folder),
+      movingFolders: (moves) => this.folders?.rolledBack(moves)
     })
   }
 
@@ -955,7 +969,7 @@ export class Device {
 
   private attachmentOptions(): ReturnType<SyncHost['attachmentOptions']> {
     return {
-      excludeGlobs: [],
+      excludeGlobs: this.excludeGlobs,
       downloadLimitBytes: this.downloadLimit,
       ...this.settle,
       rescanMs: 1_000,

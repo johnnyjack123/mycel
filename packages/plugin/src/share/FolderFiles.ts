@@ -1,11 +1,11 @@
 import { Notice } from '../notices.js'
-import { folderRoom, isCanvasPath, isFilePath, portablePathProblem, type AttachmentEntry, type FolderFile, type FolderWrite, type VaultFolder } from '@mycel/shared'
+import { changedAt, folderRoom, isCanvasPath, isFilePath, portablePathProblem, type AttachmentEntry, type FolderFile, type FolderWrite, type VaultFolder } from '@mycel/shared'
 import { deriveFileId, type Bytes } from '@mycel/shared/crypto'
 import type { ConnectApi } from '../account/api.js'
 import type { SharedBase } from '../sync/AttachmentIndex.js'
 import type { AttachmentStore } from '../sync/AttachmentStore.js'
 import type { FolderIndex } from '../sync/FolderIndex.js'
-import { numbered } from '../sync/renames.js'
+import { numbered, renameNames } from '../sync/renames.js'
 import { mergeBases, mergedCards, versionStep, versionsHeld } from './sharedVersion.js'
 import { log } from '../log.js'
 
@@ -31,7 +31,7 @@ export interface FolderFileKeys {
 /** What a folder's pass leaves alone for now (`reconcile`). */
 export interface FileWaits {
   pending(fileId: string): boolean
-  undecided(deletedAt: number): boolean
+  undecided(deletedAt: number, deciding?: boolean): boolean
 }
 
 function joinPath(mount: string, rel: string): string {
@@ -68,12 +68,14 @@ export class FolderFiles {
     private readonly attachments: AttachmentStore,
     private readonly api: ConnectApi,
     private readonly keys: FolderFileKeys,
-    /** Whether a path holds anything in this vault. */
-    private readonly taken: (path: string) => boolean,
+    /** Whether a path holds anything in this vault. `except`: the file's own path, when it is renamed by its case alone. */
+    private readonly taken: (path: string, except?: string) => boolean,
     /** Whether a file this vault let go of in a folder it only reads stays away. */
     private readonly declined: (folderId: string, file: string) => boolean,
     /** The folder's epoch as this device has it, for the ids of new files. */
-    private readonly folderEpoch: (folderId: string) => number
+    private readonly folderEpoch: (folderId: string) => number,
+    /** Several changes of the vault index as one. */
+    private readonly together: (act: () => void) => void
   ) {}
 
   get ready(): boolean {
@@ -118,12 +120,22 @@ export class FolderFiles {
   private async publishNow(folderId: string, fi: FolderIndex, fileId: string, rel: string, prev?: string, merged?: string): Promise<void> {
     const entry = this.attachments.entryOf(fileId)
     if (!entry || entry.deletedAt) return
+    const began = entry.folder?.id === folderId ? this.attachments.folderBase(folderId, entry.folder.file)?.hash : undefined
     const blob = await this.keys.blobId(entry.hash)
     await this.api.attachBlobs(folderRoom(folderId), { attach: [{ account: this.keys.accountId, vault: this.keys.vaultId, blob }] })
     const file = entry.folder?.id === folderId ? entry.folder.file : await this.nextFileId(folderId, fi, rel)
     // Another device of the account changed the file or agreed on another version while this waited: the next pass weighs
-    // that. Put in all the same, it went out as made from a version it never saw (audit 12, M1).
-    if (this.attachments.entryOf(fileId)?.hash !== entry.hash || this.attachments.unseen(fileId, this.attachments.folderBase(folderId, file))) return
+    // that. Put in all the same, it went out as made from a version it never saw (audit 12, M1). Not where the folder has
+    // it deleted: nobody's version is there to protect, no pass would weigh it otherwise, and it was held back for good,
+    // shown as synced (audit 13, L3) - unless what this vault agreed on moved on meanwhile, as in a shared note's files.
+    const stands = fi.file(file)
+    const live = stands !== undefined && !stands.deletedAt
+    const agreed = this.attachments.folderBase(folderId, file)
+    const movedOn = entry.folder?.id === folderId && agreed?.hash !== began
+    if (this.attachments.entryOf(fileId)?.hash !== entry.hash || movedOn || (live && this.attachments.unseen(fileId, agreed))) {
+      log.info(`${entry.path}: changed on another device while it was put into its folder; weighed again`)
+      return
+    }
     const listed: FolderFile = {
       path: rel,
       account: this.keys.accountId,
@@ -163,11 +175,13 @@ export class FolderFiles {
   }
 
   /** Every file of this vault's own inside a folder that is not in it yet - when the folder is first shared. */
-  async publishAll(folderId: string, fi: FolderIndex, mount: string, isExcluded: (path: string) => boolean): Promise<number> {
+  async publishAll(folderId: string, fi: FolderIndex, mount: string, stays: (entry: AttachmentEntry) => boolean): Promise<number> {
     if (!this.ready) return 0
     let published = 0
-    for (const { fileId, entry } of this.attachments.liveFiles()) {
-      if (!inside(entry.path, mount) || entry.folder || entry.via || isExcluded(entry.path)) continue
+    for (const { fileId } of this.attachments.liveFiles()) {
+      // As it is by now: deleted or taken out while the ones before it went in, it does not go along.
+      const entry = this.attachments.entryOf(fileId)
+      if (!entry || entry.deletedAt || !inside(entry.path, mount) || entry.folder || entry.via || stays(entry)) continue
       await this.publish(folderId, fi, fileId, entry.path.slice(mount.length + 1))
       published += 1
     }
@@ -187,14 +201,40 @@ export class FolderFiles {
     const mount = folder.path
     const write = !folder.owner || folder.role === 'write'
     const room = folderRoom(folderId)
-    for (const { fileId: file, entry: listed } of fi.allFiles()) {
-      try {
-        await this.reconcileOne(folderId, folder, fi, file, listed, { mount, write, room, waits })
-      } catch (error) {
-        log.warn(`${joinPath(mount, listed.path)}: following the folder's file failed`, error)
+    const all = fi.allFiles()
+    const step = async (which: typeof all): Promise<void> => {
+      for (const { fileId: file, entry: listed } of which) {
+        try {
+          await this.reconcileOne(folderId, folder, fi, file, listed, { mount, write, room, waits })
+        } catch (error) {
+          log.warn(`${joinPath(mount, listed.path)}: following the folder's file failed`, error)
+        }
       }
     }
+    await step(all.filter(({ entry }) => entry.deletedAt))
+    const live = all.filter(({ entry }) => !entry.deletedAt)
+    this.followNames(folderId, fi, mount, waits, live)
+    await step(live)
     if (!folder.owner && members) await this.adoptLeftovers(folderId, fi, members)
+  }
+
+  /** The files that go by another name in the folder by now, as its notes (`Folders.followNames`). */
+  private followNames(folderId: string, fi: FolderIndex, mount: string, waits: FileWaits, live: Array<{ fileId: string; entry: FolderFile }>): void {
+    const waiting = live.flatMap(({ fileId: file, entry: listed }) => {
+      const local = this.attachments.linked(folderId, file)
+      const base = this.attachments.folderBase(folderId, file)
+      if (!local || local.entry.deletedAt || listed.leftAt || !base || base.path === listed.path || waits.pending(local.fileId)) return []
+      if (!isFilePath(listed.path) || portablePathProblem(listed.path) !== null || (base.write && !fi.holds(base.write))) return []
+      if (this.declined(folderId, file) || local.entry.path !== joinPath(mount, base.path)) return []
+      const said = Math.max(listed.updatedAt, changedAt(local.entry.updatedAt, base.followed))
+      const follow = (): void => {
+        this.attachments.renameFromFolder(local.fileId, joinPath(mount, listed.path))
+        const at = this.attachments.entryOf(local.fileId)?.updatedAt
+        this.attachments.setFolderBase(folderId, file, { ...base, path: listed.path, ...(at === undefined ? {} : { followed: { at, said } }) })
+      }
+      return [{ from: local.entry.path, to: joinPath(mount, listed.path), follow }]
+    })
+    renameNames(waiting, this.taken, this.together)
   }
 
   private async reconcileOne(
@@ -233,7 +273,7 @@ export class FolderFiles {
       // another device of the account, whose index may arrive before the
       // folder's document does: it stays, for everyone from someone who may
       // write, as this vault's own otherwise.
-      const since = local.entry.updatedAt > listed.deletedAt
+      const since = changedAt(local.entry.updatedAt, base?.followed) > listed.deletedAt
       if (since && write) {
         if (changedHere) await this.publish(folderId, fi, local.fileId, base?.path ?? listed.path, listed.hash)
         else fi.reviveFile(file, base?.path ?? listed.path, this.keys.accountId)
@@ -250,14 +290,29 @@ export class FolderFiles {
     if (this.declined(folderId, file)) return
     // With the version the folder's replaced, as its writer said - what a canvas both changed is merged against -, and
     // when it is this vault's own, the version it replaced in turn, which a write lost later brings back (1.1.6).
-    const agreed = (): SharedBase => {
+    // `into`: this vault's version that came of merging the folder's into it.
+    // What this vault only did as the folder says: `following` names its file once it did (`Followed`).
+    const said = local && !local.entry.deletedAt ? Math.max(listed.updatedAt, changedAt(local.entry.updatedAt, base?.followed)) : listed.updatedAt
+    const did = (fileId: string): Pick<SharedBase, 'followed'> => {
+      const at = this.attachments.entryOf(fileId)?.updatedAt
+      return at === undefined ? {} : { followed: { at, said } }
+    }
+    // Another file of the folder has its place here: it follows once that one went (`followNames`).
+    const place = joinPath(mount, listed.path)
+    const isHeld = local?.entry.path !== place && this.attachments.fileAt(place)?.entry.folder?.id === folderId
+    const rel = base !== undefined && local?.entry.path === joinPath(mount, base.path) && isHeld ? base.path : listed.path
+    const agreed = (into?: string, following?: string): SharedBase => {
       const current = this.attachments.folderBase(folderId, file)
       const again = current?.hash === listed.hash
-      const agreed: SharedBase = { hash: listed.hash, path: listed.path }
+      const agreed: SharedBase = { hash: listed.hash, path: rel }
       if (again && current.prev !== undefined) agreed.prev = current.prev
       if (typeof listed.prev === 'string') agreed.parent = listed.prev
+      const merged = into ?? (again ? current.into : undefined)
+      if (merged !== undefined) agreed.into = merged
       const holds = versionsHeld(listed.prev, listed.holds, again ? current.holds : undefined).filter((held) => held !== listed.hash)
       if (holds.length > 0) agreed.holds = holds
+      if (following !== undefined) Object.assign(agreed, did(following))
+      else if (current?.followed) agreed.followed = current.followed
       return withWrite(agreed, fi.fileWrite(file))
     }
     if (!local) {
@@ -271,25 +326,20 @@ export class FolderFiles {
       }
       const path = this.freePlace(joinPath(mount, listed.path))
       const fileId = await this.attachments.deliverFromFolder(path, listed, room, { id: folderId, file })
-      if (fileId) this.attachments.setFolderBase(folderId, file, agreed())
+      if (fileId) this.attachments.setFolderBase(folderId, file, agreed(undefined, fileId))
       return
     }
     if (local.entry.deletedAt) {
       // Brought back in the folder - or a delete here never decided on. Its
       // own place, which its file may still hold, unless another took it.
-      if (waits.undecided(local.entry.deletedAt)) return
-      const place = joinPath(mount, listed.path)
+      if (waits.undecided(local.entry.deletedAt, local.entry.deciding)) return
       const own = local.entry.path === place && this.attachments.fileAt(place) === null
       this.attachments.reviveFromFolder(local.fileId, own ? place : this.freePlace(place))
+      if (base) this.attachments.setFolderBase(folderId, file, { ...base, ...did(local.fileId) })
       return
     }
-    // Where it lies: it follows the folder's renames while it lies where the folder had it.
-    const rel = base?.path ?? listed.path
-    if (listed.path !== rel && local.entry.path === joinPath(mount, rel) && !this.taken(joinPath(mount, listed.path))) {
-      this.attachments.renameFromFolder(local.fileId, joinPath(mount, listed.path))
-    }
     const now = this.attachments.entryOf(local.fileId) as AttachmentEntry
-    const agree = (): void => this.attachments.setFolderBase(folderId, file, agreed())
+    const agree = (into?: string): void => this.attachments.setFolderBase(folderId, file, agreed(into))
     const had = this.attachments.hadBefore(local.fileId, listed.hash) || (base?.holds ?? []).includes(listed.hash)
     const unseen = this.attachments.unseen(local.fileId, base)
     const next = versionStep(now.hash, base, listed, had, unseen !== null)
@@ -308,7 +358,7 @@ export class FolderFiles {
       case 'adopt':
         // Changed here after all, while this waited for the file: the next pass weighs that.
         if (!(await this.attachments.adopt(local.fileId, listed, room))) return
-        agree()
+        this.attachments.setFolderBase(folderId, file, agreed(undefined, local.fileId))
         return
       case 'publish':
         // A reader's change stays here; the next version meets it as a conflict.
@@ -325,7 +375,7 @@ export class FolderFiles {
         if (merged?.kind === 'moved') return
         if (merged?.kind === 'merged') {
           log.info(`${now.path}: merged ${write ? 'by a writer' : 'by a reader'} - ${versionsText(now.hash, base, listed, had)}`)
-          agree()
+          agree(merged.hash)
           if (write && merged.hash !== listed.hash) await this.publish(folderId, fi, local.fileId, listed.path, listed.hash, now.hash)
           if (merged.conflicts > 0) {
             new Notice(`${listed.path} was changed here and in the shared folder ${baseName(mount)}, and the changes are merged. ${mergedCards(merged.conflicts)}`, 12_000)

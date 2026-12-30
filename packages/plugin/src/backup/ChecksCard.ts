@@ -3,6 +3,7 @@ import {
   CHECK_PERCENTS,
   checkParts,
   checkPercent,
+  unsound,
   type BackupChecksStatus,
   type BackupTaskSetting,
   type CheckOutcome,
@@ -66,6 +67,14 @@ export function checkRows(checks: BackupChecksStatus | undefined, task: BackupTa
         : 'Not yet - once a week, a part at a time.',
       failed: repository.data?.ok === false
     })
+    // Kept so for good, the disk fills: a pack that stays damaged is the operator's to repair (audit 13).
+    if (task.keep && unsound(repository)) {
+      rows.push({
+        name: 'Older backups',
+        desc: 'All kept, whatever the retention says, until the check that failed passes: which of them still reads is not known. When it keeps failing, "When a check fails" in the backup server\'s guide says how to repair the repository.',
+        failed: true
+      })
+    }
   }
   if (task.decrypted && checks.copy) {
     const { written, levelAt, read } = checks.copy

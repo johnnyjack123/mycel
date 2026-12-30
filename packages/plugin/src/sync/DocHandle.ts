@@ -116,6 +116,7 @@ interface SavedCursor {
   lastSeq: number
   lastHash?: string | null
   lastContent?: string | null
+  snapshotEpoch?: number
   held?: boolean
   syncedAt?: number
   epoch: number
@@ -154,6 +155,7 @@ export class LocalCursor implements RoomCursor {
   lastSeq = 0
   lastHash: string | null = null
   lastContent: string | null = null
+  snapshotEpoch: number | undefined = undefined
   held = false
   syncedAt = 0
   epoch = 0
@@ -184,6 +186,7 @@ export class LocalCursor implements RoomCursor {
         cursor.lastSeq = saved.lastSeq ?? 0
         cursor.lastHash = saved.lastHash ?? null
         cursor.lastContent = saved.lastContent ?? null
+        cursor.snapshotEpoch = saved.snapshotEpoch
         cursor.held = saved.held ?? false
         cursor.syncedAt = saved.syncedAt ?? 0
         cursor.epoch = saved.epoch ?? 0
@@ -323,6 +326,7 @@ export class LocalCursor implements RoomCursor {
       lastSeq: this.lastSeq,
       lastHash: this.lastHash,
       lastContent: this.lastContent,
+      ...(this.snapshotEpoch === undefined ? {} : { snapshotEpoch: this.snapshotEpoch }),
       held: this.held,
       syncedAt: this.syncedAt,
       epoch: this.epoch,
@@ -467,6 +471,15 @@ export class DocHandle {
   }
 
   /** The last frame of the server's log this copy has applied. */
+  /**
+   * The note as it is now, with the place in the server's log it reaches: read at once, nothing awaited between the two.
+   * The place read after the state was encrypted counted a change that had come in meanwhile and was not in it, and
+   * whoever started from there never got it, nor anything built on it (audit 17).
+   */
+  startingState(): { uptoSeq: number; update: Uint8Array } {
+    return { uptoSeq: this.lastSeq, update: Y.encodeStateAsUpdate(this.doc) }
+  }
+
   get lastSeq(): number {
     return this.cursor?.lastSeq ?? 0
   }

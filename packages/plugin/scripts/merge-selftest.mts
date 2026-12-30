@@ -1912,6 +1912,10 @@ async function rejects(task: () => Promise<unknown>): Promise<boolean> {
       one.index.unseen(file, { hash: notSeen, prev: 'v0' }) && !one.index.unseen(file, { hash: seen, prev: 'v0' }) && !one.index.unseen(file, { hash: 'v0' }),
       `${path}: an entry made from the version before the one a share's base names never saw that one`
     )
+    check(
+      !one.index.unseen(file, { hash: notSeen, prev: 'v0', into: seen }) && one.index.unseen(file, { hash: notSeen, prev: 'v0', into: 'another' }),
+      `${path}: one that merging the base's into it left as it was has seen it - another version's merge says nothing of this one`
+    )
     check(!one.index.unseen(file, { hash: notSeen }) && !one.index.unseen(file, { hash: notSeen, prev: 'gone' }), `${path}: without a trace of where the base's version came from, nothing is said of it`)
   }
 

@@ -62,6 +62,17 @@ export function portablePathProblem(path: unknown): string | null {
   return null
 }
 
+/** `path` under a name every system takes, for a copy of it: what `portablePathProblem` names goes, the folders stay. */
+export function portableName(path: string): string {
+  return path
+    .split('/')
+    .map((segment) => {
+      const plain = segment.replace(/[<>:"|?*]/g, '_').replace(/[. ]$/, '_')
+      return portablePathProblem(plain) === 'a name Windows keeps for a device' ? `_${plain}` : plain
+    })
+    .join('/')
+}
+
 /**
  * A path as Windows, macOS and most phones take it: by its letters regardless of case, and composed alike - `plan.md`
  * is `Plan.md` there, and `é` one letter or two the same name. Two paths with one key are one file on such a device.

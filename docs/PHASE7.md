@@ -274,7 +274,9 @@ folderKey[f] ── HKDF "ids"                 ──► the key new notes and f
   (`share-removed`, the existing end of a share) and drops `folder`. The folder entry gets
   `leftAt` - a tombstone would make the others delete it. A notice: "'X' is no longer in
   the shared folder; B and C keep their copy." Moving it back in is a move in (E2.1),
-  and the others then have it twice: their fork and the note.
+  and the others then have it twice: their fork and the note. (Until 1.1.21 it was not:
+  put back, the note was neither asked about nor shared, and nobody whose share of a note had
+  ended once ever got it again - someone given a folder a second time had an empty one.)
 - **A member moves a note out of the mount:** nothing changes for anyone else; for them
   the note lies elsewhere and no longer follows renames. A writer moving it back in
   renames it inside the folder.
@@ -335,6 +337,9 @@ folderKey[f] ── HKDF "ids"                 ──► the key new notes and f
 
 - **With C:** sharing it works as now. While it is in the folder its keys come from the
   folder's, sealed to C one by one; a revoke in the folder carries C's new key (above).
+  C's vault can never have the note in that folder, so C writes under the key sealed to them,
+  whatever folder the server names (1.1.23: until then nothing C wrote left their device) - and
+  whatever C's own index says of a folder, once the key sealed is another than the folder's (1.1.24).
 - **With B, who is in the folder too:** B's vault has the note once, where B had it; the
   mirror finds it outside the mount and leaves it there, as in E2.3. The server gives B the
   higher role; ending one share keeps the other; B forks only once neither is left. The
@@ -392,7 +397,10 @@ folderKey[f] ── HKDF "ids"                 ──► the key new notes and f
   folder. `packages/backup` reads folder keys and ties.
 - **Rolling back:** one's own folder goes back for everyone, as one's own shared notes do;
   someone else's stays. A rollback that would move a note out of one's shared folder ends
-  its share as a move by hand would, and the plan says so before it runs.
+  its share as a move by hand would, and the plan says so before it runs. The folder itself
+  goes back as one, its record before its notes, and stays shared (1.1.15; before, its notes
+  went one by one, and every share in it ended) - to where it was shared then, and only when
+  nothing else lies there by now (1.1.16). Otherwise it stays, and its notes leave it.
 - **Presence:** every note of a shared folder is `shared`; carets as in a shared note.
 - **Exclusions:** the owner's decide what is in the folder. A member's keep a note of it out
   of their vault only - not pulled, like any excluded note.
@@ -568,4 +576,10 @@ decision:
   note while the share took it in.
 - A delete another device of the account made in a folder is left to that device for
   half a minute before it counts as never decided on (the crash case of invariant 29):
-  its decision travels a moment behind the delete itself.
+  its decision travels a moment behind the delete itself. Since 1.1.21 what waits to be
+  weighed is kept in the device's `to-weigh.json`, so Obsidian closed within those two
+  seconds weighs it at the next start; the entry says so meanwhile (`deciding`), and the
+  other devices then leave it to that device for a day.
+- What is new at a place that is being given up is told the folder after what gives it up,
+  and names passed on - a chain, a swap - are followed together (1.1.21): one by one, a
+  note stayed `Plan 2.md` for everyone else for good.

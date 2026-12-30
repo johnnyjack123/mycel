@@ -32,6 +32,7 @@ import { DocStore, type DocStoreOptions } from './sync/DocStore.js'
 import { EMPTY_CHECK_MS, EmptyReads } from './sync/EmptyReads.js'
 import type { HistoryStore } from './sync/History.js'
 import { Joining, type JoinHost } from './sync/Joining.js'
+import { FolderCase } from './sync/folderCase.js'
 import { Moves, type MovesHost } from './sync/Moves.js'
 import { Recovery, type RecoveryChoice } from './sync/Recovery.js'
 import { ReviewStore, type Review } from './sync/Reviews.js'
@@ -417,6 +418,7 @@ export class SyncSession {
         },
         revokeFolderLink: (folderId, linkId) => folders.revokeLink(folderId, linkId),
         approveFiles: (docId) => this.sharedFiles?.approve(docId),
+        letFilesGo: () => this.sharedFiles?.letGo(),
         claimLinks: async (docId) => this.linkClaims?.claimAll(docId),
         marked: (event) => accountSettings.addEvent(event),
         ownerVaultNews: (rooms) => host.ownerVaultNews?.(rooms),
@@ -491,7 +493,10 @@ export class SyncSession {
       leaving: (path) => this.leave(path),
       marked: (event) => accountSettings.addEvent(event)
     })
-    this.moves = new Moves({ app, index, attachmentIndex, store, attachments, state, host: host.moves ?? null })
+    this.moves = new Moves({ app, index, attachmentIndex, store, attachments, state, folders: this.folders, host: host.moves ?? null })
+    const folderCase = new FolderCase(app, index, attachmentIndex, state)
+    store.setFolderCase(folderCase)
+    attachments.setFolderCase(folderCase)
 
     // Editors bind as soon as the index is there, not after the whole vault
     // has been scanned: an open note is settled on its own, first.
@@ -666,17 +671,27 @@ export class SyncSession {
 
   // Both stores hear every event of the vault; each takes the files that are its own.
 
+  /** An event being carried out: a file gone while it is read is an ordinary thing, and nobody waits for the answer. */
+  private hear(path: string, carried: Promise<unknown> | undefined): void {
+    carried?.catch((error: unknown) => {
+      if (this.host.app.vault.getAbstractFileByPath(path) === null) log.info(`${path}: gone while it was looked at`)
+      else log.error(`${path}: carrying out a change of it failed`, error)
+    })
+  }
+
   modified(file: TAbstractFile): void {
     if (!(file instanceof TFile)) return
-    void this.store?.onModify(file)
+    this.hear(file.path, this.store?.onModify(file))
     this.attachments?.onModify(file)
   }
 
   created(file: TAbstractFile): void {
+    if (file instanceof TFolder) this.folders?.onFolderMade(file.path)
     if (!(file instanceof TFile)) return
     // Its event is carried out: never taken for where a note went unseen (`Moves`). A change of a file is no such sign.
     this.moves?.saw(file.path)
-    void this.store?.onCreate(file)
+    if (this.moves?.made(file)) return
+    this.hear(file.path, this.store?.onCreate(file))
     this.attachments?.onCreate(file)
   }
 
@@ -685,11 +700,13 @@ export class SyncSession {
     if (file instanceof TFile) {
       // Only this vault had it, and the person chose the server's state: no delete for anyone.
       if (this.left(file.path)) return
-      void this.store?.onDelete(file.path)
-      void this.attachments?.onDelete(file.path)
+      this.moves?.gone(file.path)
+      this.hear(file.path, this.store?.onDelete(file.path))
+      this.hear(file.path, this.attachments?.onDelete(file.path))
     } else if (file instanceof TFolder) {
-      void this.store?.onDeleteFolder(file.path)
-      void this.attachments?.onDeleteFolder(file.path)
+      this.moves?.gone(file.path)
+      this.hear(file.path, this.store?.onDeleteFolder(file.path))
+      this.hear(file.path, this.attachments?.onDeleteFolder(file.path))
       this.folders?.onFolderDeleted(file.path)
     }
   }
@@ -702,9 +719,9 @@ export class SyncSession {
       this.folders?.onFolderRenamed(oldPath, file.path)
       return
     }
-    if (!(file instanceof TFile)) return
-    void this.store?.onRename(file, oldPath)
-    void this.attachments?.onRename(file, oldPath)
+    if (!(file instanceof TFile) || this.moves?.renamed(file, oldPath)) return
+    this.hear(file.path, this.store?.onRename(file, oldPath))
+    this.hear(file.path, this.attachments?.onRename(file, oldPath))
   }
 
   /** Obsidian read a note's links anew: a shared note's files may go along or stay. */
@@ -792,6 +809,7 @@ export class SyncSession {
       this.indexTimer = null
       const store = this.store
       if (!store) return
+      this.moves?.tidy()
       // New notes may have arrived, and a share may have started or ended.
       void store.applyRemoteIndexChanges().then(() => this.host.indexApplied())
       void this.attachments?.applyRemoteChanges()
@@ -807,6 +825,7 @@ export class SyncSession {
     this.closed = true
     this.joining?.stop()
     this.joining = null
+    this.moves?.stop()
     this.moves = null
     for (const timer of this.leaving.values()) window.clearTimeout(timer)
     this.leaving.clear()

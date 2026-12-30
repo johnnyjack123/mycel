@@ -8,6 +8,169 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.24** (2026-12-30, branch `fix/audit-22`) - **The twenty-second audit's medium findings, fixed** (`docs/AUDIT22.md`: five
+  medium, five low; the last round before 1.2.0, of two questions).
+  - **What is written in an excluded folder stays there.** A note still shared, moved into the archive and written on there, sent that
+    text to its people with the next change from elsewhere, or with every keystroke in an editor left open; a picture or canvas did
+    the same (M1). A copy written in is neither sent nor written over until it is moved out, and merged then.
+  - **A private note is never folded into a shared one of its name** (M2): lying where an own shared note came to lie, it was taken for
+    that one, and its text went to everyone in it. It is a note of its own beside it now, `(own copy)`; so is a picture.
+  - **A private folder where an archived shared one had lain** became the shared one when it was moved out (M3).
+  - **"The server lost its data" was asked where it did not** (M4): sharing a note with a second person makes its starting point anew
+    at the same place in the log, and the first person's device took that for another log.
+  - **A note that had left a shared folder,** given to someone on its own, was written under the folder's key where a malicious server
+    said so (M5). The key its owner sealed decides now.
+  - **Checked by** the audit's scripts (`test:audit22`, each with a finding failing on 1.1.23) and one written with the fixes.
+- **1.1.23** (2026-12-30, branch `fix/audit-21`) - **The twenty-first audit's findings, fixed** (`docs/AUDIT21.md`: two medium, four
+  low, and three of the five older ones it came across).
+  - **What lies in an excluded folder is each device's own.** Deleted there, a note or picture went to the trash on every device; so did
+    the one another device had archived under the name of something this one had there. A delete in an excluded folder is this device's
+    alone now, a name taken there gets a second one, and only a move out of it is told (M1, M2; `docs/PHASE4.md`).
+  - **A note of a shared folder given to someone on its own:** what they wrote never left their device (O1, since 0.9.9). It is written
+    under the key its owner sealed for them, and never under a folder's the server names.
+  - **A folder given again** to someone with two devices on left its notes as `A 2.md` (L1); **a picture made in a shared folder** that
+    was renamed at once, or made with no network, was asked about as if moved in (L2, O3), and one its owner took out, at every start
+    (O2); **one brought back from the trash** after its share had ended was still the share's (L4).
+  - **A private note renamed to a place asked about** was mixed with the one missing there after a restart (L3).
+  - **Checked by** the audit's scripts (`test:audit21`, each with a finding failing on 1.1.22) and two written with the fixes, one with
+    a server that lies about a note's folder.
+- **1.1.22** (2026-12-30, branch `fix/audit-20`) - **The twentieth audit's findings, fixed** (`docs/AUDIT20.md`: four medium, two
+  low; it read the fixes of 1.1.21, which never reached `main` without these).
+  - **A picture moved into an excluded folder** stayed where it was on the other devices, and deleting that leftover threw the
+    archived one away (M3, new in 1.1.21). It goes to the excluded folder everywhere now, as a note does.
+  - **A new note in a shared folder never reached anyone** when it was made at a name just given up and the folder was renamed within
+    two seconds (M4, new in 1.1.21); its cloud said synced. A note its folder never heard of is told by the next pass, whatever came
+    in between.
+  - **While the window asks where something is:** an empty note made in a private folder of the shared one's old name had the folder
+    shared there again, with everything private in it (M1). It takes more than half of the folder now, by texts no other note has. And
+    a note another device put at the place of one asked about was taken for that one, whose text it replaced everywhere (M2).
+  - **A file that cannot be deleted while there is no network** was read again every 50 ms (L1), and a note put at a place asked about
+    was "most likely deleted" after a restart (L2).
+  - **Checked by** the audit's scripts (`test:audit20`, each with a finding failing on 1.1.21) and one written with the fixes.
+- **1.1.21** (2026-12-30, branch `fix/audit-19`) - **The nineteenth audit's findings, fixed** (`docs/AUDIT19.md`: five medium, five
+  low; it read the fixes of 1.1.18 to 1.1.20). None came with those; most are as old as 1.1.1.
+  - **A file another program has open could not be deleted, and then took the place of the one that has its name now** (M3): the old
+    report, open in a PDF reader on Windows, replaced the new one on every device. It stays what it was until it can be deleted, a
+    notice says so after a while, and the new one comes then.
+  - **A note opened just as another one took its place** got the text of the deleted one, on every device (M4).
+  - **Moved and changed at once on one device**, a folder with many notes kept old texts on another, and the cloud said synced (M5).
+  - **While the window asks where a shared folder is,** a private file made anew at its old place went to the folder's people (M1);
+    so did one of the same name when the shared folder had been thrown away and a private one had its name (M2). Whatever comes to lie
+    there waits for the answer now, and a notice says so.
+  - **In a shared folder:** a file deleted and made anew within two seconds was `Plan 2.md` for everyone else for good (L2), and so
+    were names passed on from one note to another; Obsidian closed within two seconds of a delete or a rename undid the one and lost
+    the other (L3); a note thrown away while its folder was being shared kept the folder from being shared without history (L5) - a
+    folder in that state heals by itself.
+  - **A note thrown away right after another at its name** came back (L1), and a copy put in the original's place left a file behind (L4).
+  - **Shared a second time:** someone taken out of a shared folder and given it again got an empty one, for good. The same for a note
+    its owner took out of the folder and put back, or moved into another folder the same person is in. They come in again now, beside
+    the copies kept.
+  - **A picture or PDF kept from a share that was over** stayed tied to it: what the person changed in it went to everyone once the
+    folder or note was shared with them again. And a folder its owner stopped sharing went out without its files when shared anew.
+  - **Checked by** the audit's scripts (`test:audit19`, each with a finding failing on 1.1.20) and four written with the fixes, one of
+    them after a red run in CI, on a computer slower than the one they were written on.
+- **1.1.20** (2026-12-30, branch `fix/audit-18`) - **The eighteenth audit's findings, fixed** (`docs/AUDIT18.md`: six medium, three
+  low; it read the fixes of 1.1.18), **and what turned up while fixing them.** Most are as old as 1.1.1.
+  - **A note deleted and another put in its place** - a new `README.md` for the old one, the next "Untitled" - came out wrong on a
+    device that was away: the deleted text was merged into the new note, everywhere, or took the place of a note moved there.
+  - **A change could be missing on one device for good** (M1), with everything its writer wrote after it, when the server did not
+    answer for a moment just as access to a note or folder had changed, and something was typed meanwhile.
+  - **A folder or note renamed by its letters' case alone while Obsidian was closed** (`Notes` to `notes`) became two that never
+    met (M2). It is followed as any rename now, on every device.
+  - **A picture or canvas renamed, or moved with its folder, and then changed** lost the version before from its history, and the
+    server its content (M3).
+  - **A folder that took a shared one's old name while Obsidian was closed** sent its `README.md` to the shared folder's people (M4).
+    The window asks where the shared folder is now, before anything is sent.
+  - **A note taken out of a shared folder while someone renamed the rest** took the share along to where it went (M6).
+  - **The window about a shared folder:** both questions about two folders are there again after a restart (M5); private things in
+    the place chosen are asked about, and no longer go out when the folder is shared with one more person (L1); a "Deleted" that failed
+    leaves nothing behind (L2); a share that ends or a rename meanwhile is followed while the window is open (L3).
+  - **Waiting for the next change, or a restart, with a slow server or device:** a new note whose server answered later than five
+    seconds stayed where it was made; a note renamed and written in at once kept its old text elsewhere; a link to a note the others
+    lack was not asked about.
+  - **Checked by** the audit's scripts (`test:audit18`, each failing on 1.1.18) and three written with the fixes.
+- **1.1.19** (2026-12-30, branch `fix/audit-18`) - **A note or file deleted in a shared folder came back when someone's device was
+  just taking it over.** Taken over, or renamed because the folder said so, it was recorded as changed at that moment; a delete made
+  a little earlier and still on its way was then older than the "change", and that device brought it back for everyone. As old as
+  shared folders. What a vault records doing as the folder says now carries when the change it followed was made (`Followed`,
+  `changedAt`), and only that is weighed. 1.1.18 itself was never published: its CI run failed on this - the last scene of
+  `test:audit17` on a slow machine -, and it was merged into `main` all the same, by mistake.
+  - **Checked by** `test:folders` ("taken over": three of its checks fail on 1.1.17) and that scene, four at once on one core.
+  - CI runs the audits' scripts four at once, in two of six groups: 8 minutes instead of 18.
+- **1.1.18** (2026-12-30, branch `fix/audit-17`) - **The seventeenth audit's findings, fixed** (`docs/AUDIT17.md`: four medium, four
+  low; it read the fixes of 1.1.17). All of them are as old as 1.1.1.
+  - **Someone a note or folder is shared with, without its history or through a link, could miss a change for good** (M4), and
+    everything built on it, when another device sent it in the moment of sharing - for a folder, Mycel itself did. Nothing said
+    so. **A share made before that lacks something is not mended by this version:** end it and share anew.
+  - **A shared folder gone from its place while Obsidian was closed is asked about once, as a whole** (the user's decision,
+    `docs/MOVES.md`, M9): where it is now, put back, deleted, brought back, or each note by itself. Until 1.1.17 that was
+    concluded from the answers about its notes, and in some orders every note left its share (M1), the whole share ended (M2),
+    or two shared folders became one (M3).
+  - **A member is asked too** when their copy of a shared folder moved (L3), and a picture in someone else's folder no longer
+    offers *Deleted*, which left the whole folder.
+  - **A note deleted in a folder shared a moment ago came back on every device** (L4). A folder's first change also reaches the
+    account's other devices at once now, not up to five seconds later.
+  - **Checked by** the audit's scripts (`test:audit17`, each failing on 1.1.17) and new checks in `test:moves` ("shared folder")
+    and `test:sync` (the folder's card).
+- **1.1.17** (2026-12-29, branch `fix/audit-16`) - **The sixteenth audit's findings, fixed** (`docs/AUDIT16.md`: three medium, two
+  low; it read the fixes of 1.1.16). All concern when a shared folder counts as moved or deleted. No text was lost by any of them.
+  - **A private folder begun in the empty one a shared folder left behind** was marked as shared there, and renamed it was the shared
+    one (M1, new in 1.1.16). Such a folder is the vault's own now, and a notice says so with the first note made in it.
+  - **One note deleted while Obsidian was closed could end the share of its whole folder** (M2, since 1.0.7), when the folder had
+    moved meanwhile. Only a folder of which nothing is left on the device counts as deleted.
+  - **A private folder the notes of a shared one were put into** no longer becomes the shared one when its own notes were written
+    while Obsidian was closed, or the vault had just been connected (M3).
+  - **A shared folder renamed while Obsidian was closed** is followed again (L1): a note made in it before the question was answered,
+    or an old name kept on the device, stopped that in 1.1.16. The answers about its notes are weighed together, not one by one.
+  - **Two shared folders in one place after a rollback** (L2), when one of them had to keep its name.
+  - **Two notices more:** a shared folder deleted here is no longer shared; and one whose notes went where nothing says it moved
+    too, with how to make that the shared folder.
+  - **Checked by** the audit's scripts (`test:audit16`, each failing on 1.1.16) and new checks in `test:folders`.
+- **1.1.16** (2026-12-29, branch `fix/audit-15`) - **The fifteenth audit's findings, fixed** (`docs/AUDIT15.md`: four medium, two
+  low; it read the fixes of 1.1.15). **1.1.15 could make a private folder a shared one** (M2, M3): it told where a shared folder
+  lies by where its notes are, and new notes in that folder then reached the others unasked. No text was lost by any of them.
+  - **Each device remembers where a shared folder lies on it**, and nothing is concluded from its notes any more (M1, M2). One note
+    of a folder this device cannot name (`Team?`), kept in `Inbox`, says nothing about `Inbox`; deleted, moved or renamed with
+    it, the share of the folder goes on.
+  - **A rollback moves a shared folder only to where it was shared then**, and never onto something else that lies there now (M3).
+    Otherwise it stays, and the window names beforehand which notes leave it. Back to before it was shared, its notes leave it.
+  - **Rolled back to a name this device cannot give** (M4), a shared folder keeps its name, its notes and its shares.
+  - A moved file another program holds for itself alone no longer ends a moment of the Time Machine (L1). All notes of a shared
+    folder put into its own subfolder no longer move the share there (L2).
+  - **Found besides:** a shared folder's notes put into a private folder and the empty one deleted at once made the private one
+    the shared one. In every version since 0.8.
+  - **Found besides:** a shared canvas could stop going out, without a word, and stay so (since 1.1.13): when what this vault had
+    held everything of someone else's version already, merging the two changed nothing, and the merge was taken for one that had
+    never seen the other. Every later change on that canvas stayed in this vault with it, in a shared folder or note alike.
+  - **Checked by** the audit's scripts (`test:audit15`, each failing on 1.1.15) and new checks in `test:folders`, `test:vault`,
+    `test:merge` and `test:rollback`.
+- **1.1.15** (2026-12-29, branch `fix/audit-14`) - **The fourteenth audit's findings, fixed** (`docs/AUDIT14.md`: three medium, three
+  low; it read the fixes of 1.1.14). Most concern names one device gives and another cannot (`Team?` on Windows and Android).
+  - **A shared folder with such a name**, renamed on the device that kept its old one, was not recognised as moving, and the share
+    of its notes ended (M1, new in 1.1.14). Found besides: one note deleted in it there ended the share of the whole folder.
+  - **Rolling back a shared folder's rename ended the share of every note in it** (M2, since 0.9.12, with any name). The folder
+    goes back as one now and stays shared, and the window says before it runs which notes leave a shared folder.
+  - **Two notes could be mixed** (M3, new in 1.1.13): named so a second time after it was renamed or deleted on the other device,
+    a note was looked for at its old place, where another one lay by then, and in one order took that one's text.
+  - **A file another program holds open** (L1) no longer stops the Time Machine, nor leaves the rest in the past at *Now*. It is named.
+  - ***Undo…*, the marks and *Restore this version*** (L2) work for notes and folders under a name of their own on the device.
+  - **A note made in such a folder** (L3) is not shared until the folder has a name every device can give; a notice says so.
+  - **Checked by** the audit's scripts (`test:audit14`, each failing on 1.1.14) and new checks in `test:folders` ("kept
+    folder", 12 of 18 failing on 1.1.14, nothing else) and `test:rollback` ("folder").
+- **1.1.14** (2026-12-29, branch `fix/audit-13`) - **The thirteenth audit's findings, fixed** (`docs/AUDIT13.md`: one medium, three
+  low; it read the fixes of 1.1.13). No text or file was lost by any of them. Three concern names one device gives and another cannot
+  (`What now?.md` on Windows and Android), where the note keeps its old name.
+  - **A shared folder moved on such a device** (M1) stayed shared at its old place when Obsidian did not name the folder among
+    what moved: new notes no longer arrived on either side, and with the next move the share of every note in it ended.
+  - **Such a note or file became two** (L1): a picture in a shared folder that moved, someone's note whose share ended, one
+    moved while Obsidian was closed. Moved or deleted then, it is found, and comes back under the name it has there.
+  - **The Time Machine and a rollback failed there for the whole vault** (L2). The past is shown in the note's own file now,
+    and a file that cannot be written is marked in the overview while the rest goes on - whatever the reason.
+  - **A shared folder's file could be held back for good**, shown as synced (L3): changed on one device of the one who shares
+    it, after someone else had changed and deleted it. Only in 1.1.13.
+  - Several such names bring one notice, not one each. The *Checks* card in *Backups* says that no older backup is let go of
+    while a check fails, and `docs/BACKUP.md` how a damaged repository is repaired.
+  - **Checked by** the audit's scripts (`test:audit13`, each failing on 1.1.13) and new checks in `test:moves`.
 - **1.1.13** (2026-12-29, branch `fix/audit-12`) - **The twelfth audit's findings, fixed** (`docs/AUDIT12.md`: one high, three
   medium, five low; the audit before 1.2.0).
   - **A canvas drawn on by two devices could lose a card** (H1): one that arrived while the other device wrote its merge into the

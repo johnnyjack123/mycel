@@ -4,7 +4,8 @@
 //
 //   PORT=1235 MYCEL_REGISTRATION=open MYCEL_DATA_DIR=<scratch> npm run start:server
 //   npm run test:folders -- ws://localhost:1235
-import { canvasCard, canvasCards, canvasFile, canvasSays, check, delay, Device, eventually, failures, holdPushes, slowed, useServer } from './harness.mjs'
+import { canvasCard, canvasCards, canvasFile, canvasSays, check, delay, Device, eventually, failures, holdPushes, PLUGIN_DIR, slowed, useServer } from './harness.mjs'
+import type { FolderIndex } from '../src/sync/FolderIndex.js'
 
 // Imported after the harness set up the DOM.
 const { Notice } = await import('obsidian')
@@ -471,6 +472,22 @@ try {
       'and still nobody has a second file',
       { olga: O1.vault.attachmentPaths(), pia: P1.vault.attachmentPaths(), quinn: Q.vault.attachmentPaths() }
     )
+
+    // Pia's version holds everything of Olga's already when it meets it, so the merge is Pia's own again. Not recorded as
+    // having seen Olga's, it went out never, and nor did anything Pia added to it later (1.1.13 to 1.1.15).
+    await P2.shutdown()
+    await P1.shutdown()
+    const level4 = canvasCards(O1.vault.bytes(OWNER))
+    const fourth = canvasCard('o4', 'Olga fourth', 2700)
+    await O1.vault.userWriteBinary(OWNER, canvasFile([...level4, fourth]))
+    await delay(1_500)
+    P1.vault.offlineWriteBinary(MEMBER, canvasFile([...level4, canvasCard('p3', 'Pia third', 3000), fourth]))
+    check(await P1.boot(), "a writer's device comes back with a canvas that holds the owner's new card already, and one more")
+    check(await eventually(() => canvasSays(O1.vault.bytes(OWNER)).includes('p3:Pia third'), 15_000), 'what it adds reaches the owner', canvasSays(O1.vault.bytes(OWNER)))
+    await P1.vault.userWriteBinary(MEMBER, canvasFile([...canvasCards(P1.vault.bytes(MEMBER)), canvasCard('p4', 'Pia fourth', 3300)]))
+    check(await eventually(() => canvasSays(O1.vault.bytes(OWNER)).includes('p4:Pia fourth'), 15_000), 'and so does the next change', canvasSays(O1.vault.bytes(OWNER)))
+    check(await P2.boot(), "the writer's other device comes back")
+    check(await eventually(() => same(P2.vault.bytes(MEMBER), O1.vault.bytes(OWNER)), 15_000), 'and has the same canvas')
   }
 
   // --- the folder renamed by its owner --------------------------------------------------
@@ -539,17 +556,27 @@ try {
   check(O1.vault.text('Projects/Y/Sub/Deep.md') === 'deep\n' && P1.vault.text('Shared/X/Sub/Deep.md') === 'deep\n', "a reader's delete is theirs alone")
   check(!Q.vault.text('Shared/X/Sub/Deep.md'), 'and the note stays away for them')
 
-  // A delete the device never got to weigh - it stopped first - is undone, not
-  // taken for everyone: the note comes back.
+  // A delete the device stopped before weighing is weighed once it runs again (1.1.21): kept in its state folder meanwhile.
   await P1.vault.trash(P1.vault.file('Shared/X/AfterRename.md'))
   await P1.shutdown()
+  await delay(3_000)
+  check(O1.vault.text('Projects/Y/AfterRename.md') === 'still shared\n', 'a delete the device stopped before weighing reached nobody yet')
   check(await P1.boot(), "the writer's device starts again")
-  check(
-    await eventually(() => P1.vault.text('Shared/X/AfterRename.md') === 'still shared\n'),
-    'a delete never decided on comes back',
-    P1.vault.paths()
-  )
-  check(O1.vault.text('Projects/Y/AfterRename.md') === 'still shared\n', 'and never reached anyone')
+  check(await eventually(() => O1.vault.text('Projects/Y/AfterRename.md') === undefined), 'and then it is one for everyone', O1.vault.paths())
+  check(!P1.vault.text('Shared/X/AfterRename.md'), 'the note staying away here too')
+
+  // One that is never weighed - what the device kept is gone too, as after a reset - is undone: the note comes back.
+  await O1.vault.userCreate('Projects/Y/Unweighed.md', 'still shared\n')
+  check(await eventually(() => P1.vault.text('Shared/X/Unweighed.md') === 'still shared\n'), 'another note reaches the writer')
+  await P1.vault.trash(P1.vault.file('Shared/X/Unweighed.md'))
+  const unweighed = () => P1.index?.deleted().find(({ entry }) => entry.path === 'Shared/X/Unweighed.md')
+  check(await eventually(() => unweighed()?.entry.deciding === true), 'deleted, it says it is still to be weighed', unweighed())
+  P1.index?.setDeciding(unweighed()?.docId ?? '', false)
+  await P1.shutdown()
+  await P1.vault.adapter.write(`${PLUGIN_DIR}/to-weigh.json`, 'null')
+  check(await P1.boot(), "the writer's device starts once more")
+  check(await eventually(() => P1.vault.text('Shared/X/Unweighed.md') === 'still shared\n'), 'a delete never decided on comes back', P1.vault.paths())
+  check(O1.vault.text('Projects/Y/Unweighed.md') === 'still shared\n', 'and never reached anyone')
 
   // --- moving in and out ---------------------------------------------------------------------
   // Every device of the owner asks; this one leaves the window open until the other answered.
@@ -866,6 +893,179 @@ try {
     check(asked().join() === askedBefore, 'and no device takes the server for one that lost data', { before: askedBefore, after: asked() })
     await O1.vault.userWrite('Team/A.md', 'note a\nagain\n')
     check(await eventually(() => P1.vault.text('Shared/Team/A.md') === 'note a\nagain\n'), 'what the owner writes reaches them again')
+  }
+
+  // --- a shared folder with a name one computer cannot give ---------------------------------------
+  // It keeps the name it had there (`KeptNames`), and what happens to it there is the shared folder's all the same
+  // (audit 14, M1 and L3).
+  {
+    const stamp = Date.now().toString(36)
+    const mac = new Device(`olga-kept${stamp}`, true, { 'Team/Hub.md': 'hub\n', 'Team/Log.md': 'log\n', 'Team/Old.md': 'old\n', 'Inbox/Idea.md': 'idea\n', 'Inbox/Mine.md': 'mine\n' })
+    const windows = new Device(`olga-kept${stamp}`, false)
+    const piaMac = new Device(`pia-kept${stamp}`, true)
+    const piaWindows = new Device(`pia-kept${stamp}`, false)
+    devices.push(mac, windows, piaMac, piaWindows)
+    for (const device of [windows, piaWindows]) {
+      const vault = device.vault as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>
+      for (const method of ['rename', 'create', 'createBinary', 'createFolder']) {
+        const real = vault[method]?.bind(device.vault) as (...args: unknown[]) => Promise<unknown>
+        vault[method] = async (...args) => {
+          const path = String(args[method === 'rename' ? 1 : 0])
+          if (path.includes('?')) throw new Error(`EINVAL: invalid argument, ${method} '${path}'`)
+          return real(...args)
+        }
+      }
+    }
+    const place = (device: Device, end: RegExp): string => device.index?.liveFolders().map(({ folder }) => folder.path).find((path) => end.test(path)) ?? ''
+    const shared = (path: string): boolean => piaMac.index?.entry(piaMac.index.docIdForPath(path) ?? '')?.owner === mac.accountId
+    check((await mac.boot()) && (await windows.boot()) && (await piaMac.boot()) && (await piaWindows.boot()), 'kept folder: two people with a Mac and a Windows computer each')
+    await piaMac.contacts?.redeem(await (mac.contacts as NonNullable<typeof mac.contacts>).createCode())
+    check(await eventually(() => mac.contacts?.name(piaMac.accountId) !== undefined && piaMac.contacts?.name(mac.accountId) !== undefined), 'kept folder: they are contacts')
+    await delay(500)
+    await mac.folders?.share('Team', piaMac.accountId, 'write', false)
+    check(
+      await eventually(() => windows.vault.text('Team/Old.md') === 'old\n' && piaWindows.vault.text('Shared/Team/Old.md') === 'old\n' && piaMac.vault.text('Shared/Team/Hub.md') === 'hub\n', 20_000),
+      'kept folder: a folder shared, on all four devices'
+    )
+    await delay(1_000)
+    await mac.vault.renameFolder('Team', 'Team?')
+    check(await eventually(() => place(windows, /./) === 'Team?'), 'kept folder: the owner names it "Team?" on the Mac')
+    await delay(1_500)
+    check(windows.vault.text('Team/Hub.md') === 'hub\n' && windows.folders?.folderAt('Team')?.folder.path === 'Team?', 'kept folder: the Windows computer keeps it at "Team", and knows it there', windows.vault.paths())
+
+    await windows.shutdown()
+    check((await windows.boot()) && windows.folders?.folderAt('Team')?.folder.path === 'Team?', 'kept folder: after a restart too')
+    await delay(1_000)
+
+    // Taken for the whole folder deleted, one note's delete ended every share in it.
+    await windows.vault.trash(windows.vault.file('Team/Old.md'))
+    check(await eventually(() => piaMac.vault.text('Shared/Team/Old.md') === undefined && mac.vault.text('Team?/Old.md') === undefined, 15_000), 'kept folder: a note deleted in it there is deleted for everyone', piaMac.vault.paths())
+    await delay(1_000)
+    check(place(mac, /./) === 'Team?' && shared('Shared/Team/Hub.md') && shared('Shared/Team/Log.md'), 'kept folder: and the folder stays shared', piaMac.folderNews.slice(-3))
+
+    // More made there than the folder holds: still the shared folder, by what lay in it when it got its name.
+    for (const name of ['New 1.md', 'New 2.md', 'New 3.md', 'New 4.md']) await windows.vault.userCreate(`Team/${name}`, `${name}\n`)
+    check(await eventually(() => windows.folderNews.some((news) => news.kind === 'other-name')), 'kept folder: a note made in it there is said to stay out of it', windows.folderNews.slice(-3))
+    await delay(1_000)
+    check(piaMac.vault.text('Shared/Team/New 1.md') === undefined, 'kept folder: and does')
+    await windows.vault.renameFolder('Team', 'Crew')
+    check(await eventually(() => place(windows, /./) === 'Crew' && place(mac, /./) === 'Crew'), 'kept folder: renamed there, it is the shared folder that moved', { windows: place(windows, /./), mac: place(mac, /./) })
+    check(await eventually(() => shared('Shared/Team/New 1.md') && shared('Shared/Team/New 4.md'), 20_000), 'kept folder: and what was made in it goes in, once asked about', { pia: piaMac.vault.paths(), asked: windows.askedMoveIn })
+    check(shared('Shared/Team/Hub.md') && mac.vault.text('Crew/Hub.md') === 'hub\n', 'kept folder: with every share in it as before')
+
+    // Where a member put it is only theirs, and moves alike.
+    await piaMac.vault.renameFolder('Shared/Team', 'Shared/Team?')
+    check(await eventually(() => place(piaWindows, /./) === 'Shared/Team?'), 'kept folder: a member names their place for it so, too')
+    await delay(1_500)
+    await piaWindows.vault.renameFolder('Shared/Team', 'Olga')
+    check(await eventually(() => place(piaWindows, /./) === 'Olga' && place(piaMac, /./) === 'Olga'), 'kept folder: renamed on their Windows computer, it moves there', { windows: place(piaWindows, /./), mac: place(piaMac, /./) })
+    await windows.vault.userCreate('Crew/Later.md', 'later\n')
+    check(await eventually(() => piaWindows.vault.text('Olga/Later.md') === 'later\n', 15_000), 'kept folder: and what the owner adds arrives there', piaWindows.vault.paths())
+
+    // One note kept elsewhere does not make that the shared folder.
+    await mac.vault.renameFolder('Crew', 'Group?')
+    check(await eventually(() => place(windows, /./) === 'Group?'), 'kept folder: named so once more')
+    await delay(1_000)
+    for (const path of windows.vault.paths().filter((each) => each.startsWith('Crew/'))) await mac.vault.trash(mac.vault.file(path.replace('Crew/', 'Group?/')))
+    await mac.vault.rename(mac.vault.file('Inbox/Idea.md'), 'Group?/Idea.md')
+    check(await eventually(() => piaMac.vault.text('Olga/Idea.md') === 'idea\n', 15_000), 'kept folder: a note moved into it from "Inbox" is all it holds now', piaMac.vault.paths())
+    await delay(1_500)
+    check(windows.vault.text('Inbox/Idea.md') === 'idea\n' && windows.folders?.folderAt('Inbox') === null, 'kept folder: it stays in "Inbox" on the Windows computer, which is no shared folder for that', windows.vault.paths())
+
+    // Nor does anything that happens to "Inbox" (audit 15, M1 and M2).
+    const reaches = (name: string): boolean => piaMac.vault.paths().some((path) => path.endsWith(`/${name}`))
+    await windows.vault.trashFolder('Crew')
+    await delay(1_500)
+    check(place(mac, /./) === 'Group?', 'kept folder: the empty folder it left there, deleted, is not the end of its share', mac.folderNews.slice(-3))
+    await windows.vault.trash(windows.vault.file('Inbox/Idea.md'))
+    check(await eventually(() => !reaches('Idea.md'), 15_000), 'kept folder: the note deleted there is deleted for everyone', piaMac.vault.paths())
+    await mac.vault.userCreate('Group?/Next.md', 'next\n')
+    check(await eventually(() => piaMac.vault.text('Olga/Next.md') === 'next\n', 15_000), 'kept folder: and the folder goes on being shared', piaMac.vault.paths())
+    await mac.vault.rename(mac.vault.file('Inbox/Mine.md'), 'Group?/Mine.md')
+    check(await eventually(() => reaches('Mine.md'), 15_000), 'kept folder: another note moved into it from "Inbox", the last one there', piaMac.vault.paths())
+    await delay(1_500)
+    await windows.vault.renameFolder('Inbox', 'Eingang')
+    await delay(1_500)
+    await windows.vault.userCreate('Eingang/Secret.md', 'a secret\n')
+    await delay(2_000)
+    check(place(mac, /./) === 'Group?' && !reaches('Secret.md'), 'kept folder: "Inbox" renamed is not the shared folder moving', { place: place(mac, /./), pia: piaMac.vault.paths() })
+
+    // Its notes put into a private folder and the folder itself deleted at once: not the folder moving there.
+    await mac.vault.userCreate('Papers/Bill.md', 'a bill\n')
+    await mac.vault.userCreate('Choir/Alto.md', 'alto\n')
+    await mac.vault.userCreate('Choir/Bass.md', 'bass\n')
+    await delay(1_000)
+    await mac.folders?.share('Choir', piaMac.accountId, 'write', false)
+    check(await eventually(() => reaches('Alto.md') && reaches('Bass.md'), 20_000), 'another folder shared', piaMac.vault.paths())
+    await delay(1_500)
+    for (const name of ['Alto.md', 'Bass.md']) await mac.vault.rename(mac.vault.file(`Choir/${name}`), `Papers/${name}`)
+    await mac.vault.trashFolder('Choir')
+    await delay(2_500)
+    await mac.vault.userCreate('Papers/Private.md', 'private\n')
+    await delay(2_500)
+    check(place(mac, /Papers/) === '' && !reaches('Private.md') && !reaches('Bill.md'), 'its notes moved into a private folder and it deleted at once, the private one is not shared', { place: place(mac, /Papers/), pia: piaMac.vault.paths() })
+    check(mac.folderNews.some((news) => news.kind === 'folder-deleted' && news.path === 'Choir'), 'and its owner hears that its share ended', mac.folderNews.slice(-3))
+
+    const shareNew = async (folder: string, names: string[]): Promise<void> => {
+      for (const name of names) await mac.vault.userCreate(`${folder}/${name}.md`, `${name}\n`)
+      await delay(1_000)
+      await mac.folders?.share(folder, piaMac.accountId, 'write', false)
+      check(await eventually(() => names.every((name) => reaches(`${name}.md`)), 20_000), `left behind: "${folder}" is shared`, piaMac.vault.paths())
+      await delay(1_500)
+    }
+    // A folder left behind empty under the name it kept is this vault's own with the first note put into it.
+    await shareNew('Solo', ['One'])
+    check(await eventually(() => windows.vault.text('Solo/One.md') === 'One\n', 15_000), 'left behind: the folder is on the Windows computer', windows.vault.paths())
+    await mac.vault.renameFolder('Solo', 'Solo?')
+    check(await eventually(() => place(windows, /Solo/) === 'Solo?'), 'left behind: renamed to what it cannot call it')
+    await delay(1_500)
+    await mac.vault.trash(mac.vault.file('Solo?/One.md'))
+    check(await eventually(() => windows.vault.text('Solo/One.md') === undefined, 15_000), 'left behind: its only note deleted', windows.vault.paths())
+    await delay(1_500)
+    await windows.vault.userCreate('Solo/Own.md', 'my own\n')
+    check(await eventually(() => windows.folderNews.some((news) => news.kind === 'other-name' && news.emptied === true && news.here === 'Solo')), 'left behind: a note made in it is said to be this vault\'s own', windows.folderNews.slice(-3))
+    await delay(1_500)
+    await windows.vault.renameFolder('Solo', 'Mine')
+    await delay(1_500)
+    await windows.vault.userCreate('Mine/More.md', 'more of my own\n')
+    await delay(2_500)
+    check(place(mac, /Solo|Mine/) === 'Solo?' && !reaches('More.md') && !reaches('Own.md'), 'left behind: renamed there, it is not the shared folder', { place: place(mac, /./), pia: piaMac.vault.paths() })
+
+    // Deleted before another device took it over from the folder, and heard of there after: taking over is no change made
+    // there, and brought it back for everyone (1.1.19). The delete is dated right after the folder's last word of
+    // each, before the others heard that - and for what Pia renamed right before it, as if made without knowing.
+    await shareNew('Fresh', ['Keep', 'Gone', 'Old', 'Hers'])
+    await mac.vault.userCreateBinary('Fresh/gone.png', binary(9))
+    await mac.vault.rename(mac.vault.file('Fresh/Old.md'), 'Fresh/New.md')
+    check(await eventually(() => reaches('New.md') && piaMac.vault.bytes('Shared/Fresh/gone.png') !== undefined && reaches('Gone.md'), 15_000), 'taken over: all of the folder is with Pia', piaMac.vault.paths())
+    await delay(1_000)
+    await piaMac.vault.rename(piaMac.vault.file('Shared/Fresh/Hers.md'), 'Shared/Fresh/Hers now.md')
+    check(await eventually(() => mac.vault.text('Fresh/Hers now.md') !== undefined, 15_000), 'taken over: what Pia renamed follows', mac.vault.paths())
+    await delay(1_000)
+    const freshId = mac.index!.liveFolders().find(({ folder }) => folder.path === 'Fresh')!.folderId
+    const doc = (mac.folders as unknown as { open: Map<string, { index: FolderIndex }> }).open.get(freshId)!.index
+    for (const mark of ['markDeleted', 'markFileDeleted'] as const) {
+      const was = doc[mark].bind(doc)
+      doc[mark] = (id, by) => {
+        const now = Date.now
+        const last = (mark === 'markDeleted' ? doc.note(id) : doc.file(id))!
+        const made = last.updatedAt + (last.path === 'Hers now.md' ? -1 : 1)
+        Date.now = () => made
+        try {
+          was(id, by)
+        } finally {
+          Date.now = now
+        }
+      }
+    }
+    for (const name of ['Gone.md', 'New.md', 'gone.png', 'Hers now.md']) await mac.vault.trash(mac.vault.file(`Fresh/${name}`))
+    await delay(4_000)
+    const gone = (device: Device, name: string): boolean => {
+      const path = `${device === piaMac ? 'Shared/' : ''}Fresh/${name}`
+      return (name.endsWith('.md') ? device.vault.text(path) : device.vault.bytes(path)) === undefined
+    }
+    for (const name of ['Gone.md', 'New.md', 'gone.png']) check([mac, windows, piaMac].every((device) => gone(device, name)), `taken over: "${name}", deleted meanwhile, stays deleted`, [mac, piaMac].map((device) => device.vault.paths().filter((path) => path.includes('Fresh/'))))
+    check([mac, windows, piaMac].every((device) => !gone(device, 'Hers now.md') && !gone(device, 'Keep.md')), 'taken over: what Pia changed since stays, for everyone', [mac, piaMac].map((device) => device.vault.paths().filter((path) => path.includes('Fresh/'))))
   }
 } catch (error) {
   check(false, 'the scenario ran to the end', error instanceof Error ? error.stack : String(error))

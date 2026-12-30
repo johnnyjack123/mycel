@@ -2041,6 +2041,12 @@ button.mycel-merge-grip:hover {
   color: var(--text-warning);
 }
 
+/* What else a folder holds, under the folder: a sentence of its own, not a mark in a line. */
+.mycel-moves-others {
+  margin-inline-start: 0;
+  font-size: var(--font-ui-smaller);
+}
+
 .mycel-moves-outcome {
   margin-top: 0.4em;
   padding-left: 0.6em;

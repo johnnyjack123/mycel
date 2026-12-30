@@ -417,6 +417,83 @@ try {
   const without = await A1.rollback.apply(partly, { backups: [ok], withoutOutOfReach: true })
   check(without.problems.length === 0 && A1.vault.text('Keep/Untouched.md') === 'touched at last\n', 'then it leaves that note alone')
 
+  // --- a shared folder renamed, and rolled back (audit 14, M2) -------------------------------------
+  // Taken for a folder left empty by its notes going one by one, every share in it ended with it.
+  {
+    await A1.vault.userCreate('Crew/Hub.md', 'hub\n')
+    await A1.vault.userCreate('Crew/Log.md', 'log\n')
+    await A1.vault.userCreateBinary('Crew/plan.png', bytes('crew plan '.repeat(60)))
+    await A1.vault.userCreate('Crew idea.md', 'an idea\n')
+    check(await eventually(() => A1.docText('Crew/Log.md') === 'log\n' && A2.vault.text('Crew idea.md') === 'an idea\n'), 'folder: one with two notes and a picture')
+    await delay(500)
+    const unshared = Date.now()
+    await delay(300)
+    await A1.vault.renameFolder('Crew', 'Band')
+    check(await eventually(() => A2.vault.text('Band/Log.md') === 'log\n'), 'folder: renamed')
+    await A1.folders?.share('Band', B.accountId, 'write', false)
+    const theirs = (path: string): boolean => {
+      const id = B.index?.docIdForPath(path)
+      return id !== undefined && B.index?.entry(id)?.owner === A1.accountId
+    }
+    check(await eventually(() => theirs('Shared/Band/Hub.md') && theirs('Shared/Band/Log.md') && B.vault.bytes('Shared/Band/plan.png') !== undefined, 20_000), 'folder: and shared with B', B.vault.paths())
+    await delay(1_000)
+    const then = Date.now()
+    await delay(300)
+    await A1.vault.rename(A1.vault.file('Crew idea.md'), 'Band/Idea.md')
+    check(await eventually(() => theirs('Shared/Band/Idea.md'), 15_000), 'folder: a note moved into it since')
+    await A1.vault.renameFolder('Band', 'Group')
+    check(await eventually(() => A2.vault.text('Group/Idea.md') === 'an idea\n'), 'folder: and the folder renamed again')
+    await delay(1_000)
+    const place = (device: Device): string | undefined => device.index?.liveFolders().find(({ folder }) => !folder.owner)?.folder.path
+
+    A1.rollbackClockMarginMs = 0
+    const back = await A1.rollback.plan(then)
+    check(JSON.stringify(back.folders.map(({ from, to }) => [from, to])) === '[["Group","Band"]]', 'folder: a rollback says that it moves back', back.folders)
+    check(back.leaving.join() === 'Group/Idea.md', 'folder: and which note leaves it, its share ending', back.leaving)
+    const alone = await A1.rollback.plan(then, 'Group')
+    check(alone.folders[0]?.to === 'Band' && alone.leaving.join() === 'Group/Idea.md', 'folder: rolled back alone, the same', { folders: alone.folders, leaving: alone.leaving })
+    const part = await A1.rollback.plan(then, 'Archive')
+    check(part.folders.length === 0 && part.leaving.length === 0, 'folder: a rollback of another folder moves it nowhere', part.folders)
+    const news = A1.folderNews.length
+    const started = Date.now() - 1
+    const done = await A1.rollback.apply(back, { backups: [ok] })
+    check(done.problems.length === 0 && place(A1) === 'Band' && A1.vault.text('Crew idea.md') === 'an idea\n', 'folder: rolled back', { problems: done.problems, place: place(A1), paths: A1.vault.paths() })
+    check(await eventually(() => place(A2) === 'Band' && A2.vault.text('Band/Hub.md') === 'hub\n'), 'folder: on the other device too', place(A2))
+    check(await eventually(() => B.index?.docIdForPath('Shared/Band/Idea.md') === undefined || !theirs('Shared/Band/Idea.md'), 15_000), 'folder: the note that was not in it then is shared no more')
+    await delay(2_000)
+    check(theirs('Shared/Band/Hub.md') && theirs('Shared/Band/Log.md'), 'folder: the others are, as before', { theirs: B.vault.paths(), news: A1.folderNews.slice(news) })
+    await A2.vault.userCreate('Band/Later.md', 'later\n')
+    await B.vault.userCreate('Shared/Band/From B.md', 'from b\n')
+    check(await eventually(() => B.vault.text('Shared/Band/Later.md') === 'later\n' && A1.vault.text('Band/From B.md') === 'from b\n', 15_000), 'folder: and what either adds reaches the other', { a: A1.vault.paths(), b: B.vault.paths() })
+
+    const undo = await A1.rollback.plan(started)
+    check(JSON.stringify(undo.folders.map(({ from, to }) => [from, to])) === '[["Band","Group"]]', 'folder: the rollback undone moves it once more', undo.folders)
+    const before = await A1.rollback.plan(unshared)
+    check(
+      before.folders.length === 0 && before.leaving.includes('Band/Hub.md') && before.leaving.includes('Band/Log.md'),
+      'folder: back to before it was shared, it goes nowhere, and its notes leaving it are named',
+      { folders: before.folders, leaving: before.leaving }
+    )
+
+    // A private folder at its old place would be a shared one from then on (audit 15, M3).
+    await A1.vault.renameFolder('Band', 'Quartet')
+    await delay(1_000)
+    await A1.vault.userCreate('Band/Mine.md', 'mine alone\n')
+    await delay(1_000)
+    const over = await A1.rollback.plan(then, 'Quartet')
+    check(over.folders.length === 0 && over.leaving.includes('Quartet/Hub.md'), 'folder: nor does it go onto a private one made at its old place', { folders: over.folders, leaving: over.leaving })
+    const whole = await A1.rollback.plan(then)
+    check(JSON.stringify(whole.folders.map(({ from, to }) => [from, to])) === '[["Quartet","Band"]]', 'folder: unless what is private there goes with the rollback', whole.folders)
+
+    await A1.vault.trash(A1.vault.file('Band/Mine.md'))
+    await A1.vault.userCreate('Band/Other.md', 'another band\n')
+    await A1.folders?.share('Band', B.accountId, 'write', false)
+    check(await eventually(() => B.vault.paths().some((path) => path.endsWith('/Other.md')), 15_000), 'folder: another one shared, where it was once', B.vault.paths())
+    const clash = await A1.rollback.plan(then, 'Quartet')
+    check(clash.folders.length === 0 && clash.leaving.includes('Quartet/Hub.md'), 'folder: two never go to one place: it stays, and its notes leaving it are named', { folders: clash.folders, leaving: clash.leaving })
+    A1.rollbackClockMarginMs = undefined
+  }
+
   await A1.vault.userCreate('Newest.md', 'the newest\n')
   check(await eventually(() => A2.vault.text('Newest.md') === 'the newest\n'), 'and adds a note, which changes the index')
   await delay(300)

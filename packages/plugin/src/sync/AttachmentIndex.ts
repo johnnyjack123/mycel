@@ -9,6 +9,7 @@ import {
   pathKey,
   type AttachmentEntry,
   type AttachmentVersion,
+  type Followed,
   type FolderWrite,
   type SavedAt
 } from '@mycel/shared'
@@ -33,6 +34,14 @@ export interface SharedBase {
   /** Earlier versions the agreed one holds, as the list's entry and earlier agreements on it said (1.1.6). */
   holds?: string[]
   /**
+   * When the list's version was merged into this vault's: the version of this vault's that came of it, which has seen
+   * the list's whatever its own record says (`unseen`) - one that held everything of it already stays as it was, and
+   * names nothing new it was made from (1.1.16).
+   */
+  into?: string
+  /** The vault's entry was last written only to do as the folder says (1.1.19, as `IndexEntry.followed`). */
+  followed?: Followed
+  /**
    * The write to the folder's document - or, since 1.1.6, to a shared note's
    * list - this base agrees with. Base and document travel apart; a document
    * that does not hold it yet is behind this vault, and nothing is decided
@@ -47,6 +56,9 @@ function sameBase(a: SharedBase | undefined, b: SharedBase): boolean {
     a.path === b.path &&
     a.prev === b.prev &&
     a.parent === b.parent &&
+    a.into === b.into &&
+    a.followed?.at === b.followed?.at &&
+    a.followed?.said === b.followed?.said &&
     (a.holds ?? []).join() === (b.holds ?? []).join() &&
     sameWrite(a.write, b.write)
   )
@@ -66,14 +78,20 @@ export type DeriveFileId = (path: string, generation: number) => Promise<string>
 
 /** The entry without its tombstone. */
 function live(entry: AttachmentEntry): AttachmentEntry {
-  const { deletedAt: _deletedAt, purgedAt: _purgedAt, ...rest } = entry
+  const { deletedAt: _deletedAt, purgedAt: _purgedAt, deciding: _deciding, ...rest } = entry
   return rest
+}
+
+/** Since when a file has the content it has; null when an entry from before 1.1.20 does not say. */
+export function contentSince(entry: AttachmentEntry): number | null {
+  const said = entry.since?.hash === entry.hash ? entry.since.at : entry.saved?.hash === entry.hash ? entry.saved.at : null
+  return typeof said === 'number' && Number.isFinite(said) ? said : null
 }
 
 /** The entry with other content: what it was made from and when it was saved are the new content's alone. */
 function renewed(entry: AttachmentEntry, hash: string, size: number, now: number, savedAt: number): AttachmentEntry {
   const { merged: _merged, saved: _saved, ...rest } = entry
-  const next: AttachmentEntry = { ...rest, hash, size, prev: entry.hash, updatedAt: now }
+  const next: AttachmentEntry = { ...rest, hash, size, prev: entry.hash, updatedAt: now, since: { hash, at: now } }
   // Only a canvas is ever merged by it. Never later than now: a file can carry any time.
   if (isCanvasPath(entry.path)) next.saved = { hash, at: Math.min(savedAt, now) } satisfies SavedAt
   return next
@@ -235,7 +253,8 @@ export class AttachmentIndex {
     const fileId = await this.nextId(path)
     const raced = this.idForPath(path)
     if (raced) return raced
-    const entry: AttachmentEntry = { path, hash, size, updatedAt: Date.now() }
+    const now = Date.now()
+    const entry: AttachmentEntry = { path, hash, size, updatedAt: now, since: { hash, at: now } }
     if (via) entry.via = via
     if (folder) entry.folder = folder
     this.doc.transact(() => this.files.set(fileId, entry), 'local')
@@ -312,6 +331,19 @@ export class AttachmentIndex {
     }, 'local')
   }
 
+  /** Nothing ties a file of this vault to a note whose share is over any more (`SharedFiles.letGo`). */
+  letGoOfNotes(over: (docId: string) => boolean): void {
+    this.doc.transact(() => {
+      // Those in the trash too: brought back, one was the share's again (audit 21, L4).
+      for (const { fileId, entry } of [...this.live(), ...this.deleted()]) {
+        if (!entry.via || !over(entry.via.docId)) continue
+        const { via: _via, ...own } = entry
+        this.files.set(fileId, own)
+      }
+      for (const key of Array.from(this.sharedMap.keys())) if (over(key.slice(0, key.indexOf(':')))) this.sharedMap.delete(key)
+    }, 'local')
+  }
+
   /** The links of shared notes whose file this vault keeps at `path`. */
   sharedAt(path: string): Array<{ docId: string; ref: string }> {
     const found: Array<{ docId: string; ref: string }> = []
@@ -340,7 +372,8 @@ export class AttachmentIndex {
   }
 
   private recordVersion(fileId: string, entry: AttachmentEntry, now: number): void {
-    const version: AttachmentVersion = { fileId, hash: entry.hash, size: entry.size, since: entry.updatedAt, at: now }
+    // Not known: long enough to be kept. Taken for new, the server is asked to delete it for good.
+    const version: AttachmentVersion = { fileId, hash: entry.hash, size: entry.size, since: contentSince(entry) ?? 0, at: now }
     if (isCanvasPath(entry.path)) {
       if (entry.prev) version.prev = entry.prev
       if (entry.merged) version.merged = entry.merged
@@ -354,6 +387,8 @@ export class AttachmentIndex {
     const before = this.versionMap.get(key)
     if (!version.prev && before?.prev) version.prev = before.prev
     if (!version.merged && before?.merged) version.merged = before.merged
+    // Restored, and changed again a moment later: it does not count as one of a moment for that.
+    if (before && !before.purgedAt && before.since < version.since) version.since = before.since
     this.versionMap.set(key, version)
   }
 
@@ -398,7 +433,7 @@ export class AttachmentIndex {
     if (!entry || entry.deletedAt || entry.hash !== over || this.pathTaken(copyPath) || this.files.has(copyId)) return null
     const now = Date.now()
     this.doc.transact(() => {
-      this.files.set(copyId, { path: copyPath, hash: entry.hash, size: entry.size, updatedAt: now })
+      this.files.set(copyId, { path: copyPath, hash: entry.hash, size: entry.size, updatedAt: now, since: { hash: entry.hash, at: now } })
       this.recordVersion(fileId, entry, now)
       this.files.set(fileId, renewed(entry, hash, size, now, savedAt))
     }, 'local')
@@ -463,6 +498,8 @@ export class AttachmentIndex {
   unseen(fileId: string, base: SharedBase): boolean {
     const entry = this.files.get(fileId)
     if (!entry || entry.hash === base.hash) return false
+    // Merged with it, and its own again: taken for one that never saw it, it was held back, and every later change with it.
+    if (base.into !== undefined && this.lineage(fileId).includes(base.into)) return false
     const older = [base.parent, base.prev, ...(base.holds ?? [])].filter((hash) => hash !== undefined)
     // Only a canvas's records name what a version was made from.
     if (isCanvasPath(entry.path)) {
@@ -520,6 +557,14 @@ export class AttachmentIndex {
     const entry = this.files.get(fileId)
     if (!entry || entry.deletedAt) return
     this.doc.transact(() => this.files.set(fileId, { ...entry, deletedAt: Date.now(), updatedAt: Date.now() }), 'local')
+  }
+
+  /** As a note's (`VaultIndex.setDeciding`). */
+  setDeciding(fileId: string, deciding: boolean): void {
+    const entry = this.files.get(fileId)
+    if (!entry?.deletedAt || (entry.deciding === true) === deciding) return
+    const { deciding: _deciding, ...rest } = entry
+    this.doc.transact(() => this.files.set(fileId, deciding ? { ...rest, deciding } : rest), 'local')
   }
 
   /** Brings a tombstone back with the content this device has. */

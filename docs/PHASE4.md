@@ -25,6 +25,21 @@ belong to which shared note. It sees no names, paths or content.
 - Not synced: what the exclude globs match (the same list as for notes), Obsidian's
   config folder and everything else Obsidian hides (dot folders; plugins and their
   settings are a milestone of their own, after 1.0.0), and files over the server's limit.
+  A file moved into an excluded folder on one device is moved there on the others, as a note is
+  (1.1.22), and nothing of it syncs from then on. What lies in there is each device's own (1.1.23):
+  - A delete there is this device's alone; the others keep theirs. Before, an archive emptied on the
+    laptop was emptied everywhere. Someone else's shared note deleted there is not left either.
+  - Something of this device's own at that name stays what it is; what is moved in elsewhere lies
+    beside it here, and is this device's own from then on.
+  - What is written in there goes to nobody, and nothing written elsewhere over it (1.1.24): a copy
+    nobody wrote in goes on following its note, one written in stays as it is until it is moved out,
+    and is merged then. Before, an archived note that was shared still gave away what was written in
+    it, with the next change from elsewhere or with every keystroke in an editor left open.
+  - A move travels on: out of the folder on one device, it is out of it on all, those that had
+    deleted it included, and syncs again, with what was written meanwhile.
+  - The exclusion taken back, with the next start everything the account still has there comes to
+    every device again, what was deleted in there too: no device ever told the account of that delete. Until then its
+    content stays on the server.
 - A file over the limit stays on the device, and the log says so once. *(A mark in
   the file's menu is not built yet.)*
 
@@ -68,7 +83,8 @@ interface AttachmentEntry {
   nothing else written there. Two devices recording versions at once therefore never
   overwrite each other, which they would if the versions were a list inside the
   entry. Every replacement is recorded by the device that made it, with `since` (when
-  that content became current) and `at` (when it was replaced). Whether its content
+  that content became current - the entry says so itself since 1.1.20, `AttachmentEntry.since`; its `updatedAt` is
+  written by a rename, too) and `at` (when it was replaced). Whether its content
   is kept is step 2's business: a version that was current for less than 10 minutes
   is not, so a file a program rewrites every few seconds does not fill the store.
 - **An entry is replaced whole.** Of two devices writing the same file at once, one

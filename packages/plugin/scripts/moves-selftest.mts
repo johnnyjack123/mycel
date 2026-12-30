@@ -2,8 +2,8 @@
 // at the start by name and asked about, held meanwhile - nothing pulled back, nothing taken in -, then carried out as the
 // event that never came: one note at the place chosen, merged three ways; deleted for everyone; brought back. And the same
 // matching in the window of a device new to the vault. Besides, renames and deletes another device made, that no note
-// comes back from (1.1.12): made while this one was off, or as something is written at the old place. The server runs in this process, on a port and in a directory of
-// its own.
+// comes back from (1.1.12): made while this one was off, or as something is written at the old place. And a shared folder
+// gone as a whole, asked about once (1.1.18). The server runs in this process, on a port and in a directory of its own.
 //
 //   npm run test:moves
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -176,10 +176,11 @@ async function names(): Promise<void> {
   await mac.vault.rename(mac.vault.file('What now.md'), 'What now?.md')
   await mac.vault.rename(mac.vault.file('pic.png'), 'Pic: one.png')
   await mac.vault.rename(mac.vault.file('Gone.md'), 'Gone?.md')
-  check(await eventually(() => told('"What now.md" was renamed to "What now?.md"') === 1 && told('"pic.png" was renamed to "Pic: one.png"') === 1), 'a name this device cannot give: said, once', [
-    told('What now?.md'),
-    told('Pic: one.png')
-  ])
+  check(
+    await eventually(() => told('2 notes were renamed on another device to names this device could not give') === 1 && told('"pic.png" was renamed to "Pic: one.png"') === 1),
+    'names this device cannot give: said once, those of one moment together (audit 13)',
+    notices.list().map((entry) => entry.text).filter((text) => text.includes('could not give'))
+  )
   await windows.vault.userWrite('What now.md', 'one\nwritten on Windows\n')
   check(await eventually(() => textOf(mac, 'What now?.md') === 'one\nwritten on Windows\n'), 'the note syncs on under its old name: out', textOf(mac, 'What now?.md'))
   await mac.vault.userWrite('What now?.md', 'one\nwritten on Windows\nand on the Mac\n')
@@ -210,6 +211,37 @@ async function names(): Promise<void> {
   check(places(windows) === 'Gone.md | Plan.md | What now 2.md | What now.md | pic.png', 'nothing twice after the start', places(windows))
   check(tries - before <= 6, 'and the rename is not tried again and again', tries - before)
 
+  // Moved, and then deleted, while Mycel was not running: found by the name they have here (audit 13, L1).
+  const macHas = places(mac)
+  const unseen = async (what: string, change: () => Promise<void>, answer: Device['moveAnswer']): Promise<void> => {
+    await windows.shutdown()
+    await change()
+    windows.moveAnswer = answer
+    const asked = windows.moveOutcomes.length
+    check(await windows.boot(), `${what}: the device starts`)
+    await windows.movesSettled
+    check(windows.moveOutcomes.slice(asked).length === 2 && windows.moveOutcomes.slice(asked).every((outcome) => outcome.ok), `${what}: both are asked about, and it is carried out`, [
+      windows.moveQuestions.at(-1),
+      windows.moveOutcomes.slice(asked)
+    ])
+    await delay(700)
+    check(places(mac) === macHas, `${what}: no rename for anyone else`, places(mac))
+    check(places(windows) === 'Gone.md | Plan.md | What now 2.md | What now.md | pic.png', `${what}: back under the names they have here`, places(windows))
+  }
+  const aside = async (): Promise<void> => {
+    await folder(windows, 'Aside')
+    for (const file of ['What now 2.md', 'pic.png']) await moveUnseen(windows, file, `Aside/${file}`)
+  }
+  await unseen("moved, the server's place kept", aside, (question) => (question.candidates[0] ? { kind: 'moved', to: question.candidates[0].path, keep: 'server' } : null))
+  await unseen(
+    'deleted, and brought back',
+    async () => {
+      for (const file of ['What now 2.md', 'pic.png']) await windows.vault.delete(windows.vault.getAbstractFileByPath(file) as never)
+    },
+    () => ({ kind: 'back' })
+  )
+  windows.moveAnswer = () => null
+
   // Renamed or deleted here, it is so for everyone.
   await windows.vault.rename(windows.vault.file('What now 2.md'), 'What then.md')
   await windows.vault.rename(windows.vault.file('pic.png'), 'picture.png')
@@ -228,7 +260,140 @@ async function names(): Promise<void> {
   check([mac, windows].every((device) => places(device) === 'Plans.md | What now.md | What then.md | picture.png'), 'a name both can give is followed again', [places(mac), places(windows)])
 }
 
+/**
+ * Shared folders gone from their place while Obsidian was closed: asked about once, before their notes, and carried out as
+ * said (M9). An owner with two devices, and Pia, who may write in what they share.
+ */
+async function sharedFolders(): Promise<void> {
+  const mac = new Device(`sf${run}`, true, { 'Work/Private.md': 'private\n' })
+  const windows = new Device(`sf${run}`, false, {})
+  const pia = new Device(`sfpia${run}`, true, {})
+  devices.push(mac, windows, pia)
+  const what = (text: string): string => `shared folder: ${text}`
+  for (const device of [mac, windows, pia]) check(await device.boot(), what('a device starts'))
+  await pia.contacts!.redeem(await mac.contacts!.createCode())
+  check(await eventually(() => Boolean(mac.contacts?.name(pia.accountId) && pia.contacts?.name(mac.accountId))), what('the two are contacts'))
+
+  const placeOf = (device: Device, folderId: string): string | undefined => device.index!.liveFolders().find((each) => each.folderId === folderId)?.folder.path
+  const reaches = (device: Device, ending: string, text?: string): boolean =>
+    device.vault.paths().some((path) => path.endsWith(ending) && (text === undefined || (textOf(device, path) ?? '').includes(text)))
+  /** What is written on one device arrives on another, in the note it was written into. */
+  const arrives = async (from: Device, path: string, to: Device): Promise<boolean> => {
+    const word = Math.random().toString(36).slice(2, 10)
+    await from.vault.userWrite(path, `${textOf(from, path)}${word}\n`)
+    return eventually(() => reaches(to, path.slice(path.lastIndexOf('/')), word), 10_000)
+  }
+  const share = async (path: string, names: string[]): Promise<string> => {
+    await folder(mac, path)
+    for (const each of names) await mac.vault.userCreate(`${path}/${each}.md`, `${each}\n`)
+    check(await eventually(() => names.every((each) => has(windows, `${path}/${each}.md`)), 15_000), what(`"${path}" is on the owner's other device`))
+    await mac.folders!.share(path, pia.accountId, 'write', false)
+    check(await eventually(() => names.every((each) => reaches(pia, `/${each}.md`)), 20_000), what(`"${path}" is shared`), pia.vault.paths())
+    await delay(1_500)
+    return mac.index!.liveFolders().find(({ folder: { path: at } }) => at === path)!.folderId
+  }
+  const asked = (device: Device): import('../src/sync/Moves.js').FolderQuestion[] => device.sync!.moves!.folders
+  const answer = async (device: Device, folderId: string, given: import('../src/sync/Moves.js').FolderAnswer): Promise<void> => {
+    const question = asked(device).find((each) => each.folderId === folderId)
+    const outcome = question ? await device.sync!.moves!.answerFolder(question, given) : null
+    check(outcome?.ok === true, what(`the answer "${given.kind}" is carried out`), outcome ?? asked(device))
+    await delay(1_000)
+  }
+
+  // Moved, and somebody added a note before the owner started again: pulled into the old place, it had every other note
+  // leave the share.
+  const team = await share('Team', ['Hub', 'Log'])
+  await mac.shutdown()
+  await mac.vault.renameFolder('Team', 'Work/Team')
+  await pia.vault.userCreate('Shared/Team/News.md', 'news\n')
+  check(await eventually(() => has(windows, 'Team/News.md'), 15_000), what('a note is added to it meanwhile'))
+  check(await mac.boot(), what('moved into another folder, the device starts again'))
+  await delay(1_500)
+  check(
+    asked(mac).length === 1 && asked(mac)[0].count === 2 && asked(mac)[0].candidates[0]?.path === 'Work/Team' && asked(mac)[0].candidates[0].found.size === 2 && asked(mac)[0].candidates[0].others === 0,
+    what('it is asked about once, with where its notes were found'),
+    asked(mac)
+  )
+  check(mac.sync!.moves!.waiting.length === 0, what('and none of its notes by itself'), mac.sync!.moves!.waiting)
+  check(!has(mac, 'Team/News.md') && !mac.vault.hasFolder('Team'), what('nothing is pulled into the old place meanwhile'), mac.vault.paths())
+  await answer(mac, team, { kind: 'moved', to: 'Work/Team', keep: 'here' })
+  check(
+    await eventually(() => has(mac, 'Work/Team/News.md') && ['Hub', 'Log', 'News'].every((each) => has(windows, `Work/Team/${each}.md`) && !has(windows, `Team/${each}.md`)), 15_000),
+    what('it is there now on both devices, with the note added meanwhile'),
+    [mac.vault.paths(), windows.vault.paths()]
+  )
+  check(placeOf(mac, team) === 'Work/Team' && placeOf(windows, team) === 'Work/Team', what('and so is its record'))
+  check((await arrives(mac, 'Work/Team/Hub.md', pia)) && (await arrives(pia, 'Shared/Team/Log.md', mac)), what('every note of it is still shared, both ways'))
+  check(!reaches(pia, 'Private.md'), what('and nothing around it is'), pia.vault.paths())
+
+  // One note deleted, the others gone too: one "Deleted" first ended the share of all.
+  await mac.shutdown()
+  await mac.vault.trashFolder('Work/Team')
+  check(await mac.boot(), what('gone altogether, the device starts again'))
+  check(asked(mac)[0]?.candidates.length === 0 && asked(mac)[0].count === 3, what('it is asked about as gone'), asked(mac))
+  await answer(mac, team, { kind: 'apart' })
+  const waiting = mac.sync!.moves!.waiting
+  check(waiting.length === 3 && waiting.every((each) => each.folderId === team), what('"Ask about each note" asks about each'), waiting)
+  for (const each of [...waiting].sort((a, b) => Number(b.path.endsWith('Log.md')) - Number(a.path.endsWith('Log.md')))) {
+    const outcome = await mac.sync!.moves!.answer(each, { kind: each.path.endsWith('Log.md') ? 'deleted' : 'back' })
+    check(outcome.ok, what(`${each.path} is answered about`), outcome)
+    await delay(800)
+  }
+  check(await eventually(() => !reaches(pia, '/Log.md') && !has(windows, 'Work/Team/Log.md'), 15_000), what('the one deleted is deleted for everyone'), pia.vault.paths())
+  check(has(mac, 'Work/Team/Hub.md') && placeOf(mac, team) === 'Work/Team' && (await arrives(mac, 'Work/Team/Hub.md', pia)), what('the others are back, and still shared'), mac.vault.paths())
+
+  // Two that moved, one to the other's old name: their records became one.
+  const crew = await share('Crew', ['Rota'])
+  await mac.shutdown()
+  await mac.vault.renameFolder('Crew', 'Crew 2026')
+  await mac.vault.renameFolder('Work/Team', 'Crew')
+  check(await mac.boot(), what('two renamed, one to the name of the other, the device starts again'))
+  check(asked(mac).length === 2, what('both are asked about'), asked(mac))
+  // The one whose old name the other took, last: the order that mixed them.
+  await answer(mac, team, { kind: 'moved', to: 'Crew', keep: 'here' })
+  await answer(mac, crew, { kind: 'moved', to: 'Crew 2026', keep: 'here' })
+  check(
+    await eventually(() => [mac, windows].every((device) => placeOf(device, team) === 'Crew' && placeOf(device, crew) === 'Crew 2026' && has(device, 'Crew/Hub.md') && has(device, 'Crew 2026/Rota.md')), 15_000),
+    what('each is at its own new place, on both devices'),
+    [mac.vault.paths(), windows.vault.paths()]
+  )
+  check((await arrives(mac, 'Crew/Hub.md', pia)) && (await arrives(mac, 'Crew 2026/Rota.md', pia)), what('and both are still shared'))
+
+  // Into a private folder that holds something else.
+  await mac.shutdown()
+  await mac.vault.rename(mac.vault.file('Crew 2026/Rota.md'), 'Work/Rota.md')
+  await mac.vault.trashFolder('Crew 2026')
+  check(await mac.boot(), what('its note put into a private folder, the device starts again'))
+  check(asked(mac)[0]?.candidates[0]?.path === 'Work' && asked(mac)[0].candidates[0].others === 1, what('what else is in there is counted'), asked(mac))
+  await answer(mac, crew, { kind: 'moved', to: 'Work', keep: 'server' })
+  check(await eventually(() => has(mac, 'Crew 2026/Rota.md') && !has(mac, 'Work/Rota.md')), what('"Put it back" moves it back'), mac.vault.paths())
+  check(placeOf(mac, crew) === 'Crew 2026' && (await arrives(mac, 'Crew 2026/Rota.md', pia)) && !reaches(pia, 'Private.md'), what('and it is shared as before'))
+
+  // A member's copy.
+  await pia.shutdown()
+  await pia.vault.renameFolder('Shared/Team', 'Mine')
+  check(await pia.boot(), what("a member's copy moved, their device starts again"))
+  check(asked(pia)[0]?.foreign === true, what('they are asked too'), asked(pia))
+  await answer(pia, team, { kind: 'moved', to: 'Mine', keep: 'here' })
+  await pia.vault.userCreate('Mine/From Pia.md', 'from Pia\n')
+  check(await eventually(() => has(mac, 'Crew/From Pia.md'), 15_000), what('and what they add there reaches the owner'), mac.vault.paths())
+  await pia.shutdown()
+  await pia.vault.trashFolder('Mine')
+  check(await pia.boot(), what('deleted by the member, their device starts again'))
+  await answer(pia, team, { kind: 'deleted' })
+  check(pia.index!.folder(team)?.leftAt !== undefined && has(mac, 'Crew/Hub.md') && has(windows, 'Crew/Hub.md'), what('they left it, and nobody else lost anything'), mac.vault.paths())
+
+  // Deleted by its owner.
+  await mac.shutdown()
+  await mac.vault.trashFolder('Crew 2026')
+  check(await mac.boot(), what('deleted by its owner, the device starts again'))
+  await answer(mac, crew, { kind: 'deleted' })
+  check(await eventually(() => !has(windows, 'Crew 2026/Rota.md') && placeOf(windows, crew) === undefined, 15_000), what('it is gone on their other device'), windows.vault.paths())
+  check(reaches(pia, '/Rota.md') && mac.folderNews.some((news) => news.kind === 'folder-deleted'), what('everyone else keeps a copy, and the owner hears so'), pia.vault.paths())
+}
+
 const beside = Promise.all([
+  sharedFolders().catch((error: unknown) => check(false, 'shared folder: ran to the end', error instanceof Error ? error.stack : String(error))),
   elsewhere().catch((error: unknown) => check(false, 'elsewhere: ran to the end', error instanceof Error ? error.stack : String(error))),
   names().catch((error: unknown) => check(false, 'names: ran to the end', error instanceof Error ? error.stack : String(error)))
 ])

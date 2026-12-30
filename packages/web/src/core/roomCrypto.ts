@@ -19,7 +19,7 @@ import {
   type WriterCert
 } from '@mycel/shared/crypto'
 import type { CheckedPresence, RoomCrypto } from '../../../plugin/src/sync/VaultSocket.js'
-import type { LinkSession } from './session.js'
+import { LinkRefusedError, type LinkSession } from './session.js'
 
 /** How long before the keys are asked for again for an epoch the link had none of. */
 const ASK_AGAIN_MS = 2_000
@@ -37,6 +37,8 @@ export class SealedKeys {
   private readonly opened = new Map<string, Promise<Bytes | null>>()
   private asking: Promise<void> | null = null
   private readonly askedAt = new Map<number, number>()
+  /** Requests for keys that got no answer so far (`RoomCrypto.unanswered`). */
+  unanswered = 0
 
   constructor(
     private readonly session: LinkSession,
@@ -55,9 +57,14 @@ export class SealedKeys {
   async refresh(): Promise<boolean> {
     try {
       return await this.load()
-    } catch {
+    } catch (error) {
+      this.failed(error)
       return false
     }
+  }
+
+  private failed(error: unknown): void {
+    if (!(error instanceof LinkRefusedError)) this.unanswered += 1
   }
 
   tie(epoch: number): FolderTie | null {
@@ -91,7 +98,11 @@ export class SealedKeys {
     this.askedAt.set(epoch, now)
     this.asking ??= this.load()
       .then(() => undefined)
-      .catch(() => undefined)
+      .catch((error: unknown) => {
+        this.failed(error)
+        // Not answered is not asked: the next try asks again.
+        this.askedAt.delete(epoch)
+      })
       .finally(() => {
         this.asking = null
       })
@@ -181,6 +192,10 @@ export class LinkRoomCrypto implements RoomCrypto {
 
   refresh(): Promise<boolean> {
     return this.keys.refresh()
+  }
+
+  unanswered(): number {
+    return this.keys.unanswered
   }
 
   /** A change of the guest's, signed with the link's own key and the owner's certificate; null while it may not write. */
@@ -286,6 +301,10 @@ export class LinkFolderCrypto implements RoomCrypto {
     return this.keys.sealed.refresh()
   }
 
+  unanswered(): number {
+    return this.keys.sealed.unanswered
+  }
+
   async pack(epoch: number, authorTs: number, update: Uint8Array): Promise<Bytes | null> {
     const cert = await this.keys.cert(epoch)
     if (!cert) return null
@@ -357,6 +376,10 @@ export class LinkFolderNoteCrypto implements RoomCrypto {
     const ties = await this.ties.refresh()
     const keys = await this.folder.sealed.refresh()
     return ties || keys
+  }
+
+  unanswered(): number {
+    return this.ties.unanswered + this.folder.sealed.unanswered
   }
 
   private async cert(epoch: number): Promise<WriterCert | null> {

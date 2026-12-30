@@ -13,7 +13,7 @@ this audit. The ideas there are what make an audit find things; the rest stays a
 Afterwards: the commit it ran on is tagged `audit-<N>` and pushed. The findings are fixed
 on a branch of their own. The report and its reproductions are committed with the fixes,
 never before (the repository is public). The scripts become `npm run test:audit<N>`
-(`node scripts/test-audit.mjs <N>`, a line in `package.json` and a step in CI), as the second
+(`node scripts/test-audit.mjs <N>`, a line in `package.json` and its number in one of CI's two `audits` groups), as the second
 and third audits' do. An audit that found anything above low has its fixes audited again, the
 diff since its own tag, round after round until one finds nothing above low - counting only what
 loses data or stops the sync with no attacker, or what one attacker can use alone: a medium finding

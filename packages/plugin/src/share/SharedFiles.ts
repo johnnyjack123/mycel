@@ -124,7 +124,19 @@ export class SharedFiles {
   start(): void {
     if (this.stopped) return
     this.ready = true
+    this.letGo()
     this.scheduleAll()
+  }
+
+  /**
+   * The files of notes whose share with this account ended are its own from then on, as the notes are. Left tied to them, as
+   * before 1.1.21, what the person changed in a picture they had kept went to the owner once the note was shared with them again.
+   */
+  letGo(): void {
+    this.attachments.letGoOfNotes((docId) => {
+      const note = this.store.entry(docId)
+      return Boolean(note?.deletedAt && note.forkedTo)
+    })
   }
 
   stop(): void {
@@ -405,7 +417,7 @@ export class SharedFiles {
     const merged = await this.attachments.mergeShared(local.fileId, listed, note.room, from)
     if (merged.kind === 'cannot') return false
     if (merged.kind === 'moved') return true
-    this.agree(note, ref, listed, local.entry.path)
+    this.agree(note, ref, listed, local.entry.path, merged.hash)
     const now = this.attachments.entryOf(local.fileId)
     if (note.canWrite && now && merged.hash !== listed.hash) await this.publish(note, ref, { fileId: local.fileId, entry: now }, listed.hash, local.entry.hash)
     if (merged.conflicts > 0) {
@@ -428,13 +440,15 @@ export class SharedFiles {
       this.approved.add(`${docId}:${ref}`)
     } else {
       const file = this.store.fileFor(docId)
-      if (file) for (const link of this.refsOf(file)) this.approved.add(`${docId}:${link}`)
+      // Not what the file of a note in an excluded folder links to: written there, it is in no one else's note.
+      if (file && !this.store.isExcluded(file.path)) for (const link of this.refsOf(file)) this.approved.add(`${docId}:${link}`)
     }
     this.schedule(docId)
   }
 
-  private agree(note: Note, ref: string, listed: SharedAttachment, path: string): void {
-    this.attachments.setSharedBase(note.docId, ref, this.agreed(note, ref, listed, path))
+  /** `into`: this vault's version that came of merging the list's into it. */
+  private agree(note: Note, ref: string, listed: SharedAttachment, path: string, into?: string): void {
+    this.attachments.setSharedBase(note.docId, ref, this.agreed(note, ref, listed, path, into))
     this.checkResolves(note, ref, path)
   }
 
@@ -442,11 +456,13 @@ export class SharedFiles {
    * This vault agrees on the list's version: the one it replaced and the write that put it there go with the base - and
    * when it is this vault's own, the version it replaced in turn, which a write lost later brings back (`wait`).
    */
-  private agreed(note: Note, ref: string, listed: SharedAttachment, path: string): SharedBase {
+  private agreed(note: Note, ref: string, listed: SharedAttachment, path: string, into?: string): SharedBase {
     const current = this.attachments.sharedBase(note.docId, ref)
     const again = current?.hash === listed.hash
     const base: SharedBase = again && current.prev !== undefined ? { hash: listed.hash, path, prev: current.prev } : { hash: listed.hash, path }
     if (typeof listed.prev === 'string') base.parent = listed.prev
+    const merged = into ?? (again ? current.into : undefined)
+    if (merged !== undefined) base.into = merged
     const holds = versionsHeld(listed.prev, listed.holds, again ? current.holds : undefined).filter((held) => held !== listed.hash)
     if (holds.length > 0) base.holds = holds
     const write = writeOf(note.list, ref)
@@ -467,9 +483,10 @@ export class SharedFiles {
     await this.api.attachBlobs(note.room, { attach: [{ account: this.keys.accountId, vault: this.keys.vaultId, blob }] })
     const key = await this.keys.blobKeyForShare(blob)
     // Another device of the account changed the file or agreed on another version while this waited: the next pass weighs
-    // that (as `FolderFiles.publishNow`).
+    // that (as `FolderFiles.publishNow`) - unless the list names nothing for the link: that pass would end here again.
     const agreed = this.attachments.sharedBase(note.docId, ref)
-    if (this.attachments.entryOf(local.fileId)?.hash !== hash || agreed?.hash !== was?.hash || this.attachments.unseen(local.fileId, agreed)) {
+    const live = note.list.has(ref)
+    if (this.attachments.entryOf(local.fileId)?.hash !== hash || agreed?.hash !== was?.hash || (live && this.attachments.unseen(local.fileId, agreed))) {
       this.schedule(note.docId)
       return
     }

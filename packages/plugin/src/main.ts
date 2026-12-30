@@ -101,6 +101,7 @@ import { ReviewListModal, ReviewModal } from './history/ReviewModal'
 import type { VaultIndex } from './sync/VaultIndex'
 import { DESKTOP_LIVENESS, PHONE_LIVENESS, type SocketStatus, type VaultSocket } from './sync/VaultSocket'
 import { LockSeal, OwnLocks, inLockScope, lockNonce, type LockPurpose, type LockScope } from './sync/VaultLock'
+import { scopeHere } from './sync/vaultPaths'
 import { MycelSettingTab, DEFAULT_SETTINGS, MOBILE_DOWNLOAD_LIMIT_MB, type MycelSettings } from './settings'
 import { defaultDeviceName, deviceWords } from './device'
 import { CarriedTexts, SyncSession, type AccountNoticeKind, type SyncHost, type SyncTiming } from './SyncSession'
@@ -497,7 +498,7 @@ export default class MycelPlugin extends Plugin {
     this.register(
       notices.handle('moves', async () => {
         const moves = this.sync?.moves
-        if (moves && moves.waiting.length > 0) this.showMoves(moves)
+        if (moves && moves.held > 0) this.showMoves(moves)
         else new Notice('Mycel: nothing moved or deleted waits for you any more.')
       })
     )
@@ -590,7 +591,7 @@ export default class MycelPlugin extends Plugin {
       name: 'Moved or deleted while not syncing…',
       checkCallback: (checking) => {
         const moves = this.sync?.moves
-        if (!moves || moves.waiting.length === 0) return false
+        if (!moves || moves.held === 0) return false
         if (!checking) this.showMoves(moves)
         return true
       }
@@ -2204,7 +2205,20 @@ export default class MycelPlugin extends Plugin {
   }
 
   private movesHost(): MovesHost {
-    return { found: (_questions, moves) => this.showMoves(moves) }
+    return {
+      found: (_questions, moves) => this.showMoves(moves),
+      changed: () => this.movesModal?.refresh(),
+      held: (paths) => {
+        if (this.movesModal) return
+        noticeWithAction(
+          paths.length === 1
+            ? `Mycel: "${paths[0]}" lies where a note or file lay that you are still asked about. It does not sync until you decide.`
+            : `Mycel: ${paths.length} notes and files lie where others lay that you are still asked about, "${paths[0]}" among them. They do not sync until you decide.`,
+          15_000,
+          { label: 'Decide…', kind: 'moves', data: null, again: true }
+        )
+      }
+    }
   }
 
   /** The window about moves nobody saw: opened, or brought up to date if it is open already. */
@@ -2457,19 +2471,26 @@ export default class MycelPlugin extends Plugin {
     }
     const notes = store.allEntries()
     const owners = new Map(notes.map(({ docId, entry }) => [docId, entry.owner]))
+    const attachments = this.attachments
+    const files = attachments?.isReady ? attachments.allEntries() : []
+    // Asked now: the sync stops, and with it goes what it knows of names this device could not give.
+    const places = new Map<string, string | undefined>([
+      ...notes.map(({ docId }): [string, string | undefined] => [docId, store.pathOf(docId)]),
+      ...files.map(({ fileId }): [string, string | undefined] => [fileId, attachments?.pathOf(fileId)])
+    ])
     const readOnly = new Set(notes.filter(({ docId }) => store.isReadOnly(docId)).map(({ docId }) => docId))
     const shared = index
       .liveFolders()
       .filter(({ folder }) => folder.owner)
       .map(({ folder }) => ({ path: folder.path, owner: this.sharing?.nameOf(folder.owner as string) ?? (folder.owner as string) }))
-    const attachments = this.attachments
     const blobs = new Blobs(this.api, keys)
     return {
       vaultId: keys.vaultId,
       seal: new LockSeal(keys.settingsCrypto(), keys.vaultId),
       now: {
         notes,
-        files: attachments?.isReady ? attachments.allEntries() : [],
+        files,
+        placeOf: (id) => places.get(id),
         isExcluded: (path) => store.isExcluded(path),
         folderOwner: (path) => shared.filter((folder) => path.startsWith(`${folder.path}/`)).sort((a, b) => b.path.length - a.path.length)[0]?.owner ?? null,
         readOnly: (docId) => readOnly.has(docId)
@@ -2552,7 +2573,7 @@ export default class MycelPlugin extends Plugin {
     const moment = new Date(at).toLocaleString()
     if (!docId) return { text: `${await store.createNote(path, text)} is back, from the backup of ${moment}.`, undo: null }
     const settings = this.accountSettings
-    const record: RollbackRecord = { id: toHex(randomBytes(8)), startedAt: Date.now(), to: at, folder: store.entry(docId)?.path ?? path, kind: 'note', state: 'running', notes: 1, files: 0 }
+    const record: RollbackRecord = { id: toHex(randomBytes(8)), startedAt: Date.now(), to: at, folder: store.entry(docId)?.path ?? path, kind: 'note', docId, state: 'running', notes: 1, files: 0 }
     settings?.setRollback(record)
     let message: string
     try {
@@ -2613,7 +2634,8 @@ export default class MycelPlugin extends Plugin {
         // The shared folder's notice comes once its events settled, seconds later.
         const until = Date.now() + TRASHED_BY_ROLLBACK_MS
         for (const id of ids) this.trashedByRollback.set(id, until)
-      }
+      },
+      movingFolders: (moves) => this.folders?.rolledBack(moves)
     })
   }
 
@@ -2691,8 +2713,16 @@ export default class MycelPlugin extends Plugin {
     const keys = this.keys
     const purpose = keys ? await new LockSeal(keys.settingsCrypto(), keys.vaultId).open(lock.sealed) : null
     this.otherLock = { lock, purpose }
-    // A lock this device cannot read covers the vault.
-    const scope: LockScope = purpose?.scope ?? { kind: 'vault' }
+    // A lock this device cannot read covers the vault. One of a note or folder names it as the index does.
+    const { store, attachments } = this
+    const named: LockScope = purpose?.scope ?? { kind: 'vault' }
+    const scope = store
+      ? scopeHere(named, {
+          notes: store.allEntries(),
+          files: attachments?.isReady ? attachments.allEntries() : [],
+          placeOf: (id) => store.pathOf(id) ?? attachments?.pathOf(id)
+        })
+      : named
     const what = purpose ? `${purpose.what}, on ${deviceWords(purpose.device)}` : 'another device of yours'
     this.editLocks.set(false, {
       scope,
@@ -2968,10 +2998,10 @@ export default class MycelPlugin extends Plugin {
       this.folderMarks.destroy()
       return
     }
-    const live = index.liveFolders()
+    const live = this.folders?.marks() ?? index.liveFolders().map(({ folder }) => ({ path: folder.path, own: !folder.owner }))
     this.folderMarks.render(
-      live.filter(({ folder }) => !folder.owner).map(({ folder }) => folder.path),
-      live.filter(({ folder }) => folder.owner).map(({ folder }) => folder.path)
+      live.filter(({ own }) => own).map(({ path }) => path),
+      live.filter(({ own }) => !own).map(({ path }) => path)
     )
   }
 
@@ -3048,6 +3078,17 @@ export default class MycelPlugin extends Plugin {
           `"${name(news.path)}" was not shared: its folder "${name(news.folderPath)}" waits to move past an earlier state of the server. It stays where it is, and you are asked again once the folder has moved on.`,
           15_000
         )
+        return
+      case 'other-name':
+        new Notice(
+          news.emptied
+            ? `"${name(news.path)}" is not in the shared folder "${name(news.folderPath)}". That folder was still called "${name(news.here)}" on this device, but nothing of it was left there: "${name(news.here)}" is a folder of your own from now on.`
+            : `"${name(news.path)}" is not in the shared folder "${name(news.folderPath)}": on this device that folder is still called "${name(news.here)}". Rename it here to a name every device can give, and it is the shared folder on all of them again.`,
+          15_000
+        )
+        return
+      case 'folder-deleted':
+        new Notice(`The shared folder "${name(news.path)}" was deleted here, so it is no longer shared. ${people(news.people)} keep${news.people.length === 1 ? 's' : ''} a copy.`, 12_000)
         return
       case 'linked':
         new Notice(
