@@ -1,5 +1,5 @@
 import { Notice } from '../notices.js'
-import { folderRoom, isCanvasPath, isFilePath, portablePathProblem, type AttachmentEntry, type FolderFile, type FolderWrite, type VaultFolder } from '@mycel/shared'
+import { changedAt, folderRoom, isCanvasPath, isFilePath, portablePathProblem, type AttachmentEntry, type FolderFile, type FolderWrite, type VaultFolder } from '@mycel/shared'
 import { deriveFileId, type Bytes } from '@mycel/shared/crypto'
 import type { ConnectApi } from '../account/api.js'
 import type { SharedBase } from '../sync/AttachmentIndex.js'
@@ -243,7 +243,7 @@ export class FolderFiles {
       // another device of the account, whose index may arrive before the
       // folder's document does: it stays, for everyone from someone who may
       // write, as this vault's own otherwise.
-      const since = local.entry.updatedAt > listed.deletedAt
+      const since = changedAt(local.entry.updatedAt, base?.followed) > listed.deletedAt
       if (since && write) {
         if (changedHere) await this.publish(folderId, fi, local.fileId, base?.path ?? listed.path, listed.hash)
         else fi.reviveFile(file, base?.path ?? listed.path, this.keys.accountId)
@@ -261,7 +261,13 @@ export class FolderFiles {
     // With the version the folder's replaced, as its writer said - what a canvas both changed is merged against -, and
     // when it is this vault's own, the version it replaced in turn, which a write lost later brings back (1.1.6).
     // `into`: this vault's version that came of merging the folder's into it.
-    const agreed = (into?: string): SharedBase => {
+    // What this vault only did as the folder says: `following` names its file once it did (`Followed`).
+    const said = local && !local.entry.deletedAt ? Math.max(listed.updatedAt, changedAt(local.entry.updatedAt, base?.followed)) : listed.updatedAt
+    const did = (fileId: string): Pick<SharedBase, 'followed'> => {
+      const at = this.attachments.entryOf(fileId)?.updatedAt
+      return at === undefined ? {} : { followed: { at, said } }
+    }
+    const agreed = (into?: string, following?: string): SharedBase => {
       const current = this.attachments.folderBase(folderId, file)
       const again = current?.hash === listed.hash
       const agreed: SharedBase = { hash: listed.hash, path: listed.path }
@@ -271,6 +277,8 @@ export class FolderFiles {
       if (merged !== undefined) agreed.into = merged
       const holds = versionsHeld(listed.prev, listed.holds, again ? current.holds : undefined).filter((held) => held !== listed.hash)
       if (holds.length > 0) agreed.holds = holds
+      if (following !== undefined) Object.assign(agreed, did(following))
+      else if (current?.followed) agreed.followed = current.followed
       return withWrite(agreed, fi.fileWrite(file))
     }
     if (!local) {
@@ -284,7 +292,7 @@ export class FolderFiles {
       }
       const path = this.freePlace(joinPath(mount, listed.path))
       const fileId = await this.attachments.deliverFromFolder(path, listed, room, { id: folderId, file })
-      if (fileId) this.attachments.setFolderBase(folderId, file, agreed())
+      if (fileId) this.attachments.setFolderBase(folderId, file, agreed(undefined, fileId))
       return
     }
     if (local.entry.deletedAt) {
@@ -294,12 +302,14 @@ export class FolderFiles {
       const place = joinPath(mount, listed.path)
       const own = local.entry.path === place && this.attachments.fileAt(place) === null
       this.attachments.reviveFromFolder(local.fileId, own ? place : this.freePlace(place))
+      if (base) this.attachments.setFolderBase(folderId, file, { ...base, ...did(local.fileId) })
       return
     }
     // Where it lies: it follows the folder's renames while it lies where the folder had it.
     const rel = base?.path ?? listed.path
     if (listed.path !== rel && local.entry.path === joinPath(mount, rel) && !this.taken(joinPath(mount, listed.path))) {
       this.attachments.renameFromFolder(local.fileId, joinPath(mount, listed.path))
+      if (base) this.attachments.setFolderBase(folderId, file, { ...base, ...did(local.fileId) })
     }
     const now = this.attachments.entryOf(local.fileId) as AttachmentEntry
     const agree = (into?: string): void => this.attachments.setFolderBase(folderId, file, agreed(into))
@@ -321,7 +331,7 @@ export class FolderFiles {
       case 'adopt':
         // Changed here after all, while this waited for the file: the next pass weighs that.
         if (!(await this.attachments.adopt(local.fileId, listed, room))) return
-        agree()
+        this.attachments.setFolderBase(folderId, file, agreed(undefined, local.fileId))
         return
       case 'publish':
         // A reader's change stays here; the next version meets it as a conflict.

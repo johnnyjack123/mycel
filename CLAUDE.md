@@ -304,6 +304,9 @@ someone's notes. Treat them as rules, not preferences.
     (`unseen` in `LocalChange`) says nothing
     of the folder - concluded from those answers, each of four audits found another order of them that ended its share. And a note
     moved in on another device of the account is left to that device for `decideMs` before this one asks (`checkStrays`): asked on both, it was copied in twice.
+    And what a vault records doing as the folder says - a note taken over, a rename followed - is no change made there: it carries the time
+    of the change it followed (`Followed`, `changedAt`, 1.1.19), never its own as the time of a change. Weighed by its own, a delete
+    still on its way was older than the taking over, and a member's device brought the note back for everyone.
 30. **The past is written into the files only while the sync is stopped, and
     taken out before it starts again.** The Time Machine shows a moment in the
     vault's own files (`docs/TIMEMACHINE.md`); the sync would read every one of

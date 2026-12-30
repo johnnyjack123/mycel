@@ -49,6 +49,24 @@ export interface IndexEntry {
   folderPath?: string
   /** The write to the folder's document `folderPath` was taken from. */
   folderWrite?: FolderWrite
+  /** Set when this vault only did as the folder says - took the note over, followed a rename (1.1.19). */
+  followed?: Followed
+}
+
+/**
+ * What a vault recorded doing as a shared folder says is no change made there: the time of the change it followed counts,
+ * not when it did (`changedAt`). A device that took a note over while its delete was on its way undid it for everyone.
+ */
+export interface Followed {
+  /** The entry's `updatedAt` then. Another one by now: it was changed since. */
+  at: number
+  /** When what it followed was changed. */
+  said: number
+}
+
+/** When an entry of the vault index was changed, by whoever did - never after this vault heard of it, whatever they say. */
+export function changedAt(updatedAt: number, followed: Followed | undefined): number {
+  return followed?.at === updatedAt ? Math.min(followed.said, updatedAt) : updatedAt
 }
 
 /**

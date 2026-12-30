@@ -54,6 +54,8 @@ export interface AdoptOptions {
   folder?: string
   folderPath?: string
   folderWrite?: FolderWrite
+  /** Taken over from someone else, whose change was made then (`Followed.said`). */
+  said?: number
 }
 
 export class VaultIndex {
@@ -222,6 +224,7 @@ export class VaultIndex {
     if (options.folder) entry.folder = options.folder
     if (options.folderPath !== undefined) entry.folderPath = options.folderPath
     if (options.folderWrite) entry.folderWrite = options.folderWrite
+    if (options.said !== undefined) entry.followed = { at: entry.updatedAt, said: options.said }
     this.doc.transact(() => {
       this.files.set(docId, entry)
     }, 'local')
@@ -231,9 +234,10 @@ export class VaultIndex {
    * A note's place in a shared folder - or none, `folder` null - with the
    * sharing that follows from it: shared, and for someone else's folder whose
    * it is and what this account may do. `write`: the write to the folder's
-   * document the place was taken from.
+   * document the place was taken from. `said`: this vault only does as the
+   * folder says, whose change was made then (`Followed`).
    */
-  setFolderOf(docId: string, folder: { id: string; path: string; owner?: string; role?: ShareRole; write?: FolderWrite } | null): void {
+  setFolderOf(docId: string, folder: { id: string; path: string; owner?: string; role?: ShareRole; write?: FolderWrite; said?: number } | null): void {
     const entry = this.files.get(docId)
     if (!entry || entry.deletedAt) return
     const next: IndexEntry = { ...entry }
@@ -250,9 +254,11 @@ export class VaultIndex {
       delete next.folderPath
       delete next.folderWrite
     }
-    if (JSON.stringify(next) === JSON.stringify(entry)) return
+    const said = folder?.said
+    if (JSON.stringify(next) === JSON.stringify(entry) && (said === undefined || entry.followed?.at === entry.updatedAt)) return
+    const now = Date.now()
     this.doc.transact(() => {
-      this.files.set(docId, { ...next, updatedAt: Date.now() })
+      this.files.set(docId, { ...next, updatedAt: now, ...(said === undefined ? {} : { followed: { at: now, said } }) })
     }, 'local')
   }
 

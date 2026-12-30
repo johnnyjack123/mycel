@@ -1,6 +1,7 @@
 import { TFile, TFolder, type App } from 'obsidian'
 import * as Y from 'yjs'
 import {
+  changedAt,
   docRoom,
   folderRoom,
   isNotePath,
@@ -846,8 +847,9 @@ export class Folders {
       if (entry.leftAt) continue
       if (entry.deletedAt) {
         if (known && !known.deletedAt && known.folder === folderId) {
-          // Changed here after it was deleted elsewhere: it stays, for everyone.
-          if (write && known.updatedAt > entry.deletedAt) fi.revive(docId, this.relOf(known.path, mount) ?? entry.path, me)
+          // Changed here after it was deleted elsewhere: it stays, for everyone. Taken over from the folder is no such
+          // change: a device new to it brought back what was deleted at that moment (1.1.19).
+          if (write && changedAt(known.updatedAt, known.followed) > entry.deletedAt) fi.revive(docId, this.relOf(known.path, mount) ?? entry.path, me)
           else this.index.markDeleted(docId)
         }
         continue
@@ -860,7 +862,8 @@ export class Folders {
           role: folder.role,
           folder: folderId,
           folderPath: entry.path,
-          folderWrite: fi.noteWrite(docId)
+          folderWrite: fi.noteWrite(docId),
+          said: entry.updatedAt
         })
         continue
       }
@@ -885,13 +888,14 @@ export class Folders {
         // Restored in the folder - or a delete here that was never decided on.
         if (this.undecided(folderId, known.deletedAt)) continue
         this.index.revive(docId, this.freePlace(target))
-        this.index.setFolderOf(docId, { id: folderId, path: entry.path, owner: folder.owner, role: folder.role })
+        this.index.setFolderOf(docId, { id: folderId, path: entry.path, owner: folder.owner, role: folder.role, said: entry.updatedAt })
         continue
       }
       const following = known.folderPath === undefined ? known.path === target : known.path === joinPath(mount, known.folderPath)
       if (known.folder !== folderId || known.folderPath !== entry.path || (folder.owner && known.role !== this.roleOf(known, folder))) {
+        const said = Math.max(entry.updatedAt, changedAt(known.updatedAt, known.followed))
         if (following && known.path !== target && !this.taken(target, known.path)) this.index.rename(docId, target)
-        this.index.setFolderOf(docId, { id: folderId, path: entry.path, owner: folder.owner, role: this.roleOf(known, folder), write: fi.noteWrite(docId) })
+        this.index.setFolderOf(docId, { id: folderId, path: entry.path, owner: folder.owner, role: this.roleOf(known, folder), write: fi.noteWrite(docId), said })
       }
     }
     if (this.files) {
