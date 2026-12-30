@@ -64,6 +64,9 @@ await round('a folder ended and given again twice in a row', { 'Own.md': 'own\n'
   await pia.folders!.share('Plans', mac.accountId, 'write', false)
   check(await eventually(() => [mac, windows].every((of) => under(of, 'Shared/').split(' | ').length === 3), 20_000), 'both devices have the folder', [files(mac), files(windows)])
   await delay(1_500)
+  // Two devices taking the folder in at the same moment may choose different places for it, and the one that stays may hold copies
+  // kept of the share before: those are asked about. The question stays open: what goes to the owner then, nobody was asked about.
+  for (const device of [mac, windows]) device.moveInAnswer = null
   for (let once = 0; once < 2; once += 1) {
     await pia.folders!.revoke(folderId(pia, 'Plans'), mac.accountId)
     await delay(150)
@@ -84,6 +87,7 @@ await round('a folder ended and given again twice in a row', { 'Own.md': 'own\n'
   await delay(4_000)
   check(files(mac).join() === files(windows).join(), 'EXPECTED SAFE: both have the same', [files(mac), files(windows)])
   check(![mac, windows].some((of) => files(of).some((path) => path.endsWith('.md') && of.vault.text(path) === '')), 'EXPECTED SAFE: none is empty once they connected again', [holds(mac), holds(windows)])
+  console.log(`      asked: ${[mac, windows].map((of) => of.askedMoveIn.join(', ') || 'nothing').join(' / ')}`)
   check(files(pia).join() === 'Plans/Hub.md,Plans/Plan.md,Plans/Report.pdf', 'EXPECTED SAFE: nothing new came to the owner', files(pia))
 })
 

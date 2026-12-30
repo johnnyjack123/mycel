@@ -108,6 +108,10 @@ export class KeyRing {
   private readonly sealedByRoom = new Map<string, Record<string, string>>()
   /** The epoch a room was last said to be tied wrongly in, so the log says it once. */
   private readonly toldTie = new Map<string, number>()
+  /** Of others' notes, by epoch and folder epoch: whether their owner sealed this account another key than the folder's (`sealedApart`). */
+  private readonly apart = new Map<string, boolean>()
+  /** Epochs of others' notes the server was asked for a sealed key of, once each. */
+  private readonly askedSealed = new Set<string>()
   /** Epochs of others' notes read under a folder's key while this vault's index does not have the note in it (`onItsOwn`). */
   private readonly readByFolder = new Set<string>()
   private readonly tiesByRoom = new Map<string, KnownTies>()
@@ -459,6 +463,36 @@ export class KeyRing {
   }
 
   /**
+   * Whether the owner of a note sealed this account another key for an epoch than the one of the folder the server ties it
+   * to. For an honest server the two are the same; another one says that the note is not in that folder - also where this
+   * vault's index has it there: anyone who may write in the folder can name it in the folder's document, and nothing took
+   * the folder off a note that had left it. Written by the index and the server alone, its text went to everyone in that
+   * folder (audit 22, M5). `ask`: before something is written, for a sealed key not here yet. Null: no answer.
+   */
+  private async sealedApart(docId: string, epoch: number, tie: FolderTie | null, options: NoteKeyPlace, ask: boolean): Promise<boolean | null> {
+    if (!tie || options.owned) return false
+    const room = docRoom(docId)
+    const id = `${room}#${epoch}#${tie.folder}.${tie.epoch}`
+    const known = this.apart.get(id)
+    if (known !== undefined) return known
+    if (this.sealed(room)[String(epoch)] === undefined) {
+      if (!ask) return false
+      if (!this.askedSealed.has(`${room}#${epoch}`)) {
+        if ((await this.fetchKeys(room)) === null) return null
+        this.askedSealed.add(`${room}#${epoch}`)
+      }
+      if (this.sealed(room)[String(epoch)] === undefined) return false
+    }
+    const [given, folderKey] = [await this.sealedKeyOf(room, epoch), await this.folderKey(tie.folder, tie.epoch)]
+    if (!given || !folderKey) return false
+    const derived = await folderKeys.doc(folderKey, docId, epoch)
+    const apart = given.length !== derived.length || given.some((byte, at) => byte !== derived[at])
+    if (apart) log.warn(`${room}: the server ties epoch ${epoch} to the folder ${tie.folder}, and its owner sealed another key for it; written and read under that one`)
+    this.apart.set(id, apart)
+    return apart
+  }
+
+  /**
    * The key its owner sealed for an epoch of a note given on its own; null when there is none. And none for an epoch this
    * device already took the folder's key for: a push holding that one must not be let through by this one arriving.
    */
@@ -475,13 +509,18 @@ export class KeyRing {
 
   /**
    * Under which tie something is written into a note: null for its own key. Undefined for not at all - a folder this vault
-   * does not have it in, or one behind its floor.
+   * does not have it in, or one behind its floor. `key`: the one handed out for it; the folder's, had before this device
+   * knew of the one sealed to it, is none to write with.
    */
-  private async writtenUnder(docId: string, epoch: number, options: NoteKeyPlace): Promise<FolderTie | null | undefined> {
+  private async writtenUnder(docId: string, epoch: number, options: NoteKeyPlace, key?: CryptoKey): Promise<FolderTie | null | undefined> {
     if (!this.epochHolds(docRoom(docId), epoch)) return undefined
     const tie = await this.tieOf(docId, epoch, options)
-    const given = this.onItsOwn(docId, tie, options) && !this.folderBehind(docId, tie) && (await this.givenKey(docId, epoch)) !== null
-    if (given) return null
+    const apart = await this.sealedApart(docId, epoch, tie, options, true)
+    if (apart === null) return undefined
+    const alone = tie !== null && (apart || this.onItsOwn(docId, tie, options))
+    const given = alone && (apart || !this.folderBehind(docId, tie)) ? await this.givenKey(docId, epoch) : null
+    if (given) return key === undefined || key === given ? null : undefined
+    if (apart) return undefined
     return this.tieAgrees(docId, tie) ? tie : undefined
   }
 
@@ -825,7 +864,7 @@ export class KeyRing {
       },
       key: async (epoch) => {
         const tie = await this.tieOf(docId, epoch, options)
-        const alone = this.onItsOwn(docId, tie, options)
+        const alone = tie !== null && (this.onItsOwn(docId, tie, options) || (await this.sealedApart(docId, epoch, tie, options, false)) === true)
         const given = alone ? await this.givenKey(docId, epoch) : null
         if (given) return given
         // Not sealed to this account, it can only be read, with the folder's key where this device has that.
@@ -854,13 +893,13 @@ export class KeyRing {
         return changed
       },
       unanswered: () => this.unanswered,
-      pack: async (epoch, authorTs, update) => {
-        const tie = await this.writtenUnder(docId, epoch, options)
+      pack: async (epoch, authorTs, update, key) => {
+        const tie = await this.writtenUnder(docId, epoch, options, key)
         return tie === undefined ? null : this.packFor(room, epoch, ownerOf(), tie, authorTs, update)
       },
       mayEncrypt: async (epoch) => (await this.writtenUnder(docId, epoch, options)) !== undefined,
-      packPresence: async (epoch, update) => {
-        const tie = await this.writtenUnder(docId, epoch, options)
+      packPresence: async (epoch, update, key) => {
+        const tie = await this.writtenUnder(docId, epoch, options, key)
         return tie === undefined ? null : this.presenceFor(room, epoch, ownerOf(), tie, update)
       },
       checkPresence: async (epoch, plaintext) => this.checkPresenceOf(room, epoch, ownerOf(), await this.tieOf(docId, epoch, options), plaintext),
@@ -973,7 +1012,7 @@ export class KeyRing {
 
   /** Lets go of the keys opened or derived for a room: its owner sealed them anew - after replacing its own. */
   private forgetKeys(room: string): void {
-    for (const id of Array.from(this.keys.keys())) if (id.startsWith(`${room}#`)) this.keys.delete(id)
+    for (const known of [this.keys, this.apart]) for (const id of Array.from(known.keys())) if (id.startsWith(`${room}#`)) known.delete(id)
   }
 
   /** A folder's keys asked for again; true when they changed, and what was derived from them is let go of. */
@@ -985,7 +1024,7 @@ export class KeyRing {
     for (const id of Array.from(this.folderKeyCache.keys())) if (id.startsWith(`${folderId}#`)) this.folderKeyCache.delete(id)
     this.forgetKeys(room)
     // Every note's key in the folder derives from its keys.
-    for (const id of Array.from(this.keys.keys())) if (id.includes(`#${folderId}.`)) this.keys.delete(id)
+    for (const known of [this.keys, this.apart]) for (const id of Array.from(known.keys())) if (id.includes(`#${folderId}.`)) known.delete(id)
     return true
   }
 
@@ -1157,7 +1196,7 @@ export class KeyRing {
     this.secrets.save(`${TIES_PREFIX}${room}`, null)
     this.floors.delete(room)
     this.secrets.save(`${FLOOR_PREFIX}${room}`, null)
-    for (const id of Array.from(this.keys.keys())) if (id.startsWith(`${room}#`)) this.keys.delete(id)
+    this.forgetKeys(room)
   }
 
   /**

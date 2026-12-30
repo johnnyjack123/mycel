@@ -28,6 +28,12 @@ await duo('changed on both in the archive, then taken back out', base, async ({ 
 
 await duo('changed on Windows without a network while it is archived on the Mac', base, async ({ mac, windows }) => {
   for (const device of [mac, windows]) exclude(device, 'Archive/**')
+  // Both write the picture's entry, and the index keeps the one of the higher client id: Windows', so that the round says the
+  // same every time. The other order is `audit22/changed-away-while-it-is-archived.mts` (audit 22, L5).
+  const docs = [mac, windows].map((device) => (device.attachmentIndex as unknown as { doc: { clientID: number } }).doc)
+  const [low, high] = docs.map((doc) => doc.clientID).sort((a, b) => a - b)
+  docs[0].clientID = low
+  docs[1].clientID = high
   const back = offline(windows)
   await windows.vault.userWriteBinary('Photo.png', picture(23))
   await move(mac, 'Photo.png', 'Archive/Photo.png')

@@ -31,6 +31,10 @@ belong to which shared note. It sees no names, paths or content.
     laptop was emptied everywhere. Someone else's shared note deleted there is not left either.
   - Something of this device's own at that name stays what it is; what is moved in elsewhere lies
     beside it here, and is this device's own from then on.
+  - What is written in there goes to nobody, and nothing written elsewhere over it (1.1.24): a copy
+    nobody wrote in goes on following its note, one written in stays as it is until it is moved out,
+    and is merged then. Before, an archived note that was shared still gave away what was written in
+    it, with the next change from elsewhere or with every keystroke in an editor left open.
   - A move travels on: out of the folder on one device, it is out of it on all, those that had
     deleted it included, and syncs again, with what was written meanwhile.
   - The exclusion taken back, with the next start everything the account still has there comes to

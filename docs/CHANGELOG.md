@@ -8,6 +8,19 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.24** (2026-12-30, branch `fix/audit-22`) - **The twenty-second audit's medium findings, fixed** (`docs/AUDIT22.md`: five
+  medium, five low; the last round before 1.2.0, of two questions).
+  - **What is written in an excluded folder stays there.** A note still shared, moved into the archive and written on there, sent that
+    text to its people with the next change from elsewhere, or with every keystroke in an editor left open; a picture or canvas did
+    the same (M1). A copy written in is neither sent nor written over until it is moved out, and merged then.
+  - **A private note is never folded into a shared one of its name** (M2): lying where an own shared note came to lie, it was taken for
+    that one, and its text went to everyone in it. It is a note of its own beside it now, `(own copy)`; so is a picture.
+  - **A private folder where an archived shared one had lain** became the shared one when it was moved out (M3).
+  - **"The server lost its data" was asked where it did not** (M4): sharing a note with a second person makes its starting point anew
+    at the same place in the log, and the first person's device took that for another log.
+  - **A note that had left a shared folder,** given to someone on its own, was written under the folder's key where a malicious server
+    said so (M5). The key its owner sealed decides now.
+  - **Checked by** the audit's scripts (`test:audit22`, each with a finding failing on 1.1.23) and one written with the fixes.
 - **1.1.23** (2026-12-30, branch `fix/audit-21`) - **The twenty-first audit's findings, fixed** (`docs/AUDIT21.md`: two medium, four
   low, and three of the five older ones it came across).
   - **What lies in an excluded folder is each device's own.** Deleted there, a note or picture went to the trash on every device; so did

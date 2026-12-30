@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { check, delay, Device, eventually, finish, slowed, useServer, VAULT } from './harness.mjs'
 
-const { docRoom } = await import('@mycel/shared')
+const { docRoom, indexRoom } = await import('@mycel/shared')
 const { KeyRing } = await import('../src/account/KeyRing.js')
 const { NoteHistory } = await import('../src/history/NoteHistory.js')
 const { Blobs } = await import('../src/sync/Blobs.js')
@@ -356,6 +356,10 @@ try {
       await eventually(() => P1.vault.text('Shared/Shared.md') === 'from anna\nand more\n' && P2.vault.text('Shared/Shared.md') === 'from anna\nand more\n'),
       'and shares it with both of P\'s devices'
     )
+    // Not before what P2 wrote of it in the index is sent: arriving only after the end of the share, it brings the ended entry
+    // back, and the note carries on as `Shared (own copy).md` (`docs/AUDIT22.md`, "Seen on the way").
+    const indexSent = (of: Device): boolean => of.socket?.isSettled(indexRoom(of.keys?.vaultId ?? '')) === true
+    check(await eventually(() => indexSent(P2) && indexSent(P1)), 'both told their index')
     await P2.shutdown()
     // Text replaced, not only added: without the last agreed text the two
     // versions could only be unioned, and the old words would stay in.

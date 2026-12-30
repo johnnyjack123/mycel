@@ -3,7 +3,7 @@
 _Last updated: 2026-12-30 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
 1.0.0 was released on 2026-12-05, 1.0.1 for the community directory's review. 0.9 - hardening and the security audits -
 was built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found
-from now on are fixed as they come (the user). Current version: **1.1.23**; released: **1.1.1**, the
+from now on are fixed as they come (the user). Current version: **1.1.24**; released: **1.1.1**, the
 same day as 1.1.0, whose two errors in the directory's review had taken the plugin out of it. A release is made from a
 minor version alone (the user, 2026-12-06; 1.1.1 their exception): the next is 1.2.0. Its audit, the twelfth, is
 done and its findings fixed in 1.1.13 (`docs/AUDIT12.md`); the thirteenth, of those fixes, found one medium and three low
@@ -13,9 +13,10 @@ of 1.1.16, three medium and two low (fixed in 1.1.17, `docs/AUDIT16.md`), the se
 four medium and four low (fixed in 1.1.18, `docs/AUDIT17.md`), the eighteenth, of 1.1.18, six medium and three low (fixed in
 1.1.20, `docs/AUDIT18.md`), the nineteenth, of 1.1.19 and 1.1.20, five medium and five low (fixed in 1.1.21, `docs/AUDIT19.md`), the
 twentieth, of 1.1.21, four medium and two low (fixed in 1.1.22, `docs/AUDIT20.md`), the twenty-first, of 1.1.22, two medium and four
-low (fixed in 1.1.23, `docs/AUDIT21.md`). One more small round follows, of the exclusions and of the key of a note given on its own
-(`audit-21..audit-22`), and then none, whatever rare it still finds (the user, 2026-12-30): then the release branch and the
-directory's preview scan of it, which the user runs._
+low (fixed in 1.1.23, `docs/AUDIT21.md`). The twenty-second and last, a small one of the exclusions and of the key of a note given on
+its own, found five medium and five low (`docs/AUDIT22.md`); the medium are fixed in 1.1.24, the low wait for a patch after the
+release, with two older things seen on the way, and no further round follows (the user, 2026-12-30). Next: the release branch and the directory's preview scan of it,
+which the user runs._
 
 ## Where we are
 
@@ -32,7 +33,7 @@ forks, trash, surviving the server), `docs/PHASE4.md` (attachments), `docs/PHASE
 codes, 2FA), `docs/PHASE6.md` (the backup server), `docs/PHASE7.md` (shared folders),
 `docs/TIMEMACHINE.md` (the Time Machine), `docs/PHASE8.md` (0.9), `docs/PHASE9.md` (1.1: sharing through a link),
 `docs/MOVES.md` (moves nobody saw), `docs/SERVERBACKUP.md` (the whole server backed up). The audits are in
-`docs/AUDIT.md` to `docs/AUDIT21.md` (`audit-21` the last so far, before 1.2.0); how the next one is briefed, `docs/AUDIT-BRIEF.md`. Running them: `docs/SERVER.md`, `docs/BACKUP.md`. Every version and how its
+`docs/AUDIT.md` to `docs/AUDIT22.md` (`audit-22` the last before 1.2.0); how the next one is briefed, `docs/AUDIT-BRIEF.md`. Running them: `docs/SERVER.md`, `docs/BACKUP.md`. Every version and how its
 fixes were verified: `docs/CHANGELOG.md`.
 
 ### How 1.0.0 came about: the device run

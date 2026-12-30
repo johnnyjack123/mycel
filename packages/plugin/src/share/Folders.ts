@@ -1403,8 +1403,22 @@ export class Folders {
     for (const { folderId, folder } of this.index.liveFolders()) {
       if (this.missing.has(folderId)) continue
       const lay = [here?.get(folderId) ?? folder.path, folder.path].find((path) => path === from || inside(path, from))
-      if (lay !== undefined) this.moveFolder(folderId, folder, `${to}${lay.slice(from.length)}`)
+      if (lay !== undefined && this.isHere(folderId, lay)) this.moveFolder(folderId, folder, `${to}${lay.slice(from.length)}`)
     }
+  }
+
+  /**
+   * Whether the folder lying at a shared one's place is that one. In an excluded folder only something of it there says so:
+   * what is deleted there is this device's alone and goes on elsewhere, and what is made there nobody hears of. Taken for
+   * it by its name, a private folder moved out of the archive was the shared one from then on, for everyone in that
+   * (audit 22, M3).
+   */
+  private isHere(folderId: string, place: string): boolean {
+    return !this.isExcludedFolder(place) || this.holdsAt(folderId, place) === 'folder'
+  }
+
+  private isExcludedFolder(place: string): boolean {
+    return this.store.isExcluded(joinPath(place, 'note.md'))
   }
 
   /**
@@ -1731,6 +1745,7 @@ export class Folders {
       for (const { folderId, folder } of this.index.liveFolders()) {
         const lay = here.get(folderId) ?? folder.path
         if (this.missing.has(folderId) || lay === folder.path || this.isFolder(folder.path) || (lay !== event.from && !inside(lay, event.from))) continue
+        if (!this.isHere(folderId, lay)) continue
         const now = `${event.to}${lay.slice(event.from.length)}`
         this.moveFolder(folderId, folder, now)
         here.set(folderId, now)
@@ -1757,7 +1772,7 @@ export class Folders {
       const mount = here.get(folderId) ?? folder.path
       if (this.isFolder(mount) || this.missing.has(folderId)) continue
       // In an excluded folder it is this device's alone, as its notes are: deleted there, it goes on everywhere else.
-      if (this.store.isExcluded(joinPath(mount, 'note.md'))) continue
+      if (this.isExcludedFolder(mount)) continue
       const lay = mount === folder.path && this.store.folderPlace(folderId) === mount
       const named = lay && events.some((event) => event.kind === 'deleted' && (event.path === mount || inside(mount, event.path)))
       const went = (change: LocalChange | LocalFileChange): boolean =>

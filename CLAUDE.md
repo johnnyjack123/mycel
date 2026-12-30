@@ -56,7 +56,9 @@ the seventeenth, of 1.1.17's, with four medium and four low (fixed in 1.1.18), *
 the eighteenth, of 1.1.18's, with six medium and three low (fixed in 1.1.20), **`docs/AUDIT18.md`**;
 the nineteenth, of 1.1.20's, with five medium and five low (fixed in 1.1.21), **`docs/AUDIT19.md`**;
 the twentieth, of 1.1.21's, with four medium and two low (fixed in 1.1.22), **`docs/AUDIT20.md`**;
-the twenty-first, of 1.1.22's, with two medium and four low (fixed in 1.1.23), **`docs/AUDIT21.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
+the twenty-first, of 1.1.22's, with two medium and four low (fixed in 1.1.23), **`docs/AUDIT21.md`**;
+the twenty-second and last before 1.2.0, narrowed to two questions, with five medium and five low (the medium fixed in 1.1.24),
+**`docs/AUDIT22.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
 Licence: AGPL-3.0-or-later (`LICENSE.md`, the user, 2026-11-03).
 
 ## Non-negotiable invariants
@@ -148,7 +150,11 @@ someone's notes. Treat them as rules, not preferences.
     the deleted note's (`stuck`), read into none and written by none, until the delete goes through (1.1.21) - let go of first, the old
     file replaced the new one everywhere. In an excluded folder the index says nothing of what lies here: whose a file there is, only
     this device's state tells, and a delete there is this device's alone (`onDelete`, `archiveBeside`, 1.1.23) - told, an archive
-    emptied on one device was emptied on all; only moves in, within and out travel. And two names a case apart are one place: renamed so while Mycel was not
+    emptied on one device was emptied on all; only moves in, within and out travel. Nor does what is written there go out, or anything over it, until it is moved out
+    (`keptApart`, 1.1.24): an archived note still shared sent the private text written in it to its people, an editor left open
+    every keystroke. And no file becomes the note that is to lie at its place because the names agree: only this device's state,
+    or the person joining, says that it is that note (`isForeign`, `freePlace`, 1.1.24) - a private note was folded into an own
+    shared one. And two names a case apart are one place: renamed so while Mycel was not
     running, a note is told as renamed, never taken in as a second one (`Moves.followCase`), and a folder renamed so elsewhere is
     renamed as a folder here (`FolderCase`): its files moved one by one, on Windows it keeps its old name (audit 18, M2).
 14. **Nothing readable leaves the device.** Frames, snapshots, presence, titles
@@ -1385,6 +1391,7 @@ npm run test:audit18   # every finding of the eighteenth audit (docs/AUDIT18.md)
 npm run test:audit19   # every finding of the nineteenth audit (docs/AUDIT19.md), of 1.1.20's fixes, names passed on in a shared folder, a folder or note shared a second time, and what lies next to the findings
 npm run test:audit20   # every finding of the twentieth audit (docs/AUDIT20.md), of 1.1.21's fixes, and what lies next to them
 npm run test:audit21   # every finding of the twenty-first audit (docs/AUDIT21.md), of 1.1.22's fixes, and what lies next to them
+npm run test:audit22   # every finding of the twenty-second audit (docs/AUDIT22.md), of 1.1.23's fixes, and what lies next to them
                        # not in CI, for a new fault: packages/plugin/scripts/fuzz/{vault,folder,files}.mts, devices doing whatever comes, by a seed
 npm run test:link      # a note shared through a link (1.1): made, listed, read live by guests built from the page's code, a second link's rotation, revoked, expired, the token's scope, a link nobody recorded, the page's headers; a link that edits, carets both ways with their marks, a reader's forged push refused, an expired link revoked by the owner's other device; a note's pictures; a shared folder through a link: read, edited, notes created and renamed, its picture, the token's reach, revoked, expired, ended with the share; offline: the guest's rooms in fake-indexeddb, opened with no network, typed offline and sent later, a log not the one kept held, an ended link's unsent changes, a folder's note sent unopened, the service worker served; the pictures a print waits for — in-process server
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
