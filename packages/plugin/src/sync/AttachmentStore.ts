@@ -8,6 +8,7 @@ import { BlobMissing, type Blobs } from './Blobs.js'
 import { matchesGlob } from './glob.js'
 import { besides, KeptNames, keptNameNotice, numbered, renameInRounds, StuckDeletes, stuckDeleteNotice } from './renames.js'
 import { vaultFind, vaultHolds } from './vaultPaths.js'
+import type { AsLast } from './DocStore.js'
 import type { AttachmentState, StateStore } from './StateStore.js'
 import type { EmptyReads } from './EmptyReads.js'
 import type { FolderCase } from './folderCase.js'
@@ -80,10 +81,13 @@ export type AttachmentSyncState = 'synced' | 'unsent' | 'waiting' | 'local' | 'u
  * shared folder decides from, as it does for notes (`LocalChange`).
  */
 export type LocalFileChange =
-  /** `found`: a scan came across it, no event said it was made here - a folder asks before it takes it in. */
-  | { kind: 'created'; fileId: string; path: string; found?: boolean }
+  /**
+   * `found`: a scan came across it, no event said it was made here - a folder asks before it takes it in. `madeIn`: the shared
+   * folder it was made in, not told of it yet (`Folders.gather`).
+   */
+  | { kind: 'created'; fileId: string; path: string; found?: boolean; madeIn?: string }
   /** `lay`: where it lay here, which for one under a name of its own is not where the index had it. `unseen`: as a note's (`LocalChange`). */
-  | { kind: 'renamed'; fileId: string; from: string; lay: string; to: string; unseen?: boolean }
+  | { kind: 'renamed'; fileId: string; from: string; lay: string; to: string; unseen?: boolean; madeIn?: string }
   | { kind: 'deleted'; fileId: string; path: string; unseen?: boolean }
 
 export interface Transfers {
@@ -268,7 +272,7 @@ export class AttachmentStore {
   )
   /** Files deleted on another device that this one cannot move to the trash. */
   private readonly stuck = new StuckDeletes(
-    () => void this.applyRemoteChanges(),
+    () => this.applyRemoteChanges(),
     (path) => void new Notice(stuckDeleteNotice(path), 15_000)
   )
   private applying: Promise<void> = Promise.resolve()
@@ -1394,7 +1398,9 @@ export class AttachmentStore {
     do {
       const pending = this.index.live().flatMap(({ fileId, entry }) => {
         const known = this.state.attachment(fileId)
-        const follows = known && known.path !== entry.path && !this.isExcluded(entry.path) && !this.oldNames.waits(fileId) && !this.displaced.has(fileId)
+        // Into an excluded folder too, as a note is: left behind, it was deleted or renamed here as the one archived there,
+        // which went to the trash on the other device (audit 20, M3).
+        const follows = known && known.path !== entry.path && !this.oldNames.waits(fileId) && !this.displaced.has(fileId) && !this.heldMoves.has(fileId)
         return follows ? [{ id: fileId, at: known.path, to: entry.path }] : []
       })
       await renameInRounds(pending, {
@@ -1476,17 +1482,17 @@ export class AttachmentStore {
     const entry = this.index.entry(fileId)
     const known = this.state.attachment(fileId)
     if (!entry || entry.deletedAt || !known || this.stopped) return
+    // Asked about: moved or deleted while Mycel was not running (`Moves`), and what lies there now is another one.
+    if (this.heldMoves.has(fileId)) return
     let file = this.app.vault.getAbstractFileByPath(known.path)
     if (!(file instanceof TFile)) {
-      // Asked about: moved or deleted while Mycel was not running (`Moves`).
-      if (this.heldMoves.has(fileId)) return
       // Gone here without this device noticing - deleted while Obsidian was
       // closed. Like a note, it is fetched again rather than deleted everywhere.
       this.state.forgetAttachment(fileId)
       await this.pull(fileId, true, known.path)
       return
     }
-    if (known.path !== entry.path && !this.isExcluded(entry.path) && !this.oldNames.waits(fileId)) {
+    if (known.path !== entry.path && !this.oldNames.waits(fileId)) {
       if (this.app.vault.getAbstractFileByPath(entry.path)) log.warn(`${known.path}: renamed elsewhere to ${entry.path}, which is taken here`)
       else await this.renameTo(fileId, entry.path)
       file = this.app.vault.getAbstractFileByPath(this.state.attachment(fileId)?.path ?? '')
@@ -1555,7 +1561,7 @@ export class AttachmentStore {
     })
   }
 
-  /** As a note's (`DocStore.isDisplaced`, `wasDisplaced`, `liveAt`, `isAsLast`). */
+  /** As a note's (`DocStore.isDisplaced`, `wasDisplaced`, `liveAt`, `asLast`). */
   isDisplaced(fileId: string): boolean {
     return this.displaced.has(fileId)
   }
@@ -1569,10 +1575,11 @@ export class AttachmentStore {
     return fileId !== undefined && this.indexedPath(fileId) !== undefined ? fileId : undefined
   }
 
-  async isAsLast(fileId: string, file: TFile): Promise<boolean> {
+  async asLast(fileId: string, file: TFile): Promise<AsLast> {
     const known = this.state.attachment(fileId)
-    if (!known || known.size !== file.stat.size) return false
-    return (await contentHash(new Uint8Array(await this.app.vault.readBinary(file)))) === known.hash
+    if (!known || known.size !== file.stat.size) return 'other'
+    if ((await contentHash(new Uint8Array(await this.app.vault.readBinary(file)))) !== known.hash) return 'other'
+    return known.size === 0 || this.index.live().some(({ fileId: other, entry }) => other !== fileId && entry.hash === known.hash) ? 'alike' : 'itself'
   }
 
   /** As a note's (`DocStore.isMissing`). */

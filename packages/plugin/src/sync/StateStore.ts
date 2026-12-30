@@ -31,6 +31,11 @@ export interface FileState {
    * which that file, written in meanwhile, would be a change of this one (audit 19, M1). Gone once the two agree again.
    */
   displaced?: boolean
+  /**
+   * Renamed here, in Obsidian, to a place the person is still asked about (`Moves`): where its file lies until that is
+   * answered. Forgotten over a restart, the window said that this one was most likely deleted (audit 20, L2).
+   */
+  waitsAt?: string
 }
 
 /**
@@ -459,6 +464,24 @@ export class StateStore {
       changed = true
     }
     if (changed && ids.length > 0) void this.flush()
+  }
+
+  waitsAt(id: string): string | undefined {
+    return (this.entries.get(id) ?? this.attachments.get(id))?.waitsAt
+  }
+
+  /** Written at once, as `setDisplaced`. */
+  setWaitsAt(id: string, path: string | null): void {
+    const known: FileState | undefined = this.entries.get(id) ?? this.attachments.get(id)
+    if (!known || known.waitsAt === (path ?? undefined)) return
+    if (path === null) delete known.waitsAt
+    else known.waitsAt = path
+    void this.flush()
+  }
+
+  /** Every other one is where it was, or answered about. */
+  keepWaiting(ids: Set<string>): void {
+    for (const id of [...this.entries.keys(), ...this.attachments.keys()]) if (!ids.has(id)) this.setWaitsAt(id, null)
   }
 
   /** Those found so at this start; every other one is not. */

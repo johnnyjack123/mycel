@@ -62,6 +62,12 @@ export interface DocAccess {
  * what this device did to follow another one. A shared folder decides from
  * these what reaches everyone in it.
  */
+/**
+ * What a file put where a note or file was says of being it: another one; the same to the letter, but as an empty note says
+ * the same as every empty one, or one made from a template as the next (audit 20, M1); or what only that one last said.
+ */
+export type AsLast = 'other' | 'alike' | 'itself'
+
 export type LocalChange =
   /**
    * `found`: a scan came across the file, no event said it was made here - written while the sync stood still, or
@@ -235,7 +241,7 @@ export class DocStore {
   )
   /** Notes deleted on another device whose file this one cannot move to the trash. */
   private readonly stuck = new StuckDeletes(
-    () => void this.applyRemoteIndexChanges(),
+    () => this.applyRemoteIndexChanges(),
     (path) => void new Notice(stuckDeleteNotice(path), 15_000)
   )
   /**
@@ -1048,10 +1054,15 @@ export class DocStore {
     return docId !== undefined && this.index.pathFor(docId) !== undefined ? docId : undefined
   }
 
-  /** Whether a file says what this device last agreed on for a note. */
-  async isAsLast(docId: string, file: TFile): Promise<boolean> {
+  /** What a file says of being the note, by what this device last agreed on for it. */
+  async asLast(docId: string, file: TFile): Promise<AsLast> {
     const base = await this.baseFor(docId)
-    return base !== null && base === (await this.app.vault.read(file))
+    if (base === null || base !== (await this.app.vault.read(file))) return 'other'
+    if (base.trim() === '') return 'alike'
+    for (const { docId: other } of this.index.live()) {
+      if (other !== docId && this.state.get(other)?.size === file.stat.size && (await this.state.baseText(other)) === base) return 'alike'
+    }
+    return 'itself'
   }
 
   /** Whether a note is gone from its place since nobody looked, and not answered about yet. */
@@ -2132,7 +2143,9 @@ export class DocStore {
     do {
       const pending = this.index.live().flatMap(({ docId, entry }) => {
         const known = this.state.get(docId)
-        return known && known.path !== entry.path && !this.oldNames.waits(docId) && !this.displaced.has(docId) ? [{ id: docId, at: known.path, to: entry.path }] : []
+        // Asked about, it is not what lies where it was: another device's new note there took its next name (audit 20, M2).
+        const follows = known && known.path !== entry.path && !this.oldNames.waits(docId) && !this.displaced.has(docId) && !this.heldMoves.has(docId)
+        return follows ? [{ id: docId, at: known.path, to: entry.path }] : []
       })
       await renameInRounds(pending, {
         taken: (path) => Boolean(this.app.vault.getAbstractFileByPath(path)),

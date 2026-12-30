@@ -228,10 +228,12 @@ function waitAfter(tries: number): number {
 export class StuckDeletes {
   private readonly stuck = new Map<string, { tries: number; again: number }>()
   private timer: number | null = null
+  /** The deletes are being tried: what is due again is known once that is through. */
+  private trying = false
 
   /** `again`: carries out the deletes still to be made. `tell`: the person is to hear of this one. */
   constructor(
-    private readonly again: () => void,
+    private readonly again: () => Promise<void>,
     private readonly tell: (path: string) => void
   ) {}
 
@@ -277,16 +279,35 @@ export class StuckDeletes {
   private schedule(): void {
     if (this.timer !== null) window.clearTimeout(this.timer)
     this.timer = null
-    if (this.stuck.size === 0) return
+    if (this.stuck.size === 0 || this.trying) return
     const due = Math.min(...Array.from(this.stuck.values(), ({ again }) => again))
     this.timer = window.setTimeout(
       () => {
         this.timer = null
-        this.again()
-        this.schedule()
+        void this.tryAgain()
       },
       Math.max(due - Date.now(), 0) + 50
     )
+  }
+
+  /**
+   * Whatever became of a try, the next one is later: one that came to nothing before the trash was asked - no network to
+   * make sure the server has the file - said nothing, and the file was read and hashed every 50 ms (audit 20, L1).
+   */
+  private async tryAgain(): Promise<void> {
+    const due = Array.from(this.stuck).filter(([, { again }]) => again <= Date.now())
+    const before = due.map(([id, { again }]) => ({ id, again }))
+    this.trying = true
+    try {
+      await this.again()
+    } finally {
+      this.trying = false
+      for (const { id, again } of before) {
+        const stuck = this.stuck.get(id)
+        if (stuck?.again === again) stuck.again = Date.now() + waitAfter(stuck.tries)
+      }
+      this.schedule()
+    }
   }
 }
 

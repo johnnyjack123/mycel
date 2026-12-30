@@ -54,7 +54,8 @@ the fifteenth, of 1.1.15's, with four medium and two low (fixed in 1.1.16), **`d
 the sixteenth, of 1.1.16's, with three medium and two low (fixed in 1.1.17), **`docs/AUDIT16.md`**;
 the seventeenth, of 1.1.17's, with four medium and four low (fixed in 1.1.18), **`docs/AUDIT17.md`**;
 the eighteenth, of 1.1.18's, with six medium and three low (fixed in 1.1.20), **`docs/AUDIT18.md`**;
-the nineteenth, of 1.1.20's, with five medium and five low (fixed in 1.1.21), **`docs/AUDIT19.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
+the nineteenth, of 1.1.20's, with five medium and five low (fixed in 1.1.21), **`docs/AUDIT19.md`**;
+the twentieth, of 1.1.21's, with four medium and two low (fixed in 1.1.22), **`docs/AUDIT20.md`**. How the next one is briefed: **`docs/AUDIT-BRIEF.md`**.
 Licence: AGPL-3.0-or-later (`LICENSE.md`, the user, 2026-11-03).
 
 ## Non-negotiable invariants
@@ -324,7 +325,10 @@ someone's notes. Treat them as rules, not preferences.
     of the folder - concluded from those answers, each of four audits found another order of them that ended its share. Its place may be another folder's by then, with files of
     the same names: those are nobody's until the person said where the folder is (`Moves.findDisplaced`, `displaced` in both stores) -
     taken for edits, a private `README.md` went to its people (audit 18, M4). The *place* is held, not only what lay there: whatever comes
-    to it before the answer waits too (`Moves.made`, `renamedHere`, audit 19, M1). Where the person says it is may hold private things, which are no
+    to it before the answer waits too (`Moves.made`, `renamedHere`, audit 19, M1). No single file there says that the folder is back: an
+    empty note says what every empty note says, and had a private folder shared with everything in it (`Moves.isBack`, audit 20, M1).
+    And a note its folder's document does not know is told to it as new, never as renamed, which it ignores: nobody else ever got it
+    (`Folders.tellNew`, audit 20, M4). Where the person says it is may hold private things, which are no
     part of it, then or at the next share (`VaultFolder.placedAt`, audit 18, L1). And a note
     moved in on another device of the account is left to that device for `decideMs` before this one asks (`checkStrays`): asked on both, it was copied in twice.
     And what a vault records doing as the folder says - a note taken over, a rename followed - is no change made there: it carries the time
@@ -1375,7 +1379,8 @@ npm run test:audit16   # every finding of the sixteenth audit (docs/AUDIT16.md),
 npm run test:audit17   # every finding of the seventeenth audit (docs/AUDIT17.md), of 1.1.17's fixes
 npm run test:audit18   # every finding of the eighteenth audit (docs/AUDIT18.md), of 1.1.18's fixes, and a note put in a deleted one's place
 npm run test:audit19   # every finding of the nineteenth audit (docs/AUDIT19.md), of 1.1.20's fixes, names passed on in a shared folder, a folder or note shared a second time, and what lies next to the findings
-                       # not in CI, for a new fault: packages/plugin/scripts/fuzz/{vault,folder}.mts, devices doing whatever comes, by a seed
+npm run test:audit20   # every finding of the twentieth audit (docs/AUDIT20.md), of 1.1.21's fixes, and what lies next to them
+                       # not in CI, for a new fault: packages/plugin/scripts/fuzz/{vault,folder,files}.mts, devices doing whatever comes, by a seed
 npm run test:link      # a note shared through a link (1.1): made, listed, read live by guests built from the page's code, a second link's rotation, revoked, expired, the token's scope, a link nobody recorded, the page's headers; a link that edits, carets both ways with their marks, a reader's forged push refused, an expired link revoked by the owner's other device; a note's pictures; a shared folder through a link: read, edited, notes created and renamed, its picture, the token's reach, revoked, expired, ended with the share; offline: the guest's rooms in fake-indexeddb, opened with no network, typed offline and sent later, a log not the one kept held, an ended link's unsent changes, a folder's note sent unopened, the service worker served; the pictures a print waits for — in-process server
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
                        # restic on the PATH or named by MYCEL_RESTIC (where it lies here: docs/PROGRESS.md)

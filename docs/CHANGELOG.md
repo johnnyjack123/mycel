@@ -8,6 +8,19 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.22** (2026-12-30, branch `fix/audit-20`) - **The twentieth audit's findings, fixed** (`docs/AUDIT20.md`: four medium, two
+  low; it read the fixes of 1.1.21, which never reached `main` without these).
+  - **A picture moved into an excluded folder** stayed where it was on the other devices, and deleting that leftover threw the
+    archived one away (M3, new in 1.1.21). It goes to the excluded folder everywhere now, as a note does.
+  - **A new note in a shared folder never reached anyone** when it was made at a name just given up and the folder was renamed within
+    two seconds (M4, new in 1.1.21); its cloud said synced. A note its folder never heard of is told by the next pass, whatever came
+    in between.
+  - **While the window asks where something is:** an empty note made in a private folder of the shared one's old name had the folder
+    shared there again, with everything private in it (M1). It takes more than half of the folder now, by texts no other note has. And
+    a note another device put at the place of one asked about was taken for that one, whose text it replaced everywhere (M2).
+  - **A file that cannot be deleted while there is no network** was read again every 50 ms (L1), and a note put at a place asked about
+    was "most likely deleted" after a restart (L2).
+  - **Checked by** the audit's scripts (`test:audit20`, each with a finding failing on 1.1.21) and one written with the fixes.
 - **1.1.21** (2026-12-30, branch `fix/audit-19`) - **The nineteenth audit's findings, fixed** (`docs/AUDIT19.md`: five medium, five
   low; it read the fixes of 1.1.18 to 1.1.20). None came with those; most are as old as 1.1.1.
   - **A file another program has open could not be deleted, and then took the place of the one that has its name now** (M3): the old

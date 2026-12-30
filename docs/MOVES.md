@@ -113,8 +113,10 @@ Everything else syncs.
   the note that carries on, and a note deleted elsewhere is not asked about (`tidy`).
 - **What comes to lie at a place asked about** (1.1.21, `made`, `renamedHere`) - made there, or another note moved there - is held as
   well: the index still has the missing note at it, and the new text would be that note's, for whoever it is shared with. It joins the
-  question, a notice with *Decide…* says so, and it is taken in, or gets its place, once the question is answered (`carryOn`). Only the
-  missing note itself, put back by hand, answers it: a file that says what the note last did, or something alike.
+  question, a notice with *Decide…* says so, and it is taken in, or gets its place, once the question is answered (`carryOn`), after a
+  restart too (`waitsAt`, 1.1.22). Only the missing note itself, put back by hand, answers it: the file that was found elsewhere, or
+  one that says what the note last did and no other note says - an empty one never (`asLast`, 1.1.22). A shared folder is back only
+  with more than half of what was gone from it. What another device put there is that one's by the index, and answers nothing.
 - Where a shared folder lay is kept until it is answered (`asked:` in `folders.json`): another one the person placed there
   makes its record move away, and the next start no longer knew it as gone.
 - An answer checks first that its premise still holds: the new file is still there, and the entry is still gone. If not,
