@@ -2205,7 +2205,7 @@ export default class MycelPlugin extends Plugin {
   }
 
   private movesHost(): MovesHost {
-    return { found: (_questions, moves) => this.showMoves(moves) }
+    return { found: (_questions, moves) => this.showMoves(moves), changed: () => this.movesModal?.refresh() }
   }
 
   /** The window about moves nobody saw: opened, or brought up to date if it is open already. */

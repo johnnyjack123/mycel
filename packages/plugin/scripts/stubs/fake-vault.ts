@@ -368,7 +368,8 @@ export class FakeVault {
     this.emit('delete', file)
   }
 
-  async rename(file: TFile, newPath: string): Promise<void> {
+  async rename(file: TFile | TFolder, newPath: string): Promise<void> {
+    if (file instanceof TFolder) return this.renameFolder(file.path, newPath)
     if (this.entries.has(newPath)) throw new Error('Destination file already exists!')
     const parent = parentOf(newPath)
     if (parent && !(this.entries.get(parent) instanceof TFolder)) throw new Error(`Folder does not exist: ${parent}`)

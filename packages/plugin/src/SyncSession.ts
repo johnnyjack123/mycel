@@ -32,6 +32,7 @@ import { DocStore, type DocStoreOptions } from './sync/DocStore.js'
 import { EMPTY_CHECK_MS, EmptyReads } from './sync/EmptyReads.js'
 import type { HistoryStore } from './sync/History.js'
 import { Joining, type JoinHost } from './sync/Joining.js'
+import { FolderCase } from './sync/folderCase.js'
 import { Moves, type MovesHost } from './sync/Moves.js'
 import { Recovery, type RecoveryChoice } from './sync/Recovery.js'
 import { ReviewStore, type Review } from './sync/Reviews.js'
@@ -492,6 +493,9 @@ export class SyncSession {
       marked: (event) => accountSettings.addEvent(event)
     })
     this.moves = new Moves({ app, index, attachmentIndex, store, attachments, state, folders: this.folders, host: host.moves ?? null })
+    const folderCase = new FolderCase(app, index, attachmentIndex, state)
+    store.setFolderCase(folderCase)
+    attachments.setFolderCase(folderCase)
 
     // Editors bind as soon as the index is there, not after the whole vault
     // has been scanned: an open note is settled on its own, first.
@@ -686,9 +690,11 @@ export class SyncSession {
     if (file instanceof TFile) {
       // Only this vault had it, and the person chose the server's state: no delete for anyone.
       if (this.left(file.path)) return
+      this.moves?.gone(file.path)
       void this.store?.onDelete(file.path)
       void this.attachments?.onDelete(file.path)
     } else if (file instanceof TFolder) {
+      this.moves?.gone(file.path)
       void this.store?.onDeleteFolder(file.path)
       void this.attachments?.onDeleteFolder(file.path)
       this.folders?.onFolderDeleted(file.path)
@@ -703,7 +709,7 @@ export class SyncSession {
       this.folders?.onFolderRenamed(oldPath, file.path)
       return
     }
-    if (!(file instanceof TFile)) return
+    if (!(file instanceof TFile) || this.moves?.renamed(file, oldPath)) return
     void this.store?.onRename(file, oldPath)
     void this.attachments?.onRename(file, oldPath)
   }
@@ -793,6 +799,7 @@ export class SyncSession {
       this.indexTimer = null
       const store = this.store
       if (!store) return
+      this.moves?.tidy()
       // New notes may have arrived, and a share may have started or ended.
       void store.applyRemoteIndexChanges().then(() => this.host.indexApplied())
       void this.attachments?.applyRemoteChanges()
@@ -808,6 +815,7 @@ export class SyncSession {
     this.closed = true
     this.joining?.stop()
     this.joining = null
+    this.moves?.stop()
     this.moves = null
     for (const timer of this.leaving.values()) window.clearTimeout(timer)
     this.leaving.clear()

@@ -190,6 +190,9 @@ export class MovesModal extends Modal {
 
   /** Questions found since it opened - another start, or a folder answered about whose notes are asked about now - join the list. */
   refresh(): void {
+    // Not asked about any more, with no answer given: its share ended, it was deleted elsewhere, or put back by hand.
+    this.shownFolders = this.shownFolders.filter((q) => this.moves.folders.includes(q) || this.outcomes.has(q.folderId))
+    this.shown = this.shown.filter((q) => this.moves.waiting.includes(q) || this.outcomes.has(q.id))
     for (const folder of this.moves.folders) if (!this.shownFolders.some((q) => q.folderId === folder.folderId)) this.shownFolders.push(folder)
     for (const question of this.moves.waiting) if (!this.shown.some((q) => q.id === question.id)) this.shown.push(question)
     this.render()
@@ -264,7 +267,7 @@ export class MovesModal extends Modal {
 
   /** A shared folder gone as a whole: where it is, asked once. */
   private renderFolder(card: HTMLElement, question: FolderQuestion): void {
-    const { path, count, foreign, candidates } = question
+    const { path, count, foreign, taken, candidates } = question
     const outcome = this.outcomes.get(question.folderId)
     const head = card.createDiv({ cls: 'mycel-moves-head' })
     setIcon(head.createSpan({ cls: 'mycel-moves-icon' }), 'folder')
@@ -289,7 +292,9 @@ export class MovesModal extends Modal {
       text:
         candidates.length === 0
           ? 'The shared folder is gone from this vault, and nothing of it was found elsewhere. Deleted while Mycel was not running, most likely.'
-          : 'Nothing of the shared folder is left at its place. Where is it now?'
+          : taken
+            ? 'Another folder seems to have the place of this shared folder: what lies there has names it had, too, and says something else. Where is it now?'
+            : 'Nothing of the shared folder is left at its place. Where is it now?'
     })
     for (const candidate of candidates) {
       const row = card.createDiv({ cls: 'mycel-moves-candidate' })
@@ -305,10 +310,12 @@ export class MovesModal extends Modal {
         })
       }
       const buttons = row.createDiv({ cls: 'mycel-moves-buttons' })
+      const stayed = candidate.path === path
       const here = new ButtonComponent(buttons)
-        .setButtonText('It is here now')
-        .setTooltip(`"${candidate.path}" is the shared folder from now on, on all your devices`)
+        .setButtonText(stayed ? 'It is still here' : 'It is here now')
+        .setTooltip(stayed ? `"${candidate.path}" stays the shared folder: what lies there was changed, not replaced` : `"${candidate.path}" is the shared folder from now on, on all your devices`)
       here.onClick(() => answer(here, { kind: 'moved', to: candidate.path, keep: 'here' }))
+      if (stayed) continue
       const back = new ButtonComponent(buttons).setButtonText('Put it back').setTooltip(`Its notes and files go back to ${path} on this device`)
       back.onClick(() => answer(back, { kind: 'moved', to: candidate.path, keep: 'server' }))
     }
@@ -362,8 +369,10 @@ export class MovesModal extends Modal {
         cls: 'mycel-moves-text',
         text:
           question.candidates.length === 1
-            ? `A ${label} of the same name lies elsewhere in this vault - moved, most likely:`
-            : `${question.candidates.length} ${label}s of the same name lie elsewhere in this vault, the most alike first:`
+            ? question.candidates[0].path === question.path
+              ? `A ${label} lies at its place, which may be another one:`
+              : `A ${label} of the same name lies elsewhere in this vault - moved, most likely:`
+            : `${question.candidates.length} ${label}s of the same name lie in this vault, the most alike first:`
       })
       for (const candidate of question.candidates) {
         const row = card.createDiv({ cls: 'mycel-moves-candidate' })
@@ -375,10 +384,12 @@ export class MovesModal extends Modal {
         if (candidate.alike !== null && candidate.alike < ALIKE_LOW) meta.createSpan({ cls: 'mycel-moves-low', text: question.kind === 'note' ? 'differs a lot' : 'other content' })
         const buttons = row.createDiv({ cls: 'mycel-moves-buttons' })
         new ButtonComponent(buttons).setButtonText('View').onClick(() => new MoveCompareModal(this.app, compareSource(this.moves, question, candidate)).open())
+        const stayed = candidate.path === question.path
         const here = new ButtonComponent(buttons)
-          .setButtonText('Moved here - keep this place')
+          .setButtonText(stayed ? 'This is it - it was changed' : 'Moved here - keep this place')
           .setTooltip(`One ${label}, at ${candidate.path}, everywhere${question.kind === 'note' ? '; both versions merged' : ''}`)
         here.onClick(() => answer(here, { kind: 'moved', to: candidate.path, keep: 'here' }))
+        if (stayed) continue
         const server = new ButtonComponent(buttons)
           .setButtonText("Moved here - keep the server's place")
           .setTooltip(`One ${label}, moved back to ${question.path} on this device${question.kind === 'note' ? '; both versions merged' : ''}`)

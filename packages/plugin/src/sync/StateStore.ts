@@ -72,6 +72,8 @@ const UNSENT_FILE = 'unsent.json'
 const JOINED_FILE = 'joined.json'
 const TOMBSTONES_FILE = 'tombstones.json'
 const FOLDERS_FILE = 'folders.json'
+/** In `folders.json`, before a folder's id: it is gone from the place named, and the person is still asked where it is. */
+const ASKED = 'asked:'
 const BASE_DIR = 'base'
 const SAVE_DEBOUNCE_MS = 1_000
 
@@ -97,6 +99,8 @@ export class StateStore {
   private readonly tombstones = new Map<string, number>()
   /** Where each shared folder last lay on this device, by its id (`Folders.placeHere`). */
   private readonly folders = new Map<string, string>()
+  /** Where each shared folder lay that is gone from there, until the person said where it is (`Moves`), by its id. */
+  private readonly askedFolders = new Map<string, string>()
   private saveTimer: number | null = null
   private writes: Promise<void> = Promise.resolve()
   private closed = false
@@ -183,7 +187,11 @@ export class StateStore {
     if (await this.adapter.exists(folders)) {
       try {
         const parsed = JSON.parse(await this.adapter.read(folders)) as Record<string, unknown>
-        for (const [id, path] of Object.entries(parsed)) if (typeof path === 'string') this.folders.set(id, path)
+        for (const [id, path] of Object.entries(parsed)) {
+          if (typeof path !== 'string') continue
+          if (id.startsWith(ASKED)) this.askedFolders.set(id.slice(ASKED.length), path)
+          else this.folders.set(id, path)
+        }
       } catch (error) {
         // Unread, a shared folder under another name here counts as not here: nothing follows it, nothing of it ends.
         log.error(`the local state file ${FOLDERS_FILE} is unreadable, starting fresh`, error)
@@ -250,9 +258,26 @@ export class StateStore {
     this.scheduleSave()
   }
 
+  /**
+   * Where a shared folder lay that the person is still asked about. Told from its record alone, one that made room for another
+   * was looked for at the free name it got, found nowhere after a restart, and no longer asked about as a whole (audit 18, M5).
+   */
+  askedPlace(folderId: string): string | undefined {
+    return this.askedFolders.get(folderId)
+  }
+
+  /** Undefined: answered. */
+  setAskedPlace(folderId: string, path: string | undefined): void {
+    if (this.askedFolders.get(folderId) === path) return
+    if (path === undefined) this.askedFolders.delete(folderId)
+    else this.askedFolders.set(folderId, path)
+    this.scheduleSave()
+  }
+
   /** Lets go of the places of every other folder: their share ended. */
   keepFolderPlaces(live: Set<string>): void {
     for (const folderId of Array.from(this.folders.keys())) if (!live.has(folderId)) this.setFolderPlace(folderId, undefined)
+    for (const folderId of Array.from(this.askedFolders.keys())) if (!live.has(folderId)) this.setAskedPlace(folderId, undefined)
   }
 
   isUnsent(docId: string): boolean {
@@ -346,6 +371,15 @@ export class StateStore {
     void this.adapter.remove(this.path(BASE_DIR, `${docId}.md`)).catch(() => undefined)
   }
 
+  /** A folder of the vault goes by another name: with it everything this device last knew in it. */
+  folderMoved(from: string, to: string): void {
+    const inFolder = (path: string): boolean => path.startsWith(`${from}/`)
+    for (const [docId, state] of Array.from(this.entries)) if (inFolder(state.path)) this.set(docId, { ...state, path: `${to}${state.path.slice(from.length)}` })
+    for (const [fileId, state] of Array.from(this.attachments)) {
+      if (inFolder(state.path)) this.setAttachment(fileId, { ...state, path: `${to}${state.path.slice(from.length)}` })
+    }
+  }
+
   docIds(): string[] {
     return Array.from(this.entries.keys())
   }
@@ -383,7 +417,7 @@ export class StateStore {
         await this.adapter.write(this.path(CLEARED_FILE), JSON.stringify(Array.from(this.cleared)))
         await this.adapter.write(this.path(UNSENT_FILE), JSON.stringify(Array.from(this.unsent)))
         await this.adapter.write(this.path(TOMBSTONES_FILE), JSON.stringify(Object.fromEntries(this.tombstones)))
-        await this.adapter.write(this.path(FOLDERS_FILE), JSON.stringify(Object.fromEntries(this.folders)))
+        await this.adapter.write(this.path(FOLDERS_FILE), JSON.stringify(Object.fromEntries([...this.folders, ...Array.from(this.askedFolders, ([id, path]) => [`${ASKED}${id}`, path] as const)])))
       })
       .catch((error) => {
         log.error('writing the local state failed', error)

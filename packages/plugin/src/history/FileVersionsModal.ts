@@ -70,7 +70,8 @@ export class FileVersionsModal extends Modal {
     for (const version of this.versions) {
       const row = list.createDiv({ cls: 'mycel-history-row' })
       if (this.selected === version) row.addClass('is-selected')
-      row.createSpan({ text: `${new Date(version.since).toLocaleString()} – ${new Date(version.at).toLocaleString()}` })
+      const until = new Date(version.at).toLocaleString()
+      row.createSpan({ text: version.since ? `${new Date(version.since).toLocaleString()} – ${until}` : `Until ${until}` })
       row.createSpan({ cls: 'mycel-history-size', text: size(version.size) })
       row.onclick = () => void this.select(version)
     }

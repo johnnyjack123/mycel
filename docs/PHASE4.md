@@ -68,7 +68,8 @@ interface AttachmentEntry {
   nothing else written there. Two devices recording versions at once therefore never
   overwrite each other, which they would if the versions were a list inside the
   entry. Every replacement is recorded by the device that made it, with `since` (when
-  that content became current) and `at` (when it was replaced). Whether its content
+  that content became current - the entry says so itself since 1.1.20, `AttachmentEntry.since`; its `updatedAt` is
+  written by a rename, too) and `at` (when it was replaced). Whether its content
   is kept is step 2's business: a version that was current for less than 10 minutes
   is not, so a file a program rewrites every few seconds does not fill the store.
 - **An entry is replaced whole.** Of two devices writing the same file at once, one

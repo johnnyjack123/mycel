@@ -1,7 +1,7 @@
 import { TFile, type App } from 'obsidian'
 import { contentHash } from '@mycel/shared/crypto'
 import { pathKey, type AttachmentEntry } from '@mycel/shared'
-import type { AttachmentIndex } from './AttachmentIndex.js'
+import { contentSince, type AttachmentIndex } from './AttachmentIndex.js'
 import type { AttachmentStore } from './AttachmentStore.js'
 import type { BackupStore } from './BackupStore.js'
 import type { DocStore } from './DocStore.js'
@@ -621,7 +621,7 @@ export class Joining {
       try {
         const same = file.stat.size === entry.size && (await contentHash(new Uint8Array(await app.vault.readBinary(file)))) === entry.hash
         ;(same ? files.same : files.different).push(file.path)
-        if (!same) times[file.path] = { here: file.stat.mtime, there: entry.updatedAt }
+        if (!same) times[file.path] = { here: file.stat.mtime, there: contentSince(entry) ?? entry.updatedAt }
       } catch (error) {
         log.warn(`${file.path}: comparing it with the server failed`, error)
         files.different.push(file.path)
