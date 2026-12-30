@@ -5,6 +5,7 @@
 //   PORT=1235 MYCEL_REGISTRATION=open MYCEL_DATA_DIR=<scratch> npm run start:server
 //   npm run test:folders -- ws://localhost:1235
 import { canvasCard, canvasCards, canvasFile, canvasSays, check, delay, Device, eventually, failures, holdPushes, slowed, useServer } from './harness.mjs'
+import type { FolderIndex } from '../src/sync/FolderIndex.js'
 
 // Imported after the harness set up the DOM.
 const { Notice } = await import('obsidian')
@@ -1019,6 +1020,42 @@ try {
     await windows.vault.userCreate('Mine/More.md', 'more of my own\n')
     await delay(2_500)
     check(place(mac, /Solo|Mine/) === 'Solo?' && !reaches('More.md') && !reaches('Own.md'), 'left behind: renamed there, it is not the shared folder', { place: place(mac, /./), pia: piaMac.vault.paths() })
+
+    // Deleted before another device took it over from the folder, and heard of there after: taking over is no change made
+    // there, and brought it back for everyone (1.1.19). The delete is dated right after the folder's last word of
+    // each, before the others heard that - and for what Pia renamed right before it, as if made without knowing.
+    await shareNew('Fresh', ['Keep', 'Gone', 'Old', 'Hers'])
+    await mac.vault.userCreateBinary('Fresh/gone.png', binary(9))
+    await mac.vault.rename(mac.vault.file('Fresh/Old.md'), 'Fresh/New.md')
+    check(await eventually(() => reaches('New.md') && piaMac.vault.bytes('Shared/Fresh/gone.png') !== undefined && reaches('Gone.md'), 15_000), 'taken over: all of the folder is with Pia', piaMac.vault.paths())
+    await delay(1_000)
+    await piaMac.vault.rename(piaMac.vault.file('Shared/Fresh/Hers.md'), 'Shared/Fresh/Hers now.md')
+    check(await eventually(() => mac.vault.text('Fresh/Hers now.md') !== undefined, 15_000), 'taken over: what Pia renamed follows', mac.vault.paths())
+    await delay(1_000)
+    const freshId = mac.index!.liveFolders().find(({ folder }) => folder.path === 'Fresh')!.folderId
+    const doc = (mac.folders as unknown as { open: Map<string, { index: FolderIndex }> }).open.get(freshId)!.index
+    for (const mark of ['markDeleted', 'markFileDeleted'] as const) {
+      const was = doc[mark].bind(doc)
+      doc[mark] = (id, by) => {
+        const now = Date.now
+        const last = (mark === 'markDeleted' ? doc.note(id) : doc.file(id))!
+        const made = last.updatedAt + (last.path === 'Hers now.md' ? -1 : 1)
+        Date.now = () => made
+        try {
+          was(id, by)
+        } finally {
+          Date.now = now
+        }
+      }
+    }
+    for (const name of ['Gone.md', 'New.md', 'gone.png', 'Hers now.md']) await mac.vault.trash(mac.vault.file(`Fresh/${name}`))
+    await delay(4_000)
+    const gone = (device: Device, name: string): boolean => {
+      const path = `${device === piaMac ? 'Shared/' : ''}Fresh/${name}`
+      return (name.endsWith('.md') ? device.vault.text(path) : device.vault.bytes(path)) === undefined
+    }
+    for (const name of ['Gone.md', 'New.md', 'gone.png']) check([mac, windows, piaMac].every((device) => gone(device, name)), `taken over: "${name}", deleted meanwhile, stays deleted`, [mac, piaMac].map((device) => device.vault.paths().filter((path) => path.includes('Fresh/'))))
+    check([mac, windows, piaMac].every((device) => !gone(device, 'Hers now.md') && !gone(device, 'Keep.md')), 'taken over: what Pia changed since stays, for everyone', [mac, piaMac].map((device) => device.vault.paths().filter((path) => path.includes('Fresh/'))))
   }
 } catch (error) {
   check(false, 'the scenario ran to the end', error instanceof Error ? error.stack : String(error))

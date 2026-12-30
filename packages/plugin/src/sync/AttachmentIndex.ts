@@ -9,6 +9,7 @@ import {
   pathKey,
   type AttachmentEntry,
   type AttachmentVersion,
+  type Followed,
   type FolderWrite,
   type SavedAt
 } from '@mycel/shared'
@@ -38,6 +39,8 @@ export interface SharedBase {
    * names nothing new it was made from (1.1.16).
    */
   into?: string
+  /** The vault's entry was last written only to do as the folder says (1.1.19, as `IndexEntry.followed`). */
+  followed?: Followed
   /**
    * The write to the folder's document - or, since 1.1.6, to a shared note's
    * list - this base agrees with. Base and document travel apart; a document
@@ -54,6 +57,8 @@ function sameBase(a: SharedBase | undefined, b: SharedBase): boolean {
     a.prev === b.prev &&
     a.parent === b.parent &&
     a.into === b.into &&
+    a.followed?.at === b.followed?.at &&
+    a.followed?.said === b.followed?.said &&
     (a.holds ?? []).join() === (b.holds ?? []).join() &&
     sameWrite(a.write, b.write)
   )

@@ -8,6 +8,14 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
 
 ## 1.2 - the operator's backup, and merging a canvas (in the making)
 
+- **1.1.19** (2026-12-30, branch `fix/audit-18`) - **A note or file deleted in a shared folder came back when someone's device was
+  just taking it over.** Taken over, or renamed because the folder said so, it was recorded as changed at that moment; a delete made
+  a little earlier and still on its way was then older than the "change", and that device brought it back for everyone. As old as
+  shared folders. What a vault records doing as the folder says now carries when the change it followed was made (`Followed`,
+  `changedAt`), and only that is weighed. 1.1.18 itself was never published: its CI run failed on this - the last scene of
+  `test:audit17` on a slow machine -, and it was merged into `main` all the same, by mistake.
+  - **Checked by** `test:folders` ("taken over": three of its checks fail on 1.1.17) and that scene, four at once on one core.
+  - CI runs the audits' scripts four at once, in two of six groups: 8 minutes instead of 18.
 - **1.1.18** (2026-12-30, branch `fix/audit-17`) - **The seventeenth audit's findings, fixed** (`docs/AUDIT17.md`: four medium, four
   low; it read the fixes of 1.1.17). All of them are as old as 1.1.1.
   - **Someone a note or folder is shared with, without its history or through a link, could miss a change for good** (M4), and

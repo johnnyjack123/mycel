@@ -3,7 +3,7 @@
 _Last updated: 2026-12-30 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
 1.0.0 was released on 2026-12-05, 1.0.1 for the community directory's review. 0.9 - hardening and the security audits -
 was built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found
-from now on are fixed as they come (the user). Current version: **1.1.18**; released: **1.1.1**, the
+from now on are fixed as they come (the user). Current version: **1.1.19**; released: **1.1.1**, the
 same day as 1.1.0, whose two errors in the directory's review had taken the plugin out of it. A release is made from a
 minor version alone (the user, 2026-12-06; 1.1.1 their exception): the next is 1.2.0. Its audit, the twelfth, is
 done and its findings fixed in 1.1.13 (`docs/AUDIT12.md`); the thirteenth, of those fixes, found one medium and three low

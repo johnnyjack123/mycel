@@ -2073,7 +2073,8 @@ export class DocStore {
     }
     if (!path) {
       path = this.freePath(folder, share.title)
-      this.index.adopt(share.docId, path, { shared: true, owner: share.owner, role: share.role })
+      // Taken over is no change made here; when it was changed, a folder it is in says.
+      this.index.adopt(share.docId, path, { shared: true, owner: share.owner, role: share.role, said: 0 })
     }
     this.applySharing()
     await this.withLock(share.docId, () => this.pull(share.docId))
