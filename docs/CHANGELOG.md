@@ -23,7 +23,13 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
     the other (L3); a note thrown away while its folder was being shared kept the folder from being shared without history (L5) - a
     folder in that state heals by itself.
   - **A note thrown away right after another at its name** came back (L1), and a copy put in the original's place left a file behind (L4).
-  - **Checked by** the audit's scripts (`test:audit19`, each with a finding failing on 1.1.20) and two written with the fixes.
+  - **Shared a second time:** someone taken out of a shared folder and given it again got an empty one, for good. The same for a note
+    its owner took out of the folder and put back, or moved into another folder the same person is in. They come in again now, beside
+    the copies kept.
+  - **A picture or PDF kept from a share that was over** stayed tied to it: what the person changed in it went to everyone once the
+    folder or note was shared with them again. And a folder its owner stopped sharing went out without its files when shared anew.
+  - **Checked by** the audit's scripts (`test:audit19`, each with a finding failing on 1.1.20) and four written with the fixes, one of
+    them after a red run in CI, on a computer slower than the one they were written on.
 - **1.1.20** (2026-12-30, branch `fix/audit-18`) - **The eighteenth audit's findings, fixed** (`docs/AUDIT18.md`: six medium, three
   low; it read the fixes of 1.1.18), **and what turned up while fixing them.** Most are as old as 1.1.1.
   - **A note deleted and another put in its place** - a new `README.md` for the old one, the next "Untitled" - came out wrong on a

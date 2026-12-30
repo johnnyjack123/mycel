@@ -89,6 +89,8 @@ export interface SharingOptions {
   }
   /** A note is shared from here with its files: the files its links show now may go along (`SharedFiles.approve`). */
   approveFiles?: (docId: string) => void
+  /** A share with this account ended, and its note carries on as this vault's own: so do its files (`SharedFiles.letGo`). */
+  letFilesGo?: () => void
   /** A note is shared from here: the links it holds that nobody claimed are this account's (`LinkClaims.claimAll`). */
   claimLinks?: (docId: string) => Promise<void>
   /** A share begun or ended, worth a mark in the Time Machine at the moment before it (0.9.29). */
@@ -1203,14 +1205,27 @@ export class Sharing {
     let forked = 0
     for (const fork of forks) {
       const entry = this.store.entry(fork.docId)
+      const again = entry?.deletedAt ? undefined : entry?.carriedOn?.at(-1)
       try {
         if (entry?.deletedAt && entry.forkedTo) await this.api.forkDone(fork.docId, entry.forkedTo)
+        // Carried on, which the server never heard, and shared with this account again since: that share stands.
+        else if (again && (await this.mayRead(fork.docId))) await this.api.forkDone(fork.docId, again)
         else if (entry?.owner && (await this.endShare(fork.docId))) forked += 1
       } catch (error) {
         log.error(`carrying on the ended share of ${fork.docId} failed`, error)
       }
     }
     return forked
+  }
+
+  private async mayRead(docId: string): Promise<boolean> {
+    try {
+      await this.api.members(docId)
+      return true
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return false
+      throw error
+    }
   }
 
   /**
@@ -1240,6 +1255,12 @@ export class Sharing {
       // still come, so the fork waits for it.
       if (!(error instanceof ApiError) || error.status !== 404) throw error
     }
+    if (kept?.forkedTo && this.store.entry(docId)?.carriedOn?.includes(kept.forkedTo)) {
+      // Of an end before, carried on already, by another device of the account perhaps. Shared again since, the note stays; ended
+      // again with nothing kept of it, it is not that one's.
+      if (await this.mayRead(docId)) return null
+      kept = null
+    }
     const target = kept?.forkedTo ?? (await this.store.nextDocId(entry.path))
     if (kept?.reason) this.endReasons.set(docId, kept.reason)
     log.info(
@@ -1248,6 +1269,9 @@ export class Sharing {
     if (!kept?.forkedTo) await this.importHistory(docId, target, kept)
     const at = Date.now()
     const file = await this.store.forkInto(docId, target)
+    this.options.letFilesGo?.()
+    // Before anything else is waited for: shared again by then, the keys are the new share's.
+    this.keys.forgetShared(docId)
     // On the note it carries on as: the old one's history ends here.
     if (!kept?.forkedTo) this.options.marked?.({ kind: 'share-ended', at, docId: target, path: entry.path })
     if (kept && !kept.forkedTo) {
@@ -1255,7 +1279,6 @@ export class Sharing {
         log.warn(`reporting the fork of ${docId} failed; it is reported on the next start`, error)
       })
     }
-    this.keys.forgetShared(docId)
     return file
   }
 

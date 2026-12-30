@@ -274,7 +274,9 @@ folderKey[f] ── HKDF "ids"                 ──► the key new notes and f
   (`share-removed`, the existing end of a share) and drops `folder`. The folder entry gets
   `leftAt` - a tombstone would make the others delete it. A notice: "'X' is no longer in
   the shared folder; B and C keep their copy." Moving it back in is a move in (E2.1),
-  and the others then have it twice: their fork and the note.
+  and the others then have it twice: their fork and the note. (Until 1.1.21 it was not:
+  put back, the note was neither asked about nor shared, and nobody whose share of a note had
+  ended once ever got it again - someone given a folder a second time had an empty one.)
 - **A member moves a note out of the mount:** nothing changes for anyone else; for them
   the note lies elsewhere and no longer follows renames. A writer moving it back in
   renames it inside the folder.

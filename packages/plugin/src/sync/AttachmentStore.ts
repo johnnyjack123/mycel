@@ -702,10 +702,13 @@ export class AttachmentStore {
   }
 
   /**
-   * Brings one file into agreement with the index. `changed`: an event said
+   * Brings one file into agreement with the index. `event`: an event said
    * its content changed, so it is read whatever its stat says.
    */
-  async syncLocal(file: TFile, changed = false): Promise<void> {
+  async syncLocal(file: TFile, event = false): Promise<void> {
+    // A scan that comes before the event told a moment ago is taken in: the file was made here, not found. Taken for found,
+    // the person was asked about a file they had just put in a shared folder (`Folders.createdFile`).
+    const changed = event || this.settling.has(file.path)
     for (let leaving = this.leavingAt(file.path); leaving; leaving = this.leavingAt(file.path)) await leaving
     if (!this.tracks(file) || this.aside.has(file.path) || this.heldMovePaths.has(pathKey(file.path))) return
     const path = file.path
@@ -1817,6 +1820,10 @@ export class AttachmentStore {
 
   sharedAt(path: string): Array<{ docId: string; ref: string }> {
     return this.index.sharedAt(path)
+  }
+
+  letGoOfNotes(over: (docId: string) => boolean): void {
+    this.index.letGoOfNotes(over)
   }
 
   /** What a file's version here is known to come from, when it never saw the one a share's base names; null otherwise. */

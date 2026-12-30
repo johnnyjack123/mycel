@@ -78,6 +78,24 @@ good (`B 2.md`): the names were followed one by one, each finding its place stil
 vault's own renames are (`renameNames` in `sync/renames.ts`, for notes and files; invariant 27). `names-passed-on.mts`, four of its
 checks fail on the audited commit.
 
+**Found when a slower computer ran the scripts, after the audited commit of the twentieth round was tagged:** `same-name-again.mts`
+failed once in CI. What followed from it, each shown failing on 1.1.20 and fixed in 1.1.21 as well (ten of the eleven rounds of
+`name-given-up.mts` fail there, and eleven of the first twelve of `given-again.mts`; its last three came with the fix):
+- **L2 by other ways** (`name-given-up.mts`): the scan of every minute came across the new file before its event was taken in, and it
+  was then "found", asked about and in the folder before the delete was told; something moved there from outside and shared at once;
+  what lay there renamed first, then deleted. What is shared at such a place waits until the folder was told (`Folders.untilTold`),
+  and a file whose event was told is never taken for found.
+- **A share that begins again in a folder** (`given-again.mts`, as old as shared folders): someone taken out of a shared folder and
+  given it again got an empty one, for good; a note its owner took out and put back, or moved into another folder the same person is
+  in, never reached them again. The share's end had left a mark that this vault's note carries on as another (`forkedTo`), and no
+  folder ever passed it. Now the server is asked whether the account may read the note again (`Folders.givenAgain`), and it comes in
+  beside the copy kept, as a note shared on its own always did. The copies are remembered as such (`carriedOn`), so nobody is asked
+  about them.
+- **What was changed in a kept copy of a file went to everyone** once the person was given the folder, or the note, again: the file
+  had stayed linked to the share that was over. And a folder its owner no longer shared, then shared anew, went out without its
+  files. The links go with the share now, at a start those an earlier version left behind too (`Folders.letFilesGo`,
+  `SharedFiles.letGo`).
+
 **The scripts:** two were written with the fixes, `names-passed-on.mts` and `next-to-the-findings.mts` (what lies next to M1, M2 and
 M3; eight of its ten rounds fail on the audited commit). `fuzz/folder.mts` compares names too now: 37 seeds with 50 steps pass but
 for what is named below, and 25 seeds with 60 steps of `fuzz/vault.mts`. `test:folders` said the opposite of L3 and was turned round.

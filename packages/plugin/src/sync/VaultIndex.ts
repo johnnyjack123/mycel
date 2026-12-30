@@ -225,9 +225,22 @@ export class VaultIndex {
     if (options.folderPath !== undefined) entry.folderPath = options.folderPath
     if (options.folderWrite) entry.folderWrite = options.folderWrite
     if (options.said !== undefined) entry.followed = { at: entry.updatedAt, said: options.said }
+    const before = this.files.get(docId)
+    const carriedOn = [...(before?.carriedOn ?? []), ...(before?.forkedTo ? [before.forkedTo] : [])]
+    if (carriedOn.length > 0) entry.carriedOn = carriedOn
     this.doc.transact(() => {
       this.files.set(docId, entry)
     }, 'local')
+  }
+
+  /** This vault's own notes that carry on one whose share with this account ended, whether that one is shared with it again or not. */
+  forks(): Set<string> {
+    const found = new Set<string>()
+    for (const entry of this.files.values()) {
+      if (entry.forkedTo) found.add(entry.forkedTo)
+      for (const docId of entry.carriedOn ?? []) found.add(docId)
+    }
+    return found
   }
 
   /**

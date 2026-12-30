@@ -331,6 +331,18 @@ export class AttachmentIndex {
     }, 'local')
   }
 
+  /** Nothing ties a file of this vault to a note whose share is over any more (`SharedFiles.letGo`). */
+  letGoOfNotes(over: (docId: string) => boolean): void {
+    this.doc.transact(() => {
+      for (const { fileId, entry } of this.live()) {
+        if (!entry.via || !over(entry.via.docId)) continue
+        const { via: _via, ...own } = entry
+        this.files.set(fileId, own)
+      }
+      for (const key of Array.from(this.sharedMap.keys())) if (over(key.slice(0, key.indexOf(':')))) this.sharedMap.delete(key)
+    }, 'local')
+  }
+
   /** The links of shared notes whose file this vault keeps at `path`. */
   sharedAt(path: string): Array<{ docId: string; ref: string }> {
     const found: Array<{ docId: string; ref: string }> = []

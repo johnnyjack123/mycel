@@ -34,6 +34,8 @@ export interface IndexEntry {
    * merges what it still holds of the old note into it instead of dropping it.
    */
   forkedTo?: string
+  /** This vault's own notes that former shares of this one carry on as, once it was shared with this account again (1.1.21). */
+  carriedOn?: string[]
   /**
    * On the tombstone of a note deleted longer ago than the history retention:
    * the server let go of it, so it can no longer be restored.

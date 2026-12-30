@@ -124,7 +124,19 @@ export class SharedFiles {
   start(): void {
     if (this.stopped) return
     this.ready = true
+    this.letGo()
     this.scheduleAll()
+  }
+
+  /**
+   * The files of notes whose share with this account ended are its own from then on, as the notes are. Left tied to them, as
+   * before 1.1.21, what the person changed in a picture they had kept went to the owner once the note was shared with them again.
+   */
+  letGo(): void {
+    this.attachments.letGoOfNotes((docId) => {
+      const note = this.store.entry(docId)
+      return Boolean(note?.deletedAt && note.forkedTo)
+    })
   }
 
   stop(): void {

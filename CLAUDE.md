@@ -210,7 +210,10 @@ someone's notes. Treat them as rules, not preferences.
     had not sent yet. The server keeps that history for them until one of
     their devices forked, and keeps the record after that as a tombstone, so
     a device returning later hears "ended" instead of finding a missing room
-    to wait for or to claim.
+    to wait for or to claim. The end is no bar to a new beginning: shared again, on its own or through a folder, the note comes in
+    beside the copy kept (`Folders.givenAgain` asks the server; the copies are named in `carriedOn`), where it was left out for good.
+    And nothing kept stays tied to the share that is over: a file still linked to it carried what the person had changed in their
+    copy to everyone once they were given the folder again (`letFilesGo`, `letGo`, 1.1.21).
 21. **The server deletes only accounts marked as removed.** `user remove`
     lists the account under `removed` in `accounts.json`; the sweep clears
     exactly those. An account that is merely missing — a damaged or
@@ -1371,7 +1374,7 @@ npm run test:audit15   # every finding of the fifteenth audit (docs/AUDIT15.md),
 npm run test:audit16   # every finding of the sixteenth audit (docs/AUDIT16.md), of 1.1.16's fixes
 npm run test:audit17   # every finding of the seventeenth audit (docs/AUDIT17.md), of 1.1.17's fixes
 npm run test:audit18   # every finding of the eighteenth audit (docs/AUDIT18.md), of 1.1.18's fixes, and a note put in a deleted one's place
-npm run test:audit19   # every finding of the nineteenth audit (docs/AUDIT19.md), of 1.1.20's fixes, names passed on in a shared folder, and what lies next to the findings
+npm run test:audit19   # every finding of the nineteenth audit (docs/AUDIT19.md), of 1.1.20's fixes, names passed on in a shared folder, a folder or note shared a second time, and what lies next to the findings
                        # not in CI, for a new fault: packages/plugin/scripts/fuzz/{vault,folder}.mts, devices doing whatever comes, by a seed
 npm run test:link      # a note shared through a link (1.1): made, listed, read live by guests built from the page's code, a second link's rotation, revoked, expired, the token's scope, a link nobody recorded, the page's headers; a link that edits, carets both ways with their marks, a reader's forged push refused, an expired link revoked by the owner's other device; a note's pictures; a shared folder through a link: read, edited, notes created and renamed, its picture, the token's reach, revoked, expired, ended with the share; offline: the guest's rooms in fake-indexeddb, opened with no network, typed offline and sent later, a log not the one kept held, an ended link's unsent changes, a folder's note sent unopened, the service worker served; the pictures a print waits for — in-process server
 npm run test:backup    # the backup server's run with real devices and a real restic — in-process server
