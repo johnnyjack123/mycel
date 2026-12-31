@@ -2,6 +2,8 @@
 // element), which Obsidian adds to every window and a browser has not. The two the binding uses, made here before it
 // runs - nothing else of Obsidian's is assumed.
 
+import { make } from './dom.js'
+
 interface SpanOptions {
   cls?: string
   text?: string
@@ -15,7 +17,7 @@ declare global {
 }
 
 function span(options: SpanOptions = {}): HTMLSpanElement {
-  const element = document.createElement('span')
+  const element = make('span')
   if (options.cls) element.className = options.cls
   if (options.text !== undefined) element.textContent = options.text
   return element

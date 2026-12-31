@@ -1,4 +1,4 @@
-import { join } from 'node:path'
+import { join } from '@mycel/shared/builtins'
 import { isHexId, type ForkResponse, type ForkSummary, type LogResponse } from '@mycel/shared'
 import { namesIn, readText, removeFile } from '@mycel/shared/files'
 import { ensureDir, writeDurable } from './durable.js'

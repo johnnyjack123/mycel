@@ -1,5 +1,4 @@
-import { randomBytes } from 'node:crypto'
-import { join } from 'node:path'
+import { join, randomBytes } from '@mycel/shared/builtins'
 import { encodeBackupInvite, fromBase64, newBackupSecret, toBase64 } from '@mycel/shared/crypto'
 import { readJsonIfThere, stateOf, writeWhole } from '@mycel/shared/files'
 

@@ -22,12 +22,12 @@ const root = path.resolve(here, '../..')
 const ACCEPTED = [
   {
     rule: 'obsidianmd/no-nodejs-modules',
-    files: /^packages\/((server|backup)\/src|shared\/node)\//,
-    reason: 'the sync and backup servers run in Node, never in Obsidian, and cannot do without its modules'
+    files: /^packages\/(shared\/node\/(builtins|files)|backup\/src\/restic)\.ts$/,
+    reason: 'the sync and backup servers run in Node, never in Obsidian, and cannot do without its modules; each is named once, in `builtins.ts`'
   },
   {
     rule: 'no-restricted-globals',
-    files: /^packages\/backup\/src\//,
+    files: /^packages\/backup\/src\/http\.ts$/,
     message: /'fetch'/,
     reason: "the backup server asks the sync server with Node's fetch; requestUrl is Obsidian's"
   },
@@ -36,18 +36,6 @@ const ACCEPTED = [
     files: /^packages\/web\/src\//,
     reason:
       "the link's page runs in a browser, where Obsidian's activeDocument, createEl, instanceOf, requestUrl and its local storage do not exist"
-  },
-  {
-    rule: 'declaration-no-important',
-    files: /^packages\/web\/src\/app\.css$/,
-    reason: "the link page's print stylesheet hides what is drawn with inline styles - carets, selections - which only !important outweighs"
-  },
-  {
-    rule: 'plugin/no-unsupported-browser-features',
-    files: /\.css$/,
-    message: /"text-decoration"/,
-    reason:
-      'caniuse counts text-decoration as partly supported in Chromium for parts of it not used here; a dashed or dotted underline shows in every Obsidian'
   }
 ]
 

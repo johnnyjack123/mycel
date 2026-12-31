@@ -1,5 +1,4 @@
-import { join } from 'node:path'
-import { setTimeout, setInterval, clearInterval } from 'node:timers'
+import { clearInterval, join, setInterval, setTimeout } from '@mycel/shared/builtins'
 import { backupRouteKeys, fromBase64, toBase64 } from '@mycel/shared/crypto'
 import { openAllFolders } from './folders.js'
 import { Invites } from './invites.js'

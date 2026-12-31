@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto'
-import { dirname, join, relative, resolve, sep } from 'node:path'
+import { createHash, dirname, join, relative, resolve, sep } from '@mycel/shared/builtins'
 import { pathPart } from '@mycel/shared'
 import { lookAt, makeFolder, namesIn, openFile, piecesOf, readJsonIfThere, removeEmptyFolder, removeFile, replace, writeWhole } from '@mycel/shared/files'
 import type { Cache } from './cache.js'

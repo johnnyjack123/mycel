@@ -1,6 +1,7 @@
 import * as Y from 'yjs'
 import { CONTENT_FIELD, LINK_PAGE, roomKind, roomSubject, type SharedAttachment } from '@mycel/shared'
 import type { Bytes } from '@mycel/shared/crypto'
+import { make } from './view/dom.js'
 import { FolderIndex } from '../../plugin/src/sync/FolderIndex.js'
 import { GuestVault, type GuestLink } from './core/guestVault.js'
 import { LinkRefusedError, LinkSession, LinkUnreachableError, linkFromAddress, type AddressedLink, type Http } from './core/session.js'
@@ -19,7 +20,7 @@ declare const PAGE_BUILD: string
 type Children = Array<Node | string | null | false>
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: { cls?: string; text?: string; attrs?: Record<string, string> } = {}, children: Children = []): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag)
+  const node = make(tag)
   if (props.cls) node.className = props.cls
   if (props.text !== undefined) node.textContent = props.text
   for (const [name, value] of Object.entries(props.attrs ?? {})) node.setAttribute(name, value)
@@ -51,9 +52,14 @@ const COLOR_KEY = 'mycel-guest-color'
 const NAME_MAX = 40
 const COLORS = ['#e8590c', '#2f9e44', '#1971c2', '#c2255c', '#6741d9', '#0c8599', '#e67700', '#5f3dc4']
 
+/** Throws in a browser that keeps nothing, already when named: only to be asked for within a `try`. */
+function browserKeeps(): Storage {
+  return localStorage
+}
+
 function stored(key: string): string | null {
   try {
-    return localStorage.getItem(key)
+    return browserKeeps().getItem(key)
   } catch {
     return null
   }
@@ -61,7 +67,7 @@ function stored(key: string): string | null {
 
 function store(key: string, value: string): void {
   try {
-    localStorage.setItem(key, value)
+    browserKeeps().setItem(key, value)
   } catch {
     // A browser that keeps nothing: the name holds for this page only.
   }

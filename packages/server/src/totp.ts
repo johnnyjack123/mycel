@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto'
+import { createHmac, timingSafeEqual } from '@mycel/shared/builtins'
 
 // Two-factor sign-in: TOTP (RFC 6238), HMAC-SHA1, six digits, 30-second
 // steps - what every authenticator app speaks. It guards the sign-in only:

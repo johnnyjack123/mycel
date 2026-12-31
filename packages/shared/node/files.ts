@@ -1,6 +1,5 @@
 import { chmod, open, statfs, type FileHandle } from 'node:fs/promises' // fsguard: allow(the four calls the guard has no operation for, each checked by it first)
-import { dirname, join, resolve } from 'node:path'
-import { setTimeout } from 'node:timers'
+import { dirname, join, resolve, setTimeout } from './builtins.js'
 import { FsGuardError, Guard, type DirEntry, type Metadata, type OpenMode, type PermsInput } from 'fsguard'
 
 // Every file the two servers touch, through one guard (fsguard): it refuses whatever lies outside the folders opened

@@ -1,5 +1,6 @@
 import { StateField, type EditorState, type Extension, type Range } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view'
+import { make } from './dom.js'
 import { pictureType } from '../core/pictures.js'
 
 // Pictures a note embeds (L5, 1.0.10), shown below the line that names them: `![[pic.png]]` as Obsidian writes it, and
@@ -60,7 +61,7 @@ export class PictureWidget extends WidgetType {
   }
 
   toDOM(): HTMLElement {
-    const box = document.createElement('div')
+    const box = make('div')
     box.className = 'mycel-embed'
     const shown = this.resolve(this.target)
     if (!shown) {
@@ -69,7 +70,7 @@ export class PictureWidget extends WidgetType {
       return box
     }
     const show = (address: string): void => {
-      const image = document.createElement('img')
+      const image = make('img')
       image.alt = this.target
       if (this.width !== null) image.width = this.width
       image.src = address

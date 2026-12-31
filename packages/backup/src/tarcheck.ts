@@ -1,4 +1,4 @@
-import { createHash, type Hash } from 'node:crypto'
+import { createHash, type Hash } from '@mycel/shared/builtins'
 
 // Reads a tar stream - one this backup server wrote, or one restic dumps of a
 // folder - entry by entry, without a file of it ever lying whole in memory:

@@ -1,6 +1,5 @@
 import { spawn } from 'node:child_process' // fsguard: allow(starts restic alone; the folders it is handed are checked where they are named)
-import type { Writable } from 'node:stream'
-import { setTimeout, clearTimeout } from 'node:timers'
+import { clearTimeout, setTimeout, type Writable } from '@mycel/shared/builtins'
 import type { KeepPolicy } from '@mycel/shared'
 import { networkProblem } from './network.js'
 

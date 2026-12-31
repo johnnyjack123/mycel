@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto'
-import { join } from 'node:path'
+import { createHash, join } from '@mycel/shared/builtins'
 import { isHexId, isServerBackupRoomFile, roomKind, roomSubject, type FolderTie, type ShareRole } from '@mycel/shared'
 import { namesIn, readBytes, readIfThere, removeFile, removeTree, stateOf } from '@mycel/shared/files'
 import { appendDurable, ensureDir, truncateDurable, writeDurable } from './durable.js'

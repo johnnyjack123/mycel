@@ -548,7 +548,8 @@ a {
 
 .mycel-link-rendered.mycel-unresolved {
   opacity: 0.6;
-  text-decoration-style: dotted;
+  border-bottom: 1px dotted currentColor;
+  text-decoration: none;
   cursor: default;
 }
 
@@ -1126,7 +1127,7 @@ span.mycel-share-row {
   .mycel-remote-caret,
   .cm-cursorLayer,
   .cm-selectionLayer {
-    display: none !important;
+    display: none;
   }
 
   .mycel-bar {
@@ -1159,7 +1160,7 @@ span.mycel-share-row {
   }
 
   .mycel-remote-selection {
-    background: none !important;
+    background: none;
   }
 
   .mycel-editor .cm-editor .cm-scroller {

@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./crypto": "./src/crypto.ts",
+    "./builtins": "./node/builtins.ts",
     "./files": "./node/files.ts"
   },
   "scripts": {

@@ -1,4 +1,4 @@
-import { setTimeout } from 'node:timers'
+import { setTimeout } from '@mycel/shared/builtins'
 import {
   API,
   type BackupRoomsResponse,
@@ -7,6 +7,7 @@ import {
   type KeysResponse,
   type LogResponse
 } from '@mycel/shared'
+import { request } from './http.js'
 
 // The backup server's side of the sync server's REST API: signing in with a
 // backup key, and reading. A backup token writes nothing, so there is nothing
@@ -58,7 +59,7 @@ export class SyncClient {
   private async send(url: string, init?: RequestInit): Promise<Response> {
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await fetch(url, init)
+        return await request(url, init)
       } catch (error) {
         if (!(error instanceof TypeError) || attempt >= RETRIES.length) throw error
         await new Promise((resolve) => setTimeout(resolve, RETRIES[attempt]))

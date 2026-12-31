@@ -1,4 +1,5 @@
-import { setTimeout, clearTimeout } from 'node:timers'
+import { clearTimeout, lookup, setTimeout } from '@mycel/shared/builtins'
+import { request } from './http.js'
 
 // A WebSocket that fails says little - often only "closed (1006)". Asking the
 // sync server's /health over plain HTTP and over TLS says more: an address
@@ -33,7 +34,7 @@ function plainly(error: unknown): string {
 
 async function ask(url: string): Promise<Outcome> {
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(PROBE_MS) })
+    const response = await request(url, { signal: AbortSignal.timeout(PROBE_MS) })
     return { ok: true, status: response.status, server: response.headers.get('server') }
   } catch (error) {
     return { ok: false, reason: plainly(error) }
@@ -67,7 +68,6 @@ async function resolved(host: string): Promise<string> {
   const name = host.replace(/:\d+$/, '').replace(/^\[|\]$/g, '')
   if (/^[\d.]+$/.test(name) || name.includes(':')) return `${name} (an address, nothing to resolve)`
   try {
-    const { lookup } = await import('node:dns/promises')
     const found = await lookup(name, { all: true })
     return `${name} -> ${found.map((entry) => entry.address).join(', ')}`
   } catch (error) {

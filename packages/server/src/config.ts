@@ -1,6 +1,4 @@
-import { basename, dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { parseEnv } from 'node:util'
+import { basename, dirname, fileURLToPath, parseEnv, resolve } from '@mycel/shared/builtins'
 import type { RegistrationMode } from '@mycel/shared'
 import { readTextBeside } from '@mycel/shared/files'
 

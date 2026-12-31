@@ -12,7 +12,7 @@
 //   mycel vault remove <vaultId>
 //   mycel vault restore <vaultId>
 //   mycel backup …                  the whole server backed up (backupCli.ts)
-import { join } from 'node:path'
+import { join } from '@mycel/shared/builtins'
 import { VAULT_DELETE_GRACE_MS, isHexId } from '@mycel/shared'
 import { entriesOf, lookAt } from '@mycel/shared/files'
 import { AccountError, AccountStore, isAccountId } from './accounts.js'
