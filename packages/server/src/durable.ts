@@ -1,5 +1,4 @@
-import { dirname, join } from 'node:path'
-import { setTimeout, setInterval, clearInterval } from 'node:timers'
+import { clearInterval, dirname, join, setInterval, setTimeout } from '@mycel/shared/builtins'
 import { NEVER, OWN_FOLDER, isTaken, lookAt, makeFolder, moveIfFree, openFile, openFolder, removeFile, syncFolder as syncDir, writeBeside, writeWhole } from '@mycel/shared/files'
 import { print } from './print.js'
 

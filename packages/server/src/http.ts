@@ -869,7 +869,7 @@ export function createHttpApp(
     const accountId = await user(request, reply)
     if (!accountId) return undefined
     const body = (request.body ?? {}) as Partial<ForkDoneRequest>
-    return { forkedTo: await hub.forkDone(accountId, request.params.docId, body.forkedTo) }
+    return { forkedTo: await hub.forkDone(accountId, request.params.docId, body.forkedTo, body.endedAt) }
   })
 
   app.post(`${API.shares}/role`, async (request, reply) => {

@@ -1,6 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto'
-import { join } from 'node:path'
-import { setTimeout, clearTimeout } from 'node:timers'
+import { clearTimeout, createHash, join, setTimeout, timingSafeEqual } from '@mycel/shared/builtins'
 import {
   CLOSE_LINK_ENDED,
   CLOSE_SIGNED_OUT,
@@ -1367,10 +1365,11 @@ export class RoomHub {
   }
 
   /** Returns where the note carries on - the first device's answer, if another one forked first. */
-  async forkDone(account: string, docId: unknown, forkedTo: unknown): Promise<string> {
+  async forkDone(account: string, docId: unknown, forkedTo: unknown, endedAt?: unknown): Promise<string> {
     if (typeof docId !== 'string' || !isHexId(docId)) throw new HubError(400, 'not a document id')
     if (typeof forkedTo !== 'string' || !isHexId(forkedTo)) throw new HubError(400, 'not a document id')
-    const kept = await this.forks.done(account, docId, forkedTo)
+    if (endedAt !== undefined && typeof endedAt !== 'number') throw new HubError(400, 'not a time')
+    const kept = await this.forks.done(account, docId, forkedTo, endedAt)
     if (!kept) throw new HubError(404, 'no share of this note ended for you')
     return kept
   }

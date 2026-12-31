@@ -1,6 +1,4 @@
-import { createHash } from 'node:crypto'
-import { dirname, join } from 'node:path'
-import { setTimeout } from 'node:timers'
+import { createHash, dirname, join, setTimeout } from '@mycel/shared/builtins'
 import {
   SERVER_BACKUP,
   isServerBackupFile,
@@ -13,6 +11,7 @@ import {
   type ServerBackupRoom
 } from '@mycel/shared'
 import { entriesOf, lookAt, makePrivateFolder, openFile, readJsonIfThere, removeEmptyFolder, removeFile, replace, writeWhole } from '@mycel/shared/files'
+import { request } from './http.js'
 import { AccessEnded, SyncError, httpBase } from './sync.js'
 
 // The whole sync server's state, copied here (`docs/SERVERBACKUP.md`): its files as they lie there, only what changed
@@ -39,7 +38,7 @@ export class ServerClient {
     for (let attempt = 0; ; attempt += 1) {
       let response: Response
       try {
-        response = await fetch(`${this.base}${path}`, { ...init, headers: { ...init.headers, authorization: `Bearer ${this.key}` } })
+        response = await request(`${this.base}${path}`, { ...init, headers: { ...init.headers, authorization: `Bearer ${this.key}` } })
       } catch (error) {
         if (!(error instanceof TypeError) || attempt >= RETRIES.length) throw error
         await new Promise((resolve) => setTimeout(resolve, RETRIES[attempt]))

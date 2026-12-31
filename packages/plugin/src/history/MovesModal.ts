@@ -261,7 +261,7 @@ export class MovesModal extends Modal {
     }
     new Setting(el)
       .setName('Decide later')
-      .setDesc(`${open === 1 ? 'It stays' : `The ${open} left stay`} as they are, and nothing of them syncs, until you decide. The notification center or the command "Mycel: Moved or deleted while not syncing…" brings this back; so does the next start.`)
+      .setDesc(`${open === 1 ? 'It stays as it is, and nothing of it syncs' : `The ${open} left stay as they are, and nothing of them syncs`}, until you decide. The notification center or the command "Mycel: Moved or deleted while not syncing…" brings this back; so does the next start.`)
       .addButton((button) => button.setButtonText('Later').onClick(() => this.close()))
   }
 

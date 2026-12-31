@@ -1509,7 +1509,7 @@ export class MycelSettingTab extends PluginSettingTab {
       },
       {
         name: 'Download attachments up to',
-        desc: 'MB. Larger images, PDFs and other files stay on the server until a note that embeds or links them is opened. Empty downloads everything; 0 downloads only what a note needs.',
+        desc: 'In MB. Larger images, PDFs and other files stay on the server until a note that embeds or links them is opened. Empty downloads everything; 0 downloads only what a note needs.',
         render: (row) => {
           this.lastRow = row.settingEl
           row

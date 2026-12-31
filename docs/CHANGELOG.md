@@ -6,8 +6,38 @@ verified. `docs/PROGRESS.md` holds only the current state.
 "Checked by putting the bug back" means: the old behaviour was restored in the source,
 the suite run, the new checks seen failing (and nothing else), the fix restored.
 
-## 1.2 - the operator's backup, and merging a canvas (in the making)
+## 1.2 - the operator's backup, and merging a canvas, released (2026-12-31)
 
+- **1.2.0** (2026-12-31, branch `release/1.2.0`, tagged `1.2.0`) - **the third release.** Everything since 1.1.1, built as 1.1.2 to
+  1.1.24, with the audits before it (`docs/AUDIT12.md` to `docs/AUDIT22.md`). Above all:
+  - **The whole sync server backed up** by a backup server, as ciphertext, and restored whole (1.1.2, `docs/SERVERBACKUP.md`); every
+    backup read again in turn, so that a damaged one is found early (1.1.3).
+  - **A canvas changed on two devices is merged** card by card, also while both draw on it (1.1.4, 1.1.6, 1.1.12).
+  - **Files Android reports as empty** no longer empty a note or picture elsewhere (1.1.7, 1.1.8).
+  - **A name one device cannot give** - `What now?` on Windows - no longer stops a note there (1.1.13), and a note renamed while
+    another device was off no longer comes back at its old place (1.1.12).
+  - **What lies in an excluded folder is each device's own** (1.1.22 to 1.1.24).
+  - **The settings are Obsidian's own pages** now (1.1.9): 1.2 needs Obsidian 1.13.1. An older one keeps Mycel 1.1.1.
+  - **New since 1.1.24,** found when 1.2.0 ran in Obsidian itself before the release:
+    - **A start cut short made the device forget what it had agreed on with the server** (since September). Stopped before the
+      server had answered - Mycel updated or its sync restarted right after Obsidian started, a database that did not open -, the
+      sync saved that state before it had read it. The next start then asked about nothing moved while Obsidian was closed, took
+      the moved files for new ones, and brought back for everyone what had been deleted elsewhere. No text was lost. The state is
+      read before anything else is built now, and never saved unread (`StateStore.load`; `test:moves`, "cut short", failing on
+      1.1.24).
+    - **A share ended and given again twice within a second** could leave an empty copy, or the note given last standing still until
+      a restart. The word that a first copy was made reached the server only after the second end and was taken for that one's,
+      whose history was dropped; and a second end arriving before the server had answered was taken for the first. The word names
+      its end now (`ForkDoneRequest.endedAt`), and the note is free as soon as it carries on here (`test:audit21`,
+      `shared-again.mts`, 9 and 10, failing before; the release's own CI run found it).
+    - **`ws` 8.23.4** on the server: four advisories of 2026-12-30 let anyone who reaches a server fill its memory or end its
+      process. Notes were never at risk. Update the server.
+    - **The directory's review names some twenty places now, not 130:** what the servers use of Node is imported in one file
+      (`shared/node/builtins.ts`), and so are the backup server's requests and the elements the link's page makes. The page's
+      print styles do without `!important`.
+  - **Known:** a share that lacked something before 1.1.18 is not mended by the update - end it and share anew. The low findings of the
+    last audit (`docs/AUDIT22.md`, L1 to L5), three older things seen on its way and five small ones seen in Obsidian
+    (`docs/PROGRESS.md`, "Next") come in a patch.
 - **1.1.24** (2026-12-30, branch `fix/audit-22`) - **The twenty-second audit's medium findings, fixed** (`docs/AUDIT22.md`: five
   medium, five low; the last round before 1.2.0, of two questions).
   - **What is written in an excluded folder stays there.** A note still shared, moved into the archive and written on there, sent that

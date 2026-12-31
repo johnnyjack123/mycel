@@ -1,5 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { join } from 'node:path'
+import { createHash, join, randomBytes, timingSafeEqual } from '@mycel/shared/builtins'
 import type { InboxItem } from '@mycel/shared'
 import { readText, stateOf } from '@mycel/shared/files'
 import { AccountError, isAccountId } from './accounts.js'

@@ -1,22 +1,11 @@
 # Progress
 
-_Last updated: 2026-12-30 · **1.1.0 is released** (tagged `1.1.0`): sharing through a link, and every patch since 1.0.1.
-1.0.0 was released on 2026-12-05, 1.0.1 for the community directory's review. 0.9 - hardening and the security audits -
-was built, then tried on the user's devices from 2026-11-13; each finding became a patch, 0.9.19 to 0.9.46. Bugs found
-from now on are fixed as they come (the user). Current version: **1.1.24**; released: **1.1.1**, the
-same day as 1.1.0, whose two errors in the directory's review had taken the plugin out of it. A release is made from a
-minor version alone (the user, 2026-12-06; 1.1.1 their exception): the next is 1.2.0. Its audit, the twelfth, is
-done and its findings fixed in 1.1.13 (`docs/AUDIT12.md`); the thirteenth, of those fixes, found one medium and three low
-(fixed in 1.1.14, `docs/AUDIT13.md`), the fourteenth, of 1.1.14, three medium and three low (fixed in 1.1.15,
-`docs/AUDIT14.md`), the fifteenth, of 1.1.15, four medium and two low (fixed in 1.1.16, `docs/AUDIT15.md`), the sixteenth,
-of 1.1.16, three medium and two low (fixed in 1.1.17, `docs/AUDIT16.md`), the seventeenth, of 1.1.17,
-four medium and four low (fixed in 1.1.18, `docs/AUDIT17.md`), the eighteenth, of 1.1.18, six medium and three low (fixed in
-1.1.20, `docs/AUDIT18.md`), the nineteenth, of 1.1.19 and 1.1.20, five medium and five low (fixed in 1.1.21, `docs/AUDIT19.md`), the
-twentieth, of 1.1.21, four medium and two low (fixed in 1.1.22, `docs/AUDIT20.md`), the twenty-first, of 1.1.22, two medium and four
-low (fixed in 1.1.23, `docs/AUDIT21.md`). The twenty-second and last, a small one of the exclusions and of the key of a note given on
-its own, found five medium and five low (`docs/AUDIT22.md`); the medium are fixed in 1.1.24, the low wait for a patch after the
-release, with three older things seen on the way, and no further round follows (the user, 2026-12-30). Next: the release branch and the directory's preview scan of it,
-which the user runs._
+_Last updated: 2026-12-31 · **1.2.0 is released** (tagged `1.2.0`): the operator's backup of the whole sync server, merging a
+canvas, and every patch since 1.1.1. 1.0.0 was released on 2026-12-05, 1.1.0 - sharing through a link - on 2026-12-15, 1.1.1 the
+same day, as 1.1.0's two errors in the directory's review had taken the plugin out of it. Bugs found from now on are fixed as they
+come (the user). A release is made from a minor version alone (the user, 2026-12-06; 1.1.1 their exception): the next is 1.3.0,
+after its audit (`audit-22..HEAD`). The audits before 1.2.0 were the twelfth to the twenty-second (`docs/AUDIT12.md` to
+`docs/AUDIT22.md`); what the last one left, five low findings and three older things, comes in a patch._
 
 ## Where we are
 
@@ -100,6 +89,8 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.9 | 12-10 | Found by the user on an iPad (1.0.1), the cause confirmed with them: the system closed the device's databases while the joining window waited two days, and the device never joined. A lost database is noticed, the sync started anew or a window says to restart Obsidian; a choice carried on keeps its moved pairs; a failed start names its reason. |
 | 1.1.8 | 12-20 | A file Android reports as empty is no edit (invariant 37): every write checked in the gate and a file left empty written again, a file someone else wrote new that reads as empty held until it reads whole, or the person says it is meant to be; every suite meets the fault. A phone holds 50 notes open, not 500. |
 | 1.1.9 | 12-24 | The settings drawn by Obsidian: an overview with a page per former tab, its cards, navigation and search. Needs Obsidian 1.13.1. |
+| 1.2.0 | 12-30 | The third release: the operator's backup of the whole sync server, a canvas merged, and every patch since 1.1.1. Needs Obsidian 1.13.1. |
+| 1.1.13 to 1.1.24 | 12-29 to 12-30 | The twelfth to the twenty-second audit and their fixes, a version per round (`docs/CHANGELOG.md`); the user ended the rounds with the twenty-second. |
 | 1.1.12 | 12-28 | A canvas sent 0.2 s after Obsidian saved it instead of 2 s, and two devices drawing on it at the same time end as one canvas: merged against the last version both were made from, the later change by when it was saved. And a bug of every version released so far: a note renamed while another device was off came back at its old place, on all of them. |
 | 1.1.11 | 12-25 | Both servers touch files only through fsguard, one layer (`shared/node/files.ts`) and each folder opened for no more than it needs; the plugin unchanged. |
 | 1.1.10 | 12-24 | Every device holds 20 notes open, the setting for it gone; a note something works with is not let go; the recovery code in a card of its own. |
@@ -124,13 +115,18 @@ the user runs the new setup and reports back. Each finding or wish was a version
 | 1.0.11 | 12-10 | 1.1, stage 5: *Download as Markdown* and *Print / save as PDF* on a link's page, with a print stylesheet; the installer asks about links; the README and `docs/SERVER.md` say what links do and what they cannot protect against. |
 | 1.0.10 | 12-10 | 1.1, stages 3 and 4: a shared folder through a link - made and revoked like a note's, listed in the folder's access window; the page's tree, creating, renaming and moving notes; pictures in notes and folders, read-only; the page offline - rooms kept in the browser, opened without a network, a banner, a server restored, an ended link's unsent changes as Markdown. |
 
-**Next** (towards 1.2.0; what came before it is in `docs/CHANGELOG.md`):
-1. The user tries 1.1.2 to the newest patch on the `edge` test servers ("Still to try on devices"). The server's backup
-   needs no more trying by hand: `npm run e2e:server-backup` (2026-12-24, below).
-2. What they find is fixed as patches.
-3. The audit before 1.2.0 (`audit-11..HEAD`, `docs/AUDIT-BRIEF.md`), once the user asks for it.
-4. The directory's preview scan of the release branch, by the user; then the tag `1.2.0`. The README gets the server's
-   backup with it, and the Obsidian it needs (1.13.1 since 1.1.9; it still says 1.8.7, which is right for 1.1.1).
+**Next** (what came before it is in `docs/CHANGELOG.md`):
+1. A patch: the five low findings of the last audit and the three older things seen on its way (`docs/AUDIT22.md`), and what
+   1.2.0 showed in Obsidian itself (2026-12-31), none of it losing or giving away anything:
+   - a shared *folder*'s notes keep the links they held unnamed (`LinkClaims.claimAll` runs for a note shared on its own, not in
+     `Folders.share` nor for a note moved in): the other person sees no mark, and such a link opens their own note of that name;
+   - a second device logs "a shared folder names …, a note of this vault that is not in it" as an error whenever the folder's
+     document arrives before the vault index;
+   - the notice that nothing syncs until one chooses how the vault joins stays after the device joined;
+   - the link's page draws another guest's selection grey: its colour is a `style` attribute, which the page's policy refuses;
+   - on an update of the plugin the new instance does not wait for the old one to have written its state.
+2. The phone with the user's large vault, and what "Still to try on devices" names.
+3. What the user finds is fixed as patches.
 
 Left since the audits before 1.0.0 (`docs/AUDIT7.md`, known and left): a member who leaves on their own keeps their role in
 the owner's record; `renewFor` never rotates a note in a folder the person is not a member of; the "not connected" mark for
@@ -199,6 +195,14 @@ one's own replacement trusts the server's time (display only).
   lags any more, and the user found nothing wrong. A large vault on that phone has not been tried again since.
 - 2026-12-29, 1.1.12 on two devices: two cards of one canvas moved at the same time ended as one canvas with both moves; a
   note renamed while Obsidian was closed on the other device was there once on both.
+
+**1.2.0 in Obsidian itself** (2026-12-31, 1.16.2 and 1.13.4 on Windows, mock vaults, three devices of two accounts, the test
+servers): the setup guide with a new account and with a second device; typing on both at once, renames with links, pictures,
+folders moved and renamed by case alone; notes, files and a shared folder moved and deleted with Obsidian closed, and their
+window; a canvas both draw on; contacts by code; a folder shared, both typing in it, a note moved in, deletes and renames by the
+other person; a file a program holds open, deleted elsewhere; a backup on a backup server; a note's Time Machine with the other
+device locked, and its restore; every page of the settings. What it found is in `docs/CHANGELOG.md`, 1.2.0. Not tried there: a
+phone, iOS, macOS, and a large vault.
 
 ### Still to try on devices
 
@@ -428,13 +432,12 @@ Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
 - ~~**1.1**~~ - sharing a note or folder through a link, opened in a browser by someone without an account
   (the user, 2026-12-06; `docs/PHASE9.md`, decided the same day). Built in stages on `main` as 1.0.x, released as
   1.1.0 on 2026-12-15; its "Later" notes taking links into an account (optional) and one's own vault in a browser (probably never).
-- **1.2** (the user, 2026-12-16, in this order):
+- ~~**1.2**~~ (the user, 2026-12-16, in this order):
   - ~~the operator's backup of the whole server~~ - built as 1.1.2 (`docs/SERVERBACKUP.md`);
   - ~~the checks of every backup, and a card that shows them~~ - built as 1.1.3 (the user, 2026-12-19);
   - ~~merging a canvas three ways~~ - built as 1.1.4 (below, `docs/PHASE4.md`); a shared note's or folder's canvas
     as 1.1.6 (the user, 2026-12-19).
-  Then: the user tries both on the edge server, the audit (`audit-11..HEAD`), the directory's preview scan of the
-  release branch, the release. The README says nothing of the server's backup yet: it describes what is released.
+  Released as 1.2.0 on 2026-12-31.
 - **Later:**
   - a canvas in a browser through a link - put off, maybe for good: too rare a case for what it takes (the user,
     2026-12-19). A read-only view would be our own small one (cards in the page, edges drawn, our Markdown); the library

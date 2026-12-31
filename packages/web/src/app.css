@@ -548,7 +548,8 @@ a {
 
 .mycel-link-rendered.mycel-unresolved {
   opacity: 0.6;
-  text-decoration-style: dotted;
+  border-bottom: 1px dotted currentColor;
+  text-decoration: none;
   cursor: default;
 }
 
@@ -1115,18 +1116,19 @@ span.mycel-share-row {
     background: #ffffff;
   }
 
-  .mycel-bar > :not(.mycel-title),
-  .mycel-folder-bar,
-  .mycel-banner,
-  .mycel-explorer,
-  .mycel-pane-head .mycel-button,
-  .mycel-update,
-  .mycel-overlay,
-  .mycel-loading,
-  .mycel-remote-caret,
-  .cm-cursorLayer,
-  .cm-selectionLayer {
-    display: none !important;
+  /* Named so closely that no rule of the page's or of the editor's shows one of them on paper after all. */
+  #app .mycel-bar > :not(.mycel-title),
+  #app .mycel-folder-bar,
+  #app .mycel-banner,
+  #app .mycel-layout .mycel-explorer.mycel-explorer,
+  #app .mycel-pane-head .mycel-button,
+  .mycel-update.mycel-update,
+  .mycel-overlay.mycel-overlay,
+  .mycel-loading.mycel-loading,
+  .mycel-editor .cm-editor .cm-content .mycel-remote-caret,
+  .mycel-editor .cm-editor .cm-scroller .cm-cursorLayer,
+  .mycel-editor .cm-editor .cm-scroller .cm-selectionLayer {
+    display: none;
   }
 
   .mycel-bar {
@@ -1158,8 +1160,8 @@ span.mycel-share-row {
     padding: 0;
   }
 
-  .mycel-remote-selection {
-    background: none !important;
+  .mycel-editor .cm-editor .cm-content .mycel-remote-selection {
+    background: none;
   }
 
   .mycel-editor .cm-editor .cm-scroller {

@@ -1,4 +1,4 @@
-import { setTimeout } from 'node:timers'
+import { setTimeout } from '@mycel/shared/builtins'
 
 // Guessing name and password online. Every attempt answers after the same
 // time, whatever happened inside, so how long the server took tells nothing;

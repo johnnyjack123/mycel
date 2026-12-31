@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto'
-import { setTimeout, clearTimeout } from 'node:timers'
+import { clearTimeout, createHash, setTimeout } from '@mycel/shared/builtins'
 import type { WebSocket } from 'ws'
 import { CLOSE_SIGNED_OUT, type RelayFrame } from '@mycel/shared'
 import { heartbeat } from './wshub.js'

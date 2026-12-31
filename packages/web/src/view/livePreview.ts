@@ -2,6 +2,7 @@ import { syntaxTree } from '@codemirror/language'
 import { StateEffect, StateField, type EditorState, type Extension, type Range } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view'
 import type { SyntaxNode, SyntaxNodeRef } from '@lezer/common'
+import { make } from './dom.js'
 import { PictureWidget, embedWidth, embedsIn, type PictureResolver } from './embeds.js'
 import { renderMath } from './math.js'
 
@@ -46,7 +47,7 @@ class BulletWidget extends WidgetType {
   }
 
   toDOM(): HTMLElement {
-    const bullet = document.createElement('span')
+    const bullet = make('span')
     bullet.className = 'mycel-bullet'
     bullet.textContent = '•'
     return bullet
@@ -66,7 +67,7 @@ class CheckboxWidget extends WidgetType {
   }
 
   toDOM(view: EditorView): HTMLElement {
-    const box = document.createElement('input')
+    const box = make('input')
     box.type = 'checkbox'
     box.className = 'mycel-task'
     box.checked = this.checked
@@ -95,7 +96,7 @@ class RuleWidget extends WidgetType {
   }
 
   toDOM(): HTMLElement {
-    const rule = document.createElement('span')
+    const rule = make('span')
     rule.className = 'mycel-hr'
     return rule
   }
@@ -115,7 +116,7 @@ class MathWidget extends WidgetType {
   }
 
   toDOM(view: EditorView): HTMLElement {
-    const box = document.createElement(this.display ? 'div' : 'span')
+    const box = make(this.display ? 'div' : 'span')
     box.className = this.display ? 'mycel-math mycel-math-display' : 'mycel-math'
     renderMath(this.tex, box, this.display)
     editOnClick(box, view, this.host)
@@ -236,21 +237,21 @@ function buildParts(parts: InlinePart[], into: HTMLElement, host: PreviewHost): 
   for (const part of parts) {
     if (part.kind === 'text') into.append(document.createTextNode(part.text))
     else if (part.kind === 'code') {
-      const code = document.createElement('code')
+      const code = make('code')
       code.className = 'mycel-code'
       code.textContent = part.text
       into.append(code)
     } else if (part.kind === 'math') {
-      const math = document.createElement('span')
+      const math = make('span')
       math.className = 'mycel-math'
       renderMath(part.tex, math, false)
       into.append(math)
     } else if (part.kind === 'wrap') {
-      const wrap = document.createElement(part.tag)
+      const wrap = make(part.tag)
       buildParts(part.parts, wrap, host)
       into.append(wrap)
     } else {
-      const link = document.createElement('span')
+      const link = make('span')
       link.className = 'mycel-link-rendered'
       if (part.href) link.dataset.mycelHref = part.href
       else if (part.note) {
@@ -277,24 +278,24 @@ class TableWidget extends WidgetType {
   }
 
   toDOM(view: EditorView): HTMLElement {
-    const wrap = document.createElement('div')
+    const wrap = make('div')
     wrap.className = 'mycel-table-wrap'
-    const table = document.createElement('table')
+    const table = make('table')
     table.className = 'mycel-table'
     const cell = (tag: 'th' | 'td', parts: InlinePart[], column: number): HTMLElement => {
-      const element = document.createElement(tag)
+      const element = make(tag)
       const align = this.model.align[column]
       if (align) element.className = `mycel-align-${align}`
       buildParts(parts, element, this.host)
       return element
     }
-    const head = document.createElement('thead')
-    const headRow = document.createElement('tr')
+    const head = make('thead')
+    const headRow = make('tr')
     this.model.head.forEach((parts, column) => headRow.append(cell('th', parts, column)))
     head.append(headRow)
-    const body = document.createElement('tbody')
+    const body = make('tbody')
     for (const row of this.model.rows) {
-      const line = document.createElement('tr')
+      const line = make('tr')
       for (let column = 0; column < this.model.head.length; column += 1) line.append(cell('td', row[column] ?? [], column))
       body.append(line)
     }
@@ -344,7 +345,7 @@ class PropertiesWidget extends WidgetType {
   }
 
   toDOM(view: EditorView): HTMLElement {
-    const box = document.createElement('div')
+    const box = make('div')
     box.className = 'mycel-properties'
     const lines = this.source.split('\n').slice(1, -1)
     let key: HTMLElement | null = null
@@ -352,10 +353,10 @@ class PropertiesWidget extends WidgetType {
     for (const line of lines) {
       const pair = /^([^\s:][^:]*):\s*(.*)$/.exec(line)
       if (pair) {
-        key = document.createElement('div')
+        key = make('div')
         key.className = 'mycel-property-key'
         key.textContent = pair[1]
-        value = document.createElement('div')
+        value = make('div')
         value.className = 'mycel-property-value'
         value.textContent = pair[2].replace(/^["']|["']$/g, '')
         box.append(key, value)
@@ -384,7 +385,7 @@ class CalloutTitleWidget extends WidgetType {
   }
 
   toDOM(): HTMLElement {
-    const title = document.createElement('span')
+    const title = make('span')
     title.className = 'mycel-callout-name'
     title.textContent = this.title
     return title
@@ -406,7 +407,7 @@ class NoteLinkWidget extends WidgetType {
   }
 
   toDOM(): HTMLElement {
-    const link = document.createElement('span')
+    const link = make('span')
     link.className = this.resolved ? 'mycel-link-rendered mycel-embed-note' : 'mycel-link-rendered mycel-embed-note mycel-unresolved'
     link.dataset.mycelNote = this.target
     link.textContent = this.shown

@@ -1,5 +1,4 @@
-import { once } from 'node:events'
-import type { Writable } from 'node:stream'
+import { once, type Writable } from '@mycel/shared/builtins'
 
 // A tar stream (POSIX pax), written as it goes: attachments travel into
 // restic this way, one at a time, so a vault full of pictures never lies in

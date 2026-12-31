@@ -1,4 +1,4 @@
-import { join } from 'node:path'
+import { join } from '@mycel/shared/builtins'
 import { isHexId, type ForkResponse, type ForkSummary, type LogResponse } from '@mycel/shared'
 import { namesIn, readText, removeFile } from '@mycel/shared/files'
 import { ensureDir, writeDurable } from './durable.js'
@@ -148,12 +148,16 @@ export class ForkStore {
   /**
    * A device has forked. The first one to say so decides where the note
    * carries on; the history is no longer needed. Returns that note's id.
+   *
+   * `endedAt` names the end it carried out. Shared again and ended again before that word came, the record is of the later
+   * end, which nobody carried out yet: taken for it, its history was dropped, and the copy kept of it was empty.
    */
-  async done(account: string, docId: string, forkedTo: string, now = Date.now()): Promise<string | null> {
+  async done(account: string, docId: string, forkedTo: string, endedAt?: number, now = Date.now()): Promise<string | null> {
     await this.ready
     return this.queue(async () => {
       const record = this.records.get(account)?.get(docId)
       if (!record) return null
+      if (endedAt !== undefined && endedAt !== record.endedAt) return forkedTo
       if (record.forkedTo) return record.forkedTo
       record.forkedTo = forkedTo
       record.forkedAt = now

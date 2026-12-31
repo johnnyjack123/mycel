@@ -1,4 +1,4 @@
-import { setTimeout, clearTimeout } from 'node:timers'
+import { clearTimeout, setTimeout } from '@mycel/shared/builtins'
 import WebSocket from 'ws'
 import { socketProtocols, type RelayFrame } from '@mycel/shared'
 import { SessionCipher, backupRouteKeys, decodeBackupInvite, finishSession, openSession, sessionProof, type SessionAnswer } from '@mycel/shared/crypto'

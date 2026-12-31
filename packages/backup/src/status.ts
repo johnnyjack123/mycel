@@ -1,4 +1,4 @@
-import { join } from 'node:path'
+import { join } from '@mycel/shared/builtins'
 import { readJsonIfThere, writeWhole } from '@mycel/shared/files'
 
 // What the running backup server writes into its data folder for the command

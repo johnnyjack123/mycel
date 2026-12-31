@@ -1040,7 +1040,11 @@ try {
     check(kept.keys['0'] === 'k0 signed' && kept.keys['1'] === 'b1' && !kept.keys['2'], 'and the keys they held')
     check((await status(() => hub.fork(carol, docId))) === 404, 'nobody else gets it')
     const target = hexId()
-    check((await hub.forkDone(bob, docId, target)) === target, 'a device says where the note carries on')
+    // The word about an end before this one, late: shared again and ended again meanwhile, what is kept is of the later end.
+    check((await hub.forkDone(bob, docId, hexId(), kept.endedAt - 1)) !== target, 'the word that an earlier end was carried out')
+    check((await hub.fork(bob, docId)).log !== null && (await hub.forksOf(bob)).length === 1, 'leaves what is kept of the later one, which still waits')
+    check((await status(() => hub.forkDone(bob, docId, target, 'soon'))) === 400, 'and which end it was is a time or nothing')
+    check((await hub.forkDone(bob, docId, target, kept.endedAt)) === target, 'a device says where the note carries on')
     check((await hub.forkDone(bob, docId, hexId())) === target, 'and a second device is told the first one')
     const done = await hub.fork(bob, docId)
     check(done.log === null && done.forkedTo === target && Object.keys(done.keys).length === 0, 'afterwards the history is gone', done)

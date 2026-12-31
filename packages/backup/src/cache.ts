@@ -1,4 +1,4 @@
-import { join } from 'node:path'
+import { join } from '@mycel/shared/builtins'
 import { BLOB_CHUNK_BYTES, BLOB_CHUNK_OVERHEAD, type FolderTie, type LogFrame, type LogSnapshot } from '@mycel/shared'
 import { makeFolder, namesIn, openFile, readJsonIfThere, removeFile, replace, writeWhole } from '@mycel/shared/files'
 

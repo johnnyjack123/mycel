@@ -341,9 +341,9 @@ export class ConnectApi {
     return this.call('GET', `${API.forks}/${docId}`)
   }
 
-  /** Resolves to where the note carries on: this device's answer, or an earlier device's. */
-  forkDone(docId: string, forkedTo: string): Promise<{ forkedTo: string }> {
-    const request: ForkDoneRequest = { forkedTo }
+  /** Resolves to where the note carries on: this device's answer, or an earlier device's. `endedAt` says of which end. */
+  forkDone(docId: string, forkedTo: string, endedAt: number): Promise<{ forkedTo: string }> {
+    const request: ForkDoneRequest = { forkedTo, endedAt }
     return this.call('POST', `${API.forks}/${docId}/done`, request)
   }
 

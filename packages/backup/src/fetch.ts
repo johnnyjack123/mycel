@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash } from '@mycel/shared/builtins'
 import { folderRoom, roomKind, type BackupRoom, type FolderTie, type LogResponse } from '@mycel/shared'
 import { lastFrame, type Cache, type CachedBlob, type CachedRoom } from './cache.js'
 import type { VaultKeys } from './keys.js'

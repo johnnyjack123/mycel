@@ -1,5 +1,4 @@
-import { lookup } from 'node:dns/promises'
-import { isIP } from 'node:net'
+import { isIP, lookup } from '@mycel/shared/builtins'
 
 // Where a backup task's cloud location makes restic connect. Whoever is paired
 // with this backup server writes that location; pointed at an address in the

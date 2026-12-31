@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash } from '@mycel/shared/builtins'
 import type { BackupListedEntry, BackupSnapshotRef } from '@mycel/shared'
 import type { Restic, ResticRepo } from './restic.js'
 import type { Destination } from './run.js'

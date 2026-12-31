@@ -1,4 +1,4 @@
-import { join } from 'node:path'
+import { join } from '@mycel/shared/builtins'
 import { lookAt, makePrivateFolder, openFile, replace } from '@mycel/shared/files'
 
 // What became of each backup and check, a line each, in a file per vault and per sync server in the data folder's

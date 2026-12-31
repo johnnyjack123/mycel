@@ -1,5 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto'
-import { join } from 'node:path'
+import { createHash, join, randomBytes } from '@mycel/shared/builtins'
 import { createDurable, ensureDir, withFileLock, writeDurable } from './durable.js'
 import type {
   AccountBundle,

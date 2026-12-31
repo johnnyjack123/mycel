@@ -133,6 +133,9 @@ export class StateStore {
   private saveTimer: number | null = null
   private writes: Promise<void> = Promise.resolve()
   private closed = false
+  private loading: Promise<void> | null = null
+  /** Whether the files were read to the end. Until then nothing is saved: what is not known yet would replace what is. */
+  private loaded = false
 
   constructor(
     private readonly adapter: DataAdapter,
@@ -168,7 +171,16 @@ export class StateStore {
     }
   }
 
-  async load(): Promise<void> {
+  /** Once: read again, the file's older picture would replace what was recorded since. */
+  load(): Promise<void> {
+    this.loading ??= this.read().catch((error: unknown) => {
+      this.loading = null
+      throw error
+    })
+    return this.loading
+  }
+
+  private async read(): Promise<void> {
     await this.ensureDir(this.root)
     for (const [name, into] of [
       [STATE_FILE, this.entries],
@@ -248,6 +260,7 @@ export class StateStore {
         log.error(`the local state file ${JOINED_FILE} is unreadable, starting fresh`, error)
       }
     }
+    this.loaded = true
   }
 
   joinOf(vaultId: string): JoinRecord | undefined {
@@ -511,7 +524,7 @@ export class StateStore {
   }
 
   flush(): Promise<void> {
-    if (this.closed) return this.writes
+    if (this.closed || !this.loaded) return this.writes
     if (this.saveTimer !== null) window.clearTimeout(this.saveTimer)
     this.saveTimer = null
     this.writes = this.writes

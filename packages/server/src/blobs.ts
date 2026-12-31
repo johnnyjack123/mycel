@@ -1,4 +1,4 @@
-import { join } from 'node:path'
+import { join } from '@mycel/shared/builtins'
 import { BLOB_CHUNK_BYTES, BLOB_CHUNK_OVERHEAD, blobChunkCount, isHexId, type BlobInfo, type BlobListResponse } from '@mycel/shared'
 import { lookAt, namesIn, openFile, readJsonIfThere, removeFile, replace } from '@mycel/shared/files'
 import { appendDurable, ensureDir, syncDir, truncateDurable, writeDurable } from './durable.js'

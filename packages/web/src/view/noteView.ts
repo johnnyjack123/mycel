@@ -4,6 +4,7 @@ import { Compartment, EditorState, type Extension } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
+import { make } from './dom.js'
 import { editorSyncExtension, type EditorSession, type EditorSyncHost, type NoteRef } from '../../../plugin/src/editor/binding.js'
 import { markdownSupport } from './markdown.js'
 import { installDomHelpers } from './domHelpers.js'
@@ -50,7 +51,7 @@ export class NoteView {
     // The page's own stylesheet does not reach into a shadow root, so its rules go into one of those too
     // (`adoptPageStyles`, once the editor is built).
     const shadow = host.attachShadow({ mode: 'open' })
-    const parent = document.createElement('div')
+    const parent = make('div')
     parent.className = 'mycel-editor'
     shadow.append(parent)
 

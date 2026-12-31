@@ -1,4 +1,4 @@
-import { join } from 'node:path'
+import { join } from '@mycel/shared/builtins'
 import { BLOB_CHUNK_BYTES, BLOB_CHUNK_OVERHEAD, isServerBackupRoom } from '@mycel/shared'
 import { entriesOf, exists, lookAt, namesIn, readIfThere } from '@mycel/shared/files'
 

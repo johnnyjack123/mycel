@@ -11,9 +11,7 @@
 //   mycel-backup server-…            a whole sync server: its backups and checks, restoring one (docs/SERVERBACKUP.md)
 //
 // Settings come from the environment; see docs/BACKUP.md.
-import { hostname, tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { setTimeout } from 'node:timers'
+import { hostname, join, setTimeout, tmpdir } from '@mycel/shared/builtins'
 import { isHexId } from '@mycel/shared'
 import pkg from '../package.json' with { type: 'json' }
 import { backupRouteKeys } from '@mycel/shared/crypto'

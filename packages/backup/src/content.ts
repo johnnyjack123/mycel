@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash } from '@mycel/shared/builtins'
 import type { Cache } from './cache.js'
 import type { VaultKeys } from './keys.js'
 import type { OutFile } from './layout.js'

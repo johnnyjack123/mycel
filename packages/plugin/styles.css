@@ -1742,8 +1742,7 @@ button.mycel-merge-grip:hover {
 
 /* Someone else's link in a shared note: their note or file, or - not shared here - a dead link. */
 .mycel-link-theirs {
-  text-decoration-line: underline;
-  text-decoration-style: dashed;
+  border-bottom: 1px dashed currentColor;
 }
 
 .mycel-link-dead {

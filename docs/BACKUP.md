@@ -49,7 +49,7 @@ You need Linux with Docker, and a sync server the backup server can reach.
 **With the installer**, in the folder the backup server should live in (it asks for that too):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/1.1.1/install/backup.sh -o install-backup.sh
+curl -fsSL https://raw.githubusercontent.com/johnnyjack123/mycel/1.2.0/install/backup.sh -o install-backup.sh
 bash install-backup.sh
 ```
 

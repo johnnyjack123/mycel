@@ -1,4 +1,4 @@
-import { join } from 'node:path'
+import { join } from '@mycel/shared/builtins'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { LINK_PAGE } from '@mycel/shared'
 import { openFolder, readBytes } from '@mycel/shared/files'
