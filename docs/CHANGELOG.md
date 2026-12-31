@@ -25,6 +25,11 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
       the moved files for new ones, and brought back for everyone what had been deleted elsewhere. No text was lost. The state is
       read before anything else is built now, and never saved unread (`StateStore.load`; `test:moves`, "cut short", failing on
       1.1.24).
+    - **A share ended and given again twice within a second** could leave an empty copy, or the note given last standing still until
+      a restart. The word that a first copy was made reached the server only after the second end and was taken for that one's,
+      whose history was dropped; and a second end arriving before the server had answered was taken for the first. The word names
+      its end now (`ForkDoneRequest.endedAt`), and the note is free as soon as it carries on here (`test:audit21`,
+      `shared-again.mts`, 9 and 10, failing before; the release's own CI run found it).
     - **`ws` 8.23.4** on the server: four advisories of 2026-12-30 let anyone who reaches a server fill its memory or end its
       process. Notes were never at risk. Update the server.
     - **The directory's review names some twenty places now, not 130:** what the servers use of Node is imported in one file

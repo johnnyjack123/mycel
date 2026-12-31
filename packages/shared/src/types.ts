@@ -1403,6 +1403,8 @@ export interface ForkResponse extends ForkSummary {
 
 export interface ForkDoneRequest {
   forkedTo: string
+  /** Which end this is about: the `endedAt` it was given with. Absent from a plugin before 1.2.0. */
+  endedAt?: number
 }
 
 // --- contacts --------------------------------------------------------------------

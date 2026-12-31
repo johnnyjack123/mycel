@@ -176,6 +176,8 @@ function titleOf(path: string): string {
 export class Sharing {
   /** The end of a share arrives as a message, a notice and a detach; one of them carries it out. */
   private readonly ending = new Map<string, Promise<TFile | null>>()
+  /** The last end carried out here of each note, by when it ended: the server may not have heard of it yet. */
+  private readonly carriedOut = new Map<string, number>()
   private readonly detaching = new Set<string>()
   private incomingRunning: Promise<unknown> = Promise.resolve()
   private incomingQueued: Promise<number> | null = null
@@ -1207,9 +1209,9 @@ export class Sharing {
       const entry = this.store.entry(fork.docId)
       const again = entry?.deletedAt ? undefined : entry?.carriedOn?.at(-1)
       try {
-        if (entry?.deletedAt && entry.forkedTo) await this.api.forkDone(fork.docId, entry.forkedTo)
+        if (entry?.deletedAt && entry.forkedTo) await this.api.forkDone(fork.docId, entry.forkedTo, fork.endedAt)
         // Carried on, which the server never heard, and shared with this account again since: that share stands.
-        else if (again && (await this.mayRead(fork.docId))) await this.api.forkDone(fork.docId, again)
+        else if (again && (await this.mayRead(fork.docId))) await this.api.forkDone(fork.docId, again, fork.endedAt)
         else if (entry?.owner && (await this.endShare(fork.docId))) forked += 1
       } catch (error) {
         log.error(`carrying on the ended share of ${fork.docId} failed`, error)
@@ -1238,12 +1240,29 @@ export class Sharing {
   endShare(docId: string): Promise<TFile | null> {
     const running = this.ending.get(docId)
     if (running) return running
-    const ending = this.carryOn(docId).finally(() => this.ending.delete(docId))
+    const ending = this.carryOn(docId, () => {
+      if (this.ending.get(docId) === ending) this.ending.delete(docId)
+    })
     this.ending.set(docId, ending)
     return ending
   }
 
-  private async carryOn(docId: string): Promise<TFile | null> {
+  /**
+   * `over` once the note carries on here, before the server is told: shared again and ended again while that word was on its
+   * way, the second end was taken for the first and dropped, and the note given after it stood still until a restart.
+   */
+  private async carryOn(docId: string, over: () => void): Promise<TFile | null> {
+    try {
+      const done = await this.carryOnHere(docId)
+      over()
+      if (done?.tell) await done.tell()
+      return done?.file ?? null
+    } finally {
+      over()
+    }
+  }
+
+  private async carryOnHere(docId: string): Promise<{ file: TFile | null; tell?: () => Promise<void> } | null> {
     const entry = this.store.entry(docId)
     if (!entry?.owner || entry.deletedAt) return null
     let kept: ForkResponse | null = null
@@ -1255,9 +1274,10 @@ export class Sharing {
       // still come, so the fork waits for it.
       if (!(error instanceof ApiError) || error.status !== 404) throw error
     }
-    if (kept?.forkedTo && this.store.entry(docId)?.carriedOn?.includes(kept.forkedTo)) {
-      // Of an end before, carried on already, by another device of the account perhaps. Shared again since, the note stays; ended
-      // again with nothing kept of it, it is not that one's.
+    const before = kept?.forkedTo ? this.store.entry(docId)?.carriedOn?.includes(kept.forkedTo) : kept && this.carriedOut.get(docId) === kept.endedAt
+    if (before) {
+      // Of an end before, carried on already, by another device of the account perhaps - or by this one, which the server has not
+      // heard yet. Shared again since, the note stays; ended again with nothing kept of it, it is not that one's.
       if (await this.mayRead(docId)) return null
       kept = null
     }
@@ -1269,17 +1289,20 @@ export class Sharing {
     if (!kept?.forkedTo) await this.importHistory(docId, target, kept)
     const at = Date.now()
     const file = await this.store.forkInto(docId, target)
+    if (kept) this.carriedOut.set(docId, kept.endedAt)
     this.options.letFilesGo?.()
     // Before anything else is waited for: shared again by then, the keys are the new share's.
     this.keys.forgetShared(docId)
     // On the note it carries on as: the old one's history ends here.
     if (!kept?.forkedTo) this.options.marked?.({ kind: 'share-ended', at, docId: target, path: entry.path })
-    if (kept && !kept.forkedTo) {
-      await this.api.forkDone(docId, target).catch((error: unknown) => {
+    if (!kept || kept.forkedTo) return { file }
+    const { endedAt } = kept
+    const tell = async (): Promise<void> => {
+      await this.api.forkDone(docId, target, endedAt).catch((error: unknown) => {
         log.warn(`reporting the fork of ${docId} failed; it is reported on the next start`, error)
       })
     }
-    return file
+    return { file, tell }
   }
 
   /** Fills the new note with the old one's history, each change under its author's time. */

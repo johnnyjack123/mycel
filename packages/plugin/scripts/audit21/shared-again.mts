@@ -3,7 +3,10 @@
 // has a share of its own besides the folder's. Looked at and found sound - but for what the last writes back, which never leaves
 // their device: `shared-on-its-own-out-of-a-shared-folder.mts`.
 //
-// Run: tsx --tsconfig scripts/tsconfig.json scripts/audit21/shared-again.mts [1-8]
+// The last two, of 1.2.0: ended and given again twice within a second, while the word that the first copy was made is still on
+// its way to the server. Taken for the second end's, a copy was empty; the second end dropped, the note given last stood still.
+//
+// Run: tsx --tsconfig scripts/tsconfig.json scripts/audit21/shared-again.mts [1-10]
 import { arrives, check, delay, end, eventually, files, holds, offline, round, slowed, type Device } from './scene.js'
 
 const PDF = new Uint8Array([37, 80, 68, 70, 1])
@@ -187,5 +190,36 @@ await round("given again while the server's answers come late, the note deleted 
   check(placeOf(pia, 'Plans/Plan.md', windows) === 'Own Plan.md', 'EXPECTED SAFE: it is where the person put it', { mac: placeOf(pia, 'Plans/Plan.md', mac), windows: placeOf(pia, 'Plans/Plan.md', windows) })
   await goesOn(pia, 'Plans/Plan.md', mac, windows)
 })
+
+for (const late of [300, 700]) {
+  await round(`a folder ended and given again twice at once, the word of the first copy ${late} ms late`, { 'Own.md': 'own\n' }, async ({ mac, windows, pia }) => {
+    await pia.vault.userCreate('Plans/Hub.md', 'hub\n')
+    await pia.vault.userCreate('Plans/Plan.md', 'the plan\n')
+    await delay(2_500)
+    await pia.folders!.share('Plans', mac.accountId, 'write', false)
+    check(await eventually(() => [mac, windows].every((of) => under(of, 'Shared/').split(' | ').length === 2), 20_000), 'both devices have the folder', [files(mac), files(windows)])
+    await delay(1_500)
+    for (const device of [mac, windows]) {
+      device.moveInAnswer = null
+      slowed(device.api, 'forkDone', late)
+    }
+    for (let once = 0; once < 2; once += 1) {
+      await pia.folders!.revoke(folderId(pia, 'Plans'), mac.accountId)
+      await delay(150)
+      await pia.folders!.share('Plans', mac.accountId, 'write', false)
+      await delay(150)
+    }
+    await delay(12_000)
+    await goesOn(pia, 'Plans/Plan.md', mac, windows)
+    // As above, a copy may be empty until its device connects again.
+    for (const of of [mac, windows]) offline(of)()
+    await delay(4_000)
+    say('Mac', mac)
+    say('Windows', windows)
+    check(files(mac).join() === files(windows).join(), 'EXPECTED SAFE: both have the same', [files(mac), files(windows)])
+    check(![mac, windows].some((of) => files(of).some((path) => path.endsWith('.md') && of.vault.text(path) === '')), 'EXPECTED SAFE: no copy is empty', [holds(mac), holds(windows)])
+    check(files(pia).join() === 'Plans/Hub.md,Plans/Plan.md', 'EXPECTED SAFE: nothing new came to the owner', files(pia))
+  })
+}
 
 await end()
