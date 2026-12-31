@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-30 · **1.2.0 is released** (tagged `1.2.0`): the operator's backup of the whole sync server, merging a
+_Last updated: 2026-12-31 · **1.2.0 is released** (tagged `1.2.0`): the operator's backup of the whole sync server, merging a
 canvas, and every patch since 1.1.1. 1.0.0 was released on 2026-12-05, 1.1.0 - sharing through a link - on 2026-12-15, 1.1.1 the
 same day, as 1.1.0's two errors in the directory's review had taken the plugin out of it. Bugs found from now on are fixed as they
 come (the user). A release is made from a minor version alone (the user, 2026-12-06; 1.1.1 their exception): the next is 1.3.0,
@@ -437,7 +437,7 @@ Ordered by the user on 2026-10-14; the table is in CLAUDE.md, Conventions.
   - ~~the checks of every backup, and a card that shows them~~ - built as 1.1.3 (the user, 2026-12-19);
   - ~~merging a canvas three ways~~ - built as 1.1.4 (below, `docs/PHASE4.md`); a shared note's or folder's canvas
     as 1.1.6 (the user, 2026-12-19).
-  Released as 1.2.0 on 2026-12-30.
+  Released as 1.2.0 on 2026-12-31.
 - **Later:**
   - a canvas in a browser through a link - put off, maybe for good: too rare a case for what it takes (the user,
     2026-12-19). A read-only view would be our own small one (cards in the page, edges drawn, our Markdown); the library

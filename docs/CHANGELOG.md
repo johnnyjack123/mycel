@@ -6,9 +6,9 @@ verified. `docs/PROGRESS.md` holds only the current state.
 "Checked by putting the bug back" means: the old behaviour was restored in the source,
 the suite run, the new checks seen failing (and nothing else), the fix restored.
 
-## 1.2 - the operator's backup, and merging a canvas, released (2026-12-30)
+## 1.2 - the operator's backup, and merging a canvas, released (2026-12-31)
 
-- **1.2.0** (2026-12-30, branch `release/1.2.0`, tagged `1.2.0`) - **the third release.** Everything since 1.1.1, built as 1.1.2 to
+- **1.2.0** (2026-12-31, branch `release/1.2.0`, tagged `1.2.0`) - **the third release.** Everything since 1.1.1, built as 1.1.2 to
   1.1.24, with the audits before it (`docs/AUDIT12.md` to `docs/AUDIT22.md`). Above all:
   - **The whole sync server backed up** by a backup server, as ciphertext, and restored whole (1.1.2, `docs/SERVERBACKUP.md`); every
     backup read again in turn, so that a damaged one is found early (1.1.3).

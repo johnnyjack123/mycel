@@ -36,7 +36,7 @@ is **`docs/PHASE8.md`** (decided 2026-11-03, built from 0.9.0 to 0.9.18); 1.1's,
 opened in a browser, **`docs/PHASE9.md`** (decided 2026-12-06); moves made while Mycel was not running, found and asked
 about (1.0.7, decisions M1 to M9), **`docs/MOVES.md`**. **1.0.0 is released**
 (2026-12-05, tagged `1.0.0`; the user: bugs found from now on are fixed as they come), and **1.1.0**, the links (2026-12-15; **1.1.1** the same day, for the directory's review), and **1.2.0**, the operator's backup and
-merging a canvas (2026-12-30). What the user finds on their
+merging a canvas (2026-12-31). What the user finds on their
 devices becomes the next patch; `docs/PROGRESS.md` says what is still to try. The README is for users - what Obsidian's
 community directory shows, with the warnings and the disclosures its policies require (a server and an account needed,
 what goes over the network); everything about developing is in **`docs/DEVELOPMENT.md`**.
