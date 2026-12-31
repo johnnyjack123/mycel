@@ -31,7 +31,8 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
       (`shared/node/builtins.ts`), and so are the backup server's requests and the elements the link's page makes. The page's
       print styles do without `!important`.
   - **Known:** a share that lacked something before 1.1.18 is not mended by the update - end it and share anew. The low findings of the
-    last audit (`docs/AUDIT22.md`, L1 to L5) and three older things seen on its way come in a patch.
+    last audit (`docs/AUDIT22.md`, L1 to L5), three older things seen on its way and five small ones seen in Obsidian
+    (`docs/PROGRESS.md`, "Next") come in a patch.
 - **1.1.24** (2026-12-30, branch `fix/audit-22`) - **The twenty-second audit's medium findings, fixed** (`docs/AUDIT22.md`: five
   medium, five low; the last round before 1.2.0, of two questions).
   - **What is written in an excluded folder stays there.** A note still shared, moved into the archive and written on there, sent that
