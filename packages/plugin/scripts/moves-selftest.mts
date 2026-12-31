@@ -9,7 +9,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { check, delay, Device, eventually, finish, useServer } from './harness.mjs'
+import { check, delay, Device, eventually, finish, PLUGIN_DIR, useServer } from './harness.mjs'
 
 const { loadConfig } = await import('../../server/src/config.js')
 const { startServer } = await import('../../server/src/server.js')
@@ -144,6 +144,55 @@ async function elsewhere(): Promise<void> {
     'written into while the delete arrives: the note stays, with what was written, on both',
     [textOf(D, 'Dropped 2.md'), textOf(E, 'Dropped 2.md')]
   )
+}
+
+/**
+ * A start stopped before the server answered - Mycel updated, or its sync restarted, right after Obsidian started (1.2.0,
+ * found in Obsidian itself). What the device had agreed on was read only once the index had come, and the stop saved it
+ * unread: moves were no longer asked about, and notes deleted elsewhere came back for everyone.
+ */
+async function cutShort(): Promise<void> {
+  const account = `cs${run}`
+  const D = new Device(account, true, { 'Stays.md': 'stays\n', 'Goes.md': 'goes\n', 'goes.png': PIC, 'Old/Moved.md': 'one\ntwo\nthree\n', 'Old/moved.png': new Uint8Array([4, 4, 4, 9]) })
+  const E = new Device(account, false, {})
+  devices.push(D, E)
+  const places = (device: Device): string => [...device.vault.paths(), ...device.vault.attachmentPaths()].sort().join(' | ')
+  check((await D.boot()) && (await E.boot()), 'cut short: two devices start')
+  check(await eventually(() => places(E) === places(D)), 'cut short: with the same vault', [places(D), places(E)])
+  await delay(700)
+  await D.shutdown()
+  await E.vault.trash(E.vault.file('Goes.md'))
+  await E.vault.trash(E.vault.file('goes.png'))
+  await folder(D, 'New')
+  await moveUnseen(D, 'Old/Moved.md', 'New/Moved.md')
+  await moveUnseen(D, 'Old/moved.png', 'New/moved.png')
+  await delay(700)
+
+  // But for what was deleted elsewhere: one of these starts may get as far as carrying that out.
+  const agreed = async (): Promise<string> => {
+    const read = async (file: string): Promise<string[]> => Object.values(JSON.parse(await D.pluginAdapter.read(`${PLUGIN_DIR}/${file}`)) as Record<string, { path: string }>).map(({ path }) => path)
+    return [...(await read('state.json')), ...(await read('attachments.json'))].filter((path) => !/^goes/i.test(path)).sort().join(' | ')
+  }
+  const before = await agreed()
+  // Stopped as soon as it began, and a little further on each time.
+  for (const after of [0, 0, 1, 3, 10]) {
+    const last = D.sync
+    const starting = D.boot().catch(() => false)
+    while (D.sync === last) await new Promise((resolve) => setImmediate(resolve))
+    if (after > 0) await delay(after)
+    await D.shutdown()
+    await starting
+  }
+  check((await agreed()) === before, 'cut short: a start stopped before the index came leaves what the device had agreed on', [before, await agreed()])
+
+  D.moveAnswer = (question) => (question.candidates[0] ? { kind: 'moved', to: question.candidates[0].path, keep: 'here' } : null)
+  check(await D.boot(), 'cut short: the device starts for good')
+  check(D.moveQuestions.at(-1)?.length === 2, 'cut short: and asks about the note and the picture moved meanwhile', D.moveQuestions.at(-1))
+  await D.movesSettled
+  const expected = 'New/Moved.md | New/moved.png | Stays.md'
+  check(await eventually(() => places(D) === expected && places(E) === expected, 10_000), 'cut short: moved on both, and nothing deleted came back', [places(D), places(E)])
+  await delay(700)
+  check(places(D) === expected && places(E) === expected, 'cut short: and it stays so', [places(D), places(E)])
 }
 
 /**
@@ -395,7 +444,8 @@ async function sharedFolders(): Promise<void> {
 const beside = Promise.all([
   sharedFolders().catch((error: unknown) => check(false, 'shared folder: ran to the end', error instanceof Error ? error.stack : String(error))),
   elsewhere().catch((error: unknown) => check(false, 'elsewhere: ran to the end', error instanceof Error ? error.stack : String(error))),
-  names().catch((error: unknown) => check(false, 'names: ran to the end', error instanceof Error ? error.stack : String(error)))
+  names().catch((error: unknown) => check(false, 'names: ran to the end', error instanceof Error ? error.stack : String(error))),
+  cutShort().catch((error: unknown) => check(false, 'cut short: ran to the end', error instanceof Error ? error.stack : String(error)))
 ])
 
 try {

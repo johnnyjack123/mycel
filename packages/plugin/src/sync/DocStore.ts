@@ -229,7 +229,6 @@ export class DocStore {
   private indexStore: LocalStore | null = null
   private indexCursor: LocalCursor | null = null
   private indexReady = false
-  private stateLoaded = false
   private stopped = false
   private shownInEditor: (path: string) => boolean = () => false
   /** Notes another device gave a name this one cannot: each goes on syncing under the name it has here. */
@@ -569,11 +568,7 @@ export class DocStore {
    * the vault compares the two first (`Joining`). False when it did not come in time.
    */
   async openIndex(): Promise<boolean> {
-    if (!this.stateLoaded) {
-      // Once: loaded again, the file's older picture would replace what was recorded since.
-      this.stateLoaded = true
-      await this.state.load()
-    }
+    await this.state.load()
     await this.registerIndex()
     this.unwatchChanged ??= this.socket.onChanged((room) => this.remoteChanged(room))
     // Without the server's index we do not know which document a file belongs

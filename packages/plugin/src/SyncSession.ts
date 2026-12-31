@@ -261,6 +261,11 @@ export class SyncSession {
     }
     const state = new StateStore(host.adapter, host.root)
     this.state = state
+    // Read before anything is built that writes there. Read only once the server's index had come, a stop until then - Mycel
+    // updated, the sync restarted, a database that did not open - saved it unread: the device no longer knew what it had
+    // agreed on, asked about no move, and brought notes deleted elsewhere back for everyone (1.2.0).
+    await state.load()
+    if (stopped()) return false
     const backups = new BackupStore(host.adapter, host.root)
     this.backups = backups
     const index = new VaultIndex(vault.vaultId, (path, generation) => keys.docId(path, generation))

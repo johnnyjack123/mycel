@@ -18,6 +18,18 @@ the suite run, the new checks seen failing (and nothing else), the fix restored.
     another device was off no longer comes back at its old place (1.1.12).
   - **What lies in an excluded folder is each device's own** (1.1.22 to 1.1.24).
   - **The settings are Obsidian's own pages** now (1.1.9): 1.2 needs Obsidian 1.13.1. An older one keeps Mycel 1.1.1.
+  - **New since 1.1.24,** found when 1.2.0 ran in Obsidian itself before the release:
+    - **A start cut short made the device forget what it had agreed on with the server** (since September). Stopped before the
+      server had answered - Mycel updated or its sync restarted right after Obsidian started, a database that did not open -, the
+      sync saved that state before it had read it. The next start then asked about nothing moved while Obsidian was closed, took
+      the moved files for new ones, and brought back for everyone what had been deleted elsewhere. No text was lost. The state is
+      read before anything else is built now, and never saved unread (`StateStore.load`; `test:moves`, "cut short", failing on
+      1.1.24).
+    - **`ws` 8.23.4** on the server: four advisories of 2026-12-30 let anyone who reaches a server fill its memory or end its
+      process. Notes were never at risk. Update the server.
+    - **The directory's review names some twenty places now, not 130:** what the servers use of Node is imported in one file
+      (`shared/node/builtins.ts`), and so are the backup server's requests and the elements the link's page makes. The page's
+      print styles do without `!important`.
   - **Known:** a share that lacked something before 1.1.18 is not mended by the update - end it and share anew. The low findings of the
     last audit (`docs/AUDIT22.md`, L1 to L5) and three older things seen on its way come in a patch.
 - **1.1.24** (2026-12-30, branch `fix/audit-22`) - **The twenty-second audit's medium findings, fixed** (`docs/AUDIT22.md`: five

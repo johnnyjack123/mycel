@@ -707,7 +707,9 @@ directly — no "who wrote last" bookkeeping, which also removes the echo proble
 (our own write-back reads back identical and is ignored). `StateStore` keeps
 `mtime`/`size` per note, plus the **base text**: the last text where file and
 document agreed. The base is what lets `Reconciler` tell an addition from a
-deletion.
+deletion. It is read before a session builds anything, and never saved before it was read
+(1.2.0): a start stopped early saved it empty, and the device asked about no move and
+brought back what was deleted elsewhere.
 
 Every file operation on a note runs under a per-document lock in `DocStore`
 (scan, vault events, write-back, pull, deletes, editor settling). The index
@@ -1725,7 +1727,8 @@ between two snapshots, never a merge.
   manifest's; `obsidian` is pinned to those typings, and each API's `@since` is in `obsidian.d.ts`) unless behind
   `requireApiVersion` (`destructive` in `buttons.ts` for a button that
   deletes or overwrites, never `setWarning`), no `fetch` in `src/` (the tests' client is `scripts/fetch-http.mts`),
-  `window.setTimeout` and the like in the plugin, Node's timers imported from `node:timers` in the servers, and `print`
+  `window.setTimeout` and the like in the plugin, whatever the servers use of Node - its timers too - imported from
+  `@mycel/shared/builtins`, the one file that names Node's modules (1.2.0; the review warns about each place), and `print`
   for a server's output, not `console.log`.
 - **A release only from a minor version** (`1.1.0`; the user, 2026-12-06): what lies between is developed on `main` -
   each patch a version the user installs from the `latest-build` pre-release, the server's images as `edge` - and reaches
