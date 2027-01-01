@@ -1,0 +1,88 @@
+name: Release
+
+# This repository is a mirror (README.md): what is built here was tested in johnnyjack123/mycel-dev. It is built again
+# here, so that a release's files come from the code beside them.
+on:
+  push:
+    branches: [main, 'release/**', 'update/**']
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run build
+
+      # Obsidian takes the version to install from the root's manifest.json and fetches that release.
+      - name: Release matches the manifests
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -euo pipefail
+          cmp manifest.json packages/plugin/manifest.json
+          node -e '
+            const { version, minAppVersion } = require("./manifest.json")
+            const tag = process.env.GITHUB_REF_NAME
+            if (version !== tag || require("./versions.json")[tag] !== minAppVersion) throw new Error(`the tag ${tag}, manifest.json (${version}) and versions.json must agree`)
+          '
+
+      - name: The three files Obsidian installs
+        run: |
+          mkdir release
+          cp packages/plugin/main.js packages/plugin/manifest.json packages/plugin/styles.css release/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    # The release's files are attested: id-token for the signature, attestations to keep it with the repository.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: release
+          path: release
+
+      # The tag's own message is the release's notes.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          object=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq 'select(.object.type == "tag") | .object.sha')
+          gh api "repos/$GH_REPO/git/tags/$object" --jq .message > notes.md
+          files=(release/main.js release/manifest.json release/styles.css)
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md "${files[@]}"
+          fi
+
+      # Anyone can check that a release's files were built here, from the commit its tag names:
+      # gh attestation verify main.js --repo johnnyjack123/mycel
+      - name: Attest the release's files
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: release/*

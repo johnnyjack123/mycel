@@ -1,0 +1,6 @@
+# This repository is a mirror: bugs and ideas go where Mycel is developed.
+blank_issues_enabled: false
+contact_links:
+  - name: Bugs and ideas
+    url: https://github.com/johnnyjack123/mycel-dev/issues
+    about: Mycel is developed in johnnyjack123/mycel-dev. This repository only mirrors its releases.

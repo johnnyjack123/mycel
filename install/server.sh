@@ -66,13 +66,14 @@ download() {
 }
 
 # The compose file of the version chosen: newest takes main's, as it takes the image built from main; a release, or
-# a version pinned, this installer's release. MYCEL_REF names another (a branch, a tag) for trying one out.
+# a version pinned, this installer's release. MYCEL_REF names another (a branch, a tag) for trying one out. Taken from
+# where Mycel is developed: main is only there what the newest image was built from.
 compose_source() {
   local ref=${MYCEL_REF:-}
   if [ -z "$ref" ]; then
     if [ "$tag" = edge ]; then ref=main; else ref=$RELEASE; fi
   fi
-  printf 'https://raw.githubusercontent.com/johnnyjack123/mycel/%s/%s' "$ref" "$COMPOSE_FILE"
+  printf 'https://raw.githubusercontent.com/johnnyjack123/mycel-dev/%s/%s' "$ref" "$COMPOSE_FILE"
 }
 
 compose() {
@@ -130,7 +131,7 @@ ask_tag() {
   explain "stable: the newest release - the one Obsidian installs on your devices. For a server anyone relies on."
   explain "newest: every change as it is made, neither released nor audited yet - to try what comes next, on a server"
   explain "        of its own. Its devices run the plugin's development build: the pre-release latest-build on"
-  explain "        https://github.com/johnnyjack123/mycel/releases, installed by hand."
+  explain "        https://github.com/johnnyjack123/mycel-dev/releases, installed by hand."
   explain "A release's version (1.1, 1.1.0) keeps the server at it."
   local choice
   while :; do
@@ -455,4 +456,4 @@ say "  - Another invite code:  docker compose exec mycel mycel invite"
 say "  - Update the server:    docker compose pull && docker compose up -d"
 say "  - Settings a new version brought, or another version: run this installer again here."
 say "  - Your data lies in $target/data - back it up along with .env."
-say "  - Everything else: https://github.com/johnnyjack123/mycel/blob/main/docs/SERVER.md"
+say "  - Everything else: https://github.com/johnnyjack123/mycel-dev/blob/main/docs/SERVER.md"

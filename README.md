@@ -1,5 +1,10 @@
 # Mycel
 
+> [!IMPORTANT]
+> **This repository is a mirror.** It holds the plugin as it was released, for Obsidian to install. Mycel is developed in
+> **[johnnyjack123/mycel-dev](https://github.com/johnnyjack123/mycel-dev)** - the servers, the tests and the documentation are there. Please go there for
+> [bugs and ideas](https://github.com/johnnyjack123/mycel-dev/issues) and to [contribute](https://github.com/johnnyjack123/mycel-dev/blob/main/CONTRIBUTING.md); neither is taken here.
+
 Sync your vault across your own devices and work on notes together with others, live -
 end-to-end encrypted, through a server you run yourself.
 
@@ -18,14 +23,14 @@ end-to-end encrypted, through a server you run yourself.
 > **Still being tested - a backup first is mandatory.** Mycel is young and is still being tried on real devices.
 > Bugs, including critical ones that damage or lose notes, cannot be ruled out. Before you install it, make a
 > complete copy of your vault - every vault you connect - and keep backing it up while you use Mycel. Mycel comes with a
-> [backup server](docs/BACKUP.md) of its own that makes this easier, but it does not replace backups made by hand: it
+> [backup server](https://github.com/johnnyjack123/mycel-dev/blob/main/docs/BACKUP.md) of its own that makes this easier, but it does not replace backups made by hand: it
 > can be affected by bugs as well.
 
 > [!NOTE]
 > **Written entirely with AI.** All of Mycel's code - the plugin and the server - was written by an AI (Claude, by
 > Anthropic) under its author's direction. Every feature was tried out by a human on real devices, so far mostly on
 > desktop. Its security was checked by repeated audits, also done by AI, not by a human security expert. The audit
-> reports are in [`docs/`](docs/).
+> reports are in [`docs/`](https://github.com/johnnyjack123/mycel-dev/tree/main/docs/).
 
 ## What you need
 
@@ -106,9 +111,9 @@ docker compose logs -f mycel                              # follow its log
 
 Back up the folder `./data` with `.env`: it is everything the server holds. A backup server does it on a schedule (since 1.2),
 without being able to read anything in it - connected with `mycel backup connect <invitation>` on the sync server, restored
-as a whole: [`docs/SERVER.md`](docs/SERVER.md), "Backing up the whole server". Names are never listed - everyone finds
+as a whole: [`docs/SERVER.md`](https://github.com/johnnyjack123/mycel-dev/blob/main/docs/SERVER.md), "Backing up the whole server". Names are never listed - everyone finds
 their account id and vault id in the plugin's settings. Quotas, what the server can see, and running it without Docker:
-[`docs/SERVER.md`](docs/SERVER.md).
+[`docs/SERVER.md`](https://github.com/johnnyjack123/mycel-dev/blob/main/docs/SERVER.md).
 
 **2. Install the plugin.** In Obsidian: *Settings → Community plugins → Browse*, search for *Mycel*. Or by hand: put `main.js`,
 `manifest.json` and `styles.css` from the [latest release](https://github.com/johnnyjack123/mycel/releases/latest) into
@@ -162,7 +167,7 @@ backup logs -f                                        # follow its log
 ```
 
 Its folders, a cloud through rclone, and restoring with restic on any computer, without Obsidian:
-[`docs/BACKUP.md`](docs/BACKUP.md).
+[`docs/BACKUP.md`](https://github.com/johnnyjack123/mycel-dev/blob/main/docs/BACKUP.md).
 
 ## Good to know
 
@@ -189,8 +194,8 @@ Its folders, a cloud through rclone, and restoring with restic on any computer, 
 
 ## More
 
-Bugs and ideas: [issues](https://github.com/johnnyjack123/mycel/issues) - add *Copy the log* from the plugin.
-What each version changed: [`docs/CHANGELOG.md`](docs/CHANGELOG.md). Building, testing and how it works inside:
-[`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
+Bugs and ideas: [issues](https://github.com/johnnyjack123/mycel-dev/issues) - add *Copy the log* from the plugin.
+What each version changed: [`docs/CHANGELOG.md`](https://github.com/johnnyjack123/mycel-dev/blob/main/docs/CHANGELOG.md). Building, testing and how it works inside:
+[`docs/DEVELOPMENT.md`](https://github.com/johnnyjack123/mycel-dev/blob/main/docs/DEVELOPMENT.md).
 
 Licensed under the [GNU Affero General Public License v3.0 or later](LICENSE.md).
