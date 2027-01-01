@@ -1673,10 +1673,11 @@ export class DocStore {
 
   /**
    * A free name beside `path` for a note of this account's that stood in another's way - outside the shared folder
-   * `folder` when it lies in one: inside, it would be the folder's, shared with everyone in it.
+   * `folder` when it lies in one: inside, it would be the folder's, shared with everyone in it. So too where the note is
+   * only on its way into the folder it lies in (1.2.2).
    */
   private asidePath(path: string, folder: string | null = null): string {
-    const root = folder ? this.index.folder(folder)?.path : undefined
+    const root = (folder ? this.index.folder(folder) : this.index.liveFolders().find(({ folder: shared }) => path.startsWith(`${shared.path}/`))?.folder)?.path
     const placed = root && (path === root || path.startsWith(`${root}/`)) ? `${parentOf(root) ? `${parentOf(root)}/` : ''}${path.slice(path.lastIndexOf('/') + 1)}` : path
     const stem = placed.endsWith('.md') ? placed.slice(0, -3) : placed
     let candidate = `${stem} (own copy).md`
@@ -2862,6 +2863,11 @@ export class DocStore {
     return this.whenRoomSent(indexRoom(this.options.vaultId), timeoutMs)
   }
 
+  /** Resolves once the server holds what this device wrote into the vault index by now, or after `timeoutMs`. */
+  whenIndexHeard(timeoutMs: number): Promise<boolean> {
+    return this.whenSettled(this.socket.sentByNow(indexRoom(this.options.vaultId)), timeoutMs)
+  }
+
   /** The same for everything this device wrote: a rollback's notes, files and index. */
   whenAllSent(timeoutMs: number): Promise<boolean> {
     return this.whenSettled(() => this.socket.allSettled(), timeoutMs)
@@ -2871,13 +2877,14 @@ export class DocStore {
     return this.whenSettled(() => this.socket.isSettled(room), timeoutMs)
   }
 
+  /** False once the sync stops: its rooms are let go of then, which looks like nothing left to send (1.2.2). */
   private async whenSettled(settled: () => boolean, timeoutMs: number): Promise<boolean> {
     const until = Date.now() + timeoutMs
-    while (!settled()) {
+    while (!this.stopped && !settled()) {
       if (Date.now() >= until) return false
       await new Promise((resolve) => window.setTimeout(resolve, 100))
     }
-    return true
+    return !this.stopped
   }
 
   /** A note that did not exist at the moment rolled back to goes to the trash, here and everywhere. */

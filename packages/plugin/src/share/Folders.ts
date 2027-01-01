@@ -52,6 +52,8 @@ import { log } from '../log.js'
 
 const STALE_RETRIES = 5
 const STALE_WAIT_MS = 300
+/** How long sharing a folder waits until this account's other devices can learn of it: every note of it is marked at once. */
+const FOLDER_TOLD_MS = 30_000
 /** How often a folder notes wait for is asked about again (`recheckWaiting`). */
 const WAITING_RECHECK_MS = 30_000
 /**
@@ -2309,14 +2311,26 @@ export class Folders {
    * joined all the same, and the folder could not be shared without history any more (audit 19, L5).
    */
   private async join(folderId: string, docId: string): Promise<void> {
+    const marked = await this.sharing.giving(docId, () => this.joinGiven(folderId, docId))
+    if (marked) await this.sharing.askWhoHasIt(docId)
+  }
+
+  /** Whether the note was marked as shared and then did not join. */
+  private async joinGiven(folderId: string, docId: string): Promise<boolean> {
     let joined = false
+    let told = false
     await this.retrying(async () => {
       if (this.relIn(folderId, docId) === null) return
+      let state = await this.folderToJoin(folderId)
+      // Whoever has the folder reads the note as soon as it is in: that it is shared reaches this account's other devices
+      // first, as for a note given on its own (1.2.2).
+      if (!told && (state.members.length > 0 || this.sharing.hasLinks(folderRoom(folderId)))) {
+        await this.sharing.markShared(docId)
+        told = true
+        if (this.relIn(folderId, docId) === null) return
+        state = await this.folderToJoin(folderId)
+      }
       const members = await this.api.members(docId)
-      const state = await this.api.folderState(folderId)
-      // Nothing joins a folder behind its floor - not its key sealed to the note's members either (audit 8, M1). The folder
-      // moves on once its owner's device has caught it up; the note is asked about again then.
-      if (state.epoch < this.keys.epochFloor(folderRoom(folderId))) throw new FolderBehindError()
       const epoch = this.keys.nextEpoch(docRoom(docId), members.epoch)
       const tie: FolderTie = { folder: folderId, epoch: state.epoch }
       const keys = await this.sealForMembers(docId, members.members.map((member) => member.account), epoch, tie)
@@ -2331,11 +2345,31 @@ export class Folders {
     if (rel === null) {
       if (joined) await this.leaveRoom(folderId, docId)
       log.info(`${path}: deleted or taken out while it was to join its shared folder; it does not`)
-      return
+      return told
     }
     opened?.index.add(docId, rel, this.keys.accountId)
     this.index.setFolderOf(docId, { id: folderId, path: rel })
     log.info(`${path}: joined its shared folder`)
+    return false
+  }
+
+  /**
+   * A folder as the server has it, for a note to join. Nothing joins one behind its floor - not its key sealed to the
+   * note's members either (audit 8, M1). The folder moves on once its owner's device has caught it up; the note is asked
+   * about again then.
+   */
+  private async folderToJoin(folderId: string): Promise<FolderStateResponse> {
+    const state = await this.api.folderState(folderId)
+    if (state.epoch < this.keys.epochFloor(folderRoom(folderId))) throw new FolderBehindError()
+    return state
+  }
+
+  /** Whether the server has a note of this vault's own in the shared folder it lies in: whoever has the folder has it then. */
+  async hasOnServer(docId: string): Promise<boolean> {
+    const entry = this.index.entry(docId)
+    const place = entry && !entry.deletedAt && !entry.owner ? this.placeOf(entry.path) : null
+    if (!place || place.folder.owner) return false
+    return ((await this.api.folderState(place.folderId)).notes ?? []).some((note) => note.docId === docId)
   }
 
   /** The server lets a note out of its folder, under a key of its own again. */
@@ -2565,6 +2599,8 @@ export class Folders {
     if (opened.index.linkedFiles) {
       for (const { docId, entry } of this.index.live()) if (inside(entry.path, path)) this.sharing.approveFilesOf(docId, folderId)
     }
+    // That the folder and its notes are shared reaches this account's other devices first, as for a note (1.2.1).
+    await this.sharing.devicesKnow(FOLDER_TOLD_MS)
     const title = await this.keys.sealTitle(folderId, opened.index.name || baseName(path), recipientKey)
     const wasWriter = this.sharing.roleOf(folderRoom(folderId), account) === 'write'
     let since = 0
@@ -2857,6 +2893,7 @@ export class Folders {
     const opened = await this.ready(folderId)
     if (!opened) throw new Error('The server is not reachable.')
     await this.takeIn(folderId, path, opened.index, at, () => undefined)
+    await this.sharing.devicesKnow(FOLDER_TOLD_MS)
     const room = folderRoom(folderId)
     const { record, bundle, access, recipient } = await this.sharing.prepareLink(room, role, expires, label, opened.index.name || baseName(path), at)
     try {

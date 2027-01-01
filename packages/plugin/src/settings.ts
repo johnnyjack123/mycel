@@ -26,6 +26,7 @@ import {
 import { describeGuard, describeKeep, describeRepository } from './backup/BackupModals'
 import { NO_LONGER_HAS_VAULT, defaultSchedule, deviceZone, type Backups } from './backup/Backups'
 import { checksCard } from './backup/ChecksCard'
+import { describeReach } from './backup/reach'
 import type { TickChoice } from './history/TimeMachine'
 import type MycelPlugin from './main'
 import { NewKeysError, type OpenCode } from './share/Contacts'
@@ -64,6 +65,8 @@ function soon(ms: number): string {
 
 /** One line about a backup server: reachable, what its last backup did. When the next comes is the schedule's to say. */
 function describeBackupServer(error: string | null, status: BackupVaultStatus | null): string {
+  // It answered that: reachable, but of no use to this vault any more.
+  if (error && NO_LONGER_HAS_VAULT.test(error)) return 'It no longer has this vault. Remove it here, then connect it again with a new invitation.'
   if (error) return `Not reachable: ${error}`
   if (!status) return 'Asking the backup server…'
   if (status.running) return 'Backing up now…'
@@ -1265,6 +1268,18 @@ export class MycelSettingTab extends PluginSettingTab {
         })
       )
       .settingEl.addClass('mycel-backup-server')
+
+    new Setting(containerEl)
+      .setName('Connection')
+      .setDesc(describeReach(view.reach, when))
+      .addButton((button) =>
+        button.setButtonText('Check reachability').onClick(
+          () =>
+            void this.run(async () => {
+              await backups.checkReach(routeId)
+            }, button)
+        )
+      )
 
     const task = view.task
     if (!task) {

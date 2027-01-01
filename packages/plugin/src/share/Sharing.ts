@@ -106,6 +106,8 @@ export interface SharingOptions {
   }
   /** Revokes a link to a shared folder of this vault's: the folder and its notes move on (`Folders.revokeLink`, 1.0.10). */
   revokeFolderLink?: (folderId: string, linkId: string) => Promise<void>
+  /** Whether the server has a note of this vault's own in the shared folder it lies in. */
+  folderHas?: (docId: string) => Promise<boolean>
   /** Owners' vaults deleted that this device had not heard of: said once (0.9.41). */
   ownerVaultNews?: (rooms: OwnerVaultDeleted[]) => void
   /** What `ownerVaultDeleted` says changed: whatever shows it is drawn again. */
@@ -377,7 +379,7 @@ export class Sharing {
     // Kept open throughout: the note is written into the snapshot only after several answers of the server.
     const release = this.store.keep(docId)
     try {
-      return await this.makeLinkKept(docId, role, expires, label)
+      return await this.giving(docId, () => this.makeLinkKept(docId, role, expires, label))
     } finally {
       release()
     }
@@ -394,6 +396,7 @@ export class Sharing {
     const handle = await this.store.handle(docId)
     if (!(await handle.whenRemoteReady(this.options.syncTimeoutMs))) throw new Error('The server is not reachable.')
     const room = docRoom(docId)
+    await this.markShared(docId)
     const { record, bundle, access, recipient } = await this.prepareLink(room, role, expires, label, titleOf(entry.path), at)
     try {
       for (let attempt = 0; ; attempt += 1) {
@@ -587,6 +590,7 @@ export class Sharing {
 
   /** Revokes expired links now, and hourly from then on until the sync stops. */
   watchLinkExpiry(): void {
+    for (const docId of this.unsure) void this.askWhoHasIt(docId)
     void this.revokeExpiredLinks()
     this.expiryTimer ??= window.setInterval(() => void this.revokeExpiredLinks(), LINK_EXPIRY_CHECK_MS)
   }
@@ -715,10 +719,56 @@ export class Sharing {
     // Kept open throughout, as for a link.
     const release = this.store.keep(docId)
     try {
-      await this.shareKept(docId, account, role, withHistory, withAttachments, landing)
+      await this.giving(docId, () => this.shareKept(docId, account, role, withHistory, withAttachments, landing))
     } finally {
       release()
     }
+  }
+
+  /** Notes being given to someone just now: whether anyone else has one is asked only once that is through. */
+  private readonly beingGiven = new Set<string>()
+  /** Notes marked as shared whose giving failed, and the server could not be asked whether it took it after all. */
+  private readonly unsure = new Set<string>()
+
+  /** Gives a note to someone, by `give`. When that fails, its mark as shared goes again - unless others have the note. */
+  async giving<T>(docId: string, give: () => Promise<T>): Promise<T> {
+    this.beingGiven.add(docId)
+    try {
+      return await give()
+    } catch (error) {
+      this.beingGiven.delete(docId)
+      if (this.store.isShared(docId)) await this.askWhoHasIt(docId)
+      throw error
+    } finally {
+      this.beingGiven.delete(docId)
+    }
+  }
+
+  /** Takes a note's mark as shared off if nobody has the note; asked again at the next connection where it cannot be now. */
+  async askWhoHasIt(docId: string): Promise<void> {
+    try {
+      await this.refreshShared(docId)
+      this.unsure.delete(docId)
+    } catch {
+      this.unsure.add(docId)
+    }
+  }
+
+  /**
+   * Marks a note as shared, and waits until the server holds that for this account's other devices - before it lets anyone
+   * else read the note. Marked only afterwards, a device starting in between took its own note of that name, made while it was
+   * off, for the same one and folded it into what others read by then (1.2.1): for a moment, or for as long as this device was
+   * off once it lost its network there.
+   */
+  async markShared(docId: string): Promise<void> {
+    this.store.share(docId, true)
+    await this.devicesKnow()
+  }
+
+  /** Waits until this account's other devices can learn what the vault index says by now. */
+  async devicesKnow(timeoutMs = this.options.syncTimeoutMs): Promise<void> {
+    if (await this.store.whenIndexHeard(timeoutMs)) return
+    throw new Error('Your other devices could not be told that this is shared, so nothing was shared. Try again in a moment.')
   }
 
   private async shareKept(
@@ -743,6 +793,7 @@ export class Sharing {
     const wasWriter = this.roleOf(room, account) === 'write'
     // Before this share records a role: what the note holds is its owner's word only while nobody else could write in it.
     const ownWordOnly = !this.othersMayHaveWritten(docId)
+    await this.markShared(docId)
 
     let since = 0
     for (let attempt = 0; ; attempt += 1) {
@@ -802,6 +853,7 @@ export class Sharing {
     this.recordSince(room, account, since)
     // Shared again to read, with history: the certificate they hold for the current epoch has to stop counting.
     if (wasWriter && role === 'read' && withHistory) await this.rotate(docId)
+    // Again: another device may have found meanwhile that nobody had it yet.
     this.store.share(docId, true)
     if (withAttachments !== undefined && !handle.pristine) setAttachmentsShared(handle.doc, withAttachments)
     // Shared again, a writer's unclaimed link was claimed and its file of this vault sent to them (audit 2, H2):
@@ -901,9 +953,9 @@ export class Sharing {
     this.keys.moved(docRoom(docId), rotation.epoch)
     this.recordRole(docRoom(docId), account, null)
     log.info(`${this.store.entry(docId)?.path ?? docId}: access of ${account} revoked, now epoch ${rotation.epoch}`)
-    // Nobody left to see a caret.
+    // Nobody left to see a caret - but for whoever has the folder it is in.
     if (Object.keys(rotation.keys).length === 0) {
-      this.store.share(docId, false)
+      if (!this.store.entry(docId)?.folder) this.store.share(docId, false)
       this.options.marked?.({ kind: 'share-ended', at, docId, path: this.store.entry(docId)?.path ?? docId })
     }
   }
@@ -1002,11 +1054,20 @@ export class Sharing {
     }
   }
 
-  /** Someone left a note of this account's: it is shared only while anyone else is still in it. */
+  /**
+   * Someone left a note of this account's: it is shared only while anyone else is still in it. The server names those given
+   * the note itself, not those who have it by its folder: a folder's note whose giving to one more person failed lost its
+   * mark, and with it what keeps a private note of that name out of it on another device (1.2.2).
+   */
   async refreshShared(docId: string): Promise<void> {
+    if (this.store.entry(docId)?.folder) return
     const { members, links } = await this.api.members(docId)
     // A note shared through a link alone is shared too: its guests see carets, and the owner theirs (1.1).
-    if (members.length === 0 && (links ?? 0) === 0 && this.store.isShared(docId)) {
+    if (members.length > 0 || (links ?? 0) > 0 || !this.store.isShared(docId)) return
+    // On its way into a folder, its entry says so only once the server took it.
+    const inFolder = await this.options.folderHas?.(docId)
+    if (inFolder || this.beingGiven.has(docId) || this.store.entry(docId)?.folder) return
+    if (this.store.isShared(docId)) {
       this.store.share(docId, false)
       log.info(`${this.store.entry(docId)?.path ?? docId}: nobody else has it any more; no longer shared`)
     }

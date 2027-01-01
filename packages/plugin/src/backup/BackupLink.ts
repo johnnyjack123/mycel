@@ -11,6 +11,7 @@ import {
   type SessionAnswer,
   type SessionKeys
 } from '@mycel/shared/crypto'
+import { NOT_CONNECTED, type ReachedUpTo } from './reach'
 
 // A session with a backup server, through the sync server's relay, on the
 // route of a secret the two share: an invitation, or the vault's pairing. The
@@ -19,7 +20,15 @@ import {
 // proves it in turn - so a sync server that relays the session can neither
 // read it nor pose as either end.
 
-export class BackupLinkError extends Error {}
+export class BackupLinkError extends Error {
+  constructor(
+    message: string,
+    /** How far the way went, when the session never stood. */
+    readonly upTo?: ReachedUpTo
+  ) {
+    super(message)
+  }
+}
 
 export type BackupEvent = { ev: string; p: unknown }
 
@@ -73,6 +82,11 @@ export class BackupSession {
 
   get open(): boolean {
     return this.closed === null
+  }
+
+  /** Nobody waits for an answer on it. */
+  get idle(): boolean {
+    return this.pending.size === 0
   }
 
   onEvent(listener: (event: BackupEvent) => void): () => void {
@@ -137,8 +151,6 @@ export async function openInviteSession(serverUrl: string, token: string, code: 
   }
 }
 
-const NOT_CONNECTED = 'the backup server is not connected'
-
 /** A session on a vault's pairing route: everything about that vault's backups. */
 export function openPairingSession(serverUrl: string, token: string, pairing: string, timeoutMs = OPEN_TIMEOUT_MS): Promise<BackupSession> {
   return openBackupSession(serverUrl, token, fromBase64(pairing), timeoutMs)
@@ -158,12 +170,13 @@ async function openBackupSession(serverUrl: string, token: string, secret: Bytes
     let cipher: SessionCipher | null = null
     let link: BackupSession | null = null
     let settled = false
+    let upTo: ReachedUpTo = 'nothing'
     let work: Promise<unknown> = Promise.resolve()
     const fail = (message: string): void => {
       if (!settled) {
         settled = true
         window.clearTimeout(timer)
-        reject(new BackupLinkError(message))
+        reject(new BackupLinkError(message, upTo))
       }
       link?.end(message)
       socket.close()
@@ -179,6 +192,7 @@ async function openBackupSession(serverUrl: string, token: string, secret: Bytes
         return
       }
       if (frame.t === 'opened') {
+        upTo = 'backup-server'
         sessionId = frame.s
         sendData({ hello: opening.hello })
         return
@@ -228,7 +242,10 @@ async function openBackupSession(serverUrl: string, token: string, secret: Bytes
       link?.receive(message)
     }
 
-    socket.addEventListener('open', () => socket.send(JSON.stringify({ t: 'open', route: keys.routeId, ref: 1 } satisfies RelayFrame)))
+    socket.addEventListener('open', () => {
+      upTo = 'sync-server'
+      socket.send(JSON.stringify({ t: 'open', route: keys.routeId, ref: 1 } satisfies RelayFrame))
+    })
     socket.addEventListener('message', (event) => {
       let frame: RelayFrame
       try {

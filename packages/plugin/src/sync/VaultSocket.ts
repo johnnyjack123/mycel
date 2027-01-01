@@ -300,6 +300,8 @@ interface Registration {
   replay: HistoryEntry[]
   /** The author time of a replayed change being sent, so its history keeps its time. */
   sendingTs: number | null
+  /** How many payloads of this device the server took since the room was registered. */
+  acknowledged: number
   /** Whether the frame the cursor ends at came back unchanged in this catch-up. */
   verify: { seq: number; hash: string | null; content: string | null; snapshotEpoch?: number; state: Verification }
   sendTimer: number | null
@@ -888,6 +890,7 @@ export class VaultSocket {
           registration.sendingTs = null
           // Only what was acknowledged leaves: never a change taken up meanwhile.
           if (!frame || cursor.sending === frame.payload) cursor.sending = null
+          registration.acknowledged += 1
           // Everything the server sent before this acknowledgement has been
           // applied - the chain keeps that order - so nothing below seq is missing.
           // Unless a frame was put off: then this change comes again behind it, and
@@ -1522,6 +1525,7 @@ export class VaultSocket {
       inflightFrame: null,
       replay: [],
       sendingTs: null,
+      acknowledged: 0,
       verify: { seq: 0, hash: null, content: null, state: 'none' },
       sendTimer: null,
       preparing: false,
@@ -1639,6 +1643,19 @@ export class VaultSocket {
   isSettled(room: string): boolean {
     const cursor = this.registrations.get(room)?.options.cursor
     return !cursor || (!cursor.sending && !cursor.hasOutbox)
+  }
+
+  /**
+   * Tells, asked again and again, whether what this device wrote in a room by now is acknowledged - whatever it wrote
+   * since: while many files went up, the vault index was never settled, and nothing could be shared (1.2.2). The outbox
+   * goes out as one payload, after the one on its way. Never true of a room let go of meanwhile.
+   */
+  sentByNow(room: string): () => boolean {
+    const registration = this.registrations.get(room)
+    if (!registration) return () => false
+    const { cursor } = registration.options
+    const enough = registration.acknowledged + (cursor.sending ? 1 : 0) + (cursor.hasOutbox ? 1 : 0)
+    return () => !registration.dead && (registration.acknowledged >= enough || (!cursor.sending && !cursor.hasOutbox))
   }
 
   /** Whether every room this device writes into has everything it wrote confirmed. */
