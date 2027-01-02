@@ -763,7 +763,7 @@ export class SyncSession {
   async notYetSent(timeoutMs: number): Promise<string | null> {
     const { store, attachments } = this
     if (!this.started || !store) return 'This device is not connected, so it cannot tell whether everything written here reached the server.'
-    if (!(await store.whenAllSent(timeoutMs))) return 'Something written on this device has not reached the server yet.'
+    if (!(await store.whenAllSent(timeoutMs)) || store.waitingFiles) return 'Something written on this device has not reached the server yet.'
     if ((attachments?.activeTransfers().uploads ?? 0) > 0) return 'Files are still being uploaded.'
     return null
   }

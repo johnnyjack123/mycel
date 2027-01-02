@@ -399,6 +399,10 @@ export class VaultSocket {
    * log, its person asked whether the server lost data (audit 8, M3).
    */
   private connection = 0
+  /** Every `MUX.ping` of this connection without its answer yet, in the order sent - which is the order of the answers. */
+  private trips: { at: number; done: (answered: boolean) => void }[] = []
+  /** When the last ping that was answered was sent: until then, at least, the server was there. */
+  private provenAt = 0
   private readonly network: { online: () => void; offline: () => void } | null
 
   constructor(
@@ -510,6 +514,7 @@ export class VaultSocket {
     this.ws = null
     this.parked = signedOut || deleted || linkEnded
     for (const registration of this.registrations.values()) this.resetSync(registration)
+    this.endTrips()
     this.emit('disconnected')
     // Retrying with the same token would only be closed again.
     if (signedOut && !this.closed) this.handlers.signedOut?.()
@@ -580,12 +585,42 @@ export class VaultSocket {
       }
       if (now - this.heardAt >= live.idleMs) {
         this.askedAt = now
-        this.send((encoder) => {
-          encoding.writeVarUint(encoder, MUX.ping)
-          encoding.writeVarString(encoder, '')
-        })
+        this.ping(() => undefined)
       }
     }, step)
+  }
+
+  private ping(done: (answered: boolean) => void): void {
+    this.trips.push({ at: Date.now(), done })
+    this.send((encoder) => {
+      encoding.writeVarUint(encoder, MUX.ping)
+      encoding.writeVarString(encoder, '')
+    })
+  }
+
+  private pingAnswered(): void {
+    const trip = this.trips.shift()
+    if (!trip) return
+    this.provenAt = trip.at
+    trip.done(true)
+  }
+
+  private endTrips(): void {
+    this.provenAt = 0
+    for (const trip of this.trips.splice(0)) trip.done(false)
+  }
+
+  /**
+   * Whether this device holds all the server has of a room, asked of the server now - or `withinMs` ago at the longest.
+   * A connection over a network gone quietly looks open and the room caught up for as long as `Liveness` takes to notice;
+   * false only once it did then. The server sends in order: what it had of the room before it answered is here.
+   */
+  async confirm(room: string, withinMs = 0): Promise<boolean> {
+    if (!this.connected || !this.isSynced(room)) return false
+    const recent = withinMs > 0 && Date.now() - this.provenAt <= withinMs
+    if (!recent && !(await new Promise<boolean>((resolve) => this.ping(resolve)))) return false
+    await this.registrations.get(room)?.chain
+    return this.connected && this.isSynced(room)
   }
 
   private stopLiveness(): void {
@@ -792,12 +827,16 @@ export class VaultSocket {
       if (error === `unknown message type ${MUX.ping}`) {
         if (!this.pingUnknown) log.info('the server answers pings as unknown: a version before 0.9.41')
         this.pingUnknown = true
+        this.pingAnswered()
         return
       }
       log.error(`server error: ${error}`)
       return
     }
-    if (type === MUX.pong) return
+    if (type === MUX.pong) {
+      this.pingAnswered()
+      return
+    }
 
     const room = decoding.readVarString(decoder)
     if (type === MUX.changed) {
@@ -1705,5 +1744,6 @@ export class VaultSocket {
     this.watched.clear()
     this.ws?.close()
     this.ws = null
+    this.endTrips()
   }
 }

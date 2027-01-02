@@ -105,7 +105,9 @@ export class VaultIndex {
     this.byKey.clear()
     this.files.forEach((entry, docId) => {
       if (entry.deletedAt) return
-      this.byPath.set(entry.path, docId)
+      // Of two at one path the one that stays there (`duplicatePaths`), on every device the same.
+      const other = this.byPath.get(entry.path)
+      if (other === undefined || docId < other) this.byPath.set(entry.path, docId)
       const key = pathKey(entry.path)
       const paths = this.byKey.get(key)
       if (paths) paths.push(entry.path)
@@ -175,6 +177,11 @@ export class VaultIndex {
     }, 'local')
     onCreated?.(docId)
     return docId
+  }
+
+  /** Whether a note made at this path is a shared folder's from its beginning, with an id of the folder's: its key is here. */
+  async isFolders(path: string): Promise<boolean> {
+    return ((await this.scheme(path)?.derive(0)) ?? null) !== null
   }
 
   /** The id `ensure` would give a new document at this path, without registering it. */

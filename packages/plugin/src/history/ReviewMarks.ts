@@ -7,15 +7,15 @@
 // marks (`FolderMarks`), a stylesheet names each by its path: the explorer's own
 // elements are never touched, and a note the explorer draws later is marked as well.
 
+import { iconAfter, quotedPath } from '../explorerMark.js'
 import { RuleSheet } from '../ruleSheet.js'
 
 // Lucide's "git-compare", as a mask the theme's accent fills.
 const ICON =
   "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='18' cy='18' r='3'/%3E%3Ccircle cx='6' cy='6' r='3'/%3E%3Cpath d='M13 6h3a2 2 0 0 1 2 2v7'/%3E%3Cpath d='M11 18H8a2 2 0 0 1-2-2V9'/%3E%3C/svg%3E\")"
 
-function quoted(path: string): string {
-  return `"${path.replace(/["\\]/g, '\\$&')}"`
-}
+/** Marked folders and notes named in the log, at most. */
+const DESCRIBED_MAX = 3
 
 /** The stylesheet marking these notes, and every folder above them. */
 export function reviewMarkCss(paths: string[]): string {
@@ -24,10 +24,15 @@ export function reviewMarkCss(paths: string[]): string {
   for (const path of notes) {
     for (let slash = path.lastIndexOf('/'); slash > 0; slash = path.lastIndexOf('/', slash - 1)) folders.add(path.slice(0, slash))
   }
-  const note = (path: string): string =>
-    `.nav-file-title[data-path=${quoted(path)}] .nav-file-title-content::after{content:'';display:inline-block;width:0.9em;height:0.9em;margin-left:0.4em;vertical-align:-0.1em;background-color:var(--text-accent);-webkit-mask-image:${ICON};mask-image:${ICON};-webkit-mask-size:contain;mask-size:contain;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}`
-  const folder = (path: string): string =>
-    `.nav-folder-title[data-path=${quoted(path)}] .nav-folder-title-content::before{content:'';display:inline-block;width:0.45em;height:0.45em;margin-right:0.35em;vertical-align:0.1em;border-radius:50%;background-color:var(--text-accent)}`
+  const note = (path: string): string => iconAfter(`.nav-file-title[data-path=${quotedPath(path)}] .nav-file-title-content`, ICON, 'var(--text-accent)')
+  const folder = (path: string): string => {
+    const dot = `.nav-folder-title[data-path=${quotedPath(path)}] .nav-folder-title-content::before`
+    return [
+      `${dot}{content:'';display:inline-block;width:0.45em;height:0.45em;margin-inline-end:0.35em;vertical-align:0.1em;border-radius:50%;background-color:var(--text-accent)}`,
+      // Held at arm's length, and pale in some themes: hardly seen on a phone.
+      `.is-phone ${dot}{width:0.6em;height:0.6em;vertical-align:0.05em}`
+    ].join('\n')
+  }
   return [...notes.map(note), ...Array.from(folders).sort().map(folder)].join('\n')
 }
 
@@ -40,6 +45,30 @@ export class ReviewMarks {
     if (css === this.last) return
     this.last = css
     this.sheet.set(css)
+  }
+
+  /**
+   * What became of the marks in the explorer as it is drawn now, for the log copied: on a phone there were none, with
+   * nothing in the log that said why (1.2.3). Never throws.
+   */
+  describe(doc: Document = window.document): string {
+    if (this.last === '') return 'no note to compare is marked in the file explorer'
+    const rules = this.sheet.adopted
+    const shown: string[] = []
+    try {
+      for (const el of Array.from(doc.querySelectorAll<HTMLElement>('.nav-folder-title, .nav-file-title'))) {
+        const path = el.getAttribute('data-path')
+        if (path === null || !this.last.includes(`[data-path=${quotedPath(path)}]`)) continue
+        const folder = el.classList.contains('nav-folder-title')
+        const title = el.querySelector(folder ? '.nav-folder-title-content' : '.nav-file-title-content')
+        const style = title ? doc.defaultView?.getComputedStyle(title, folder ? '::before' : '::after') : undefined
+        shown.push(`${path}: ${style ? `content ${style.content}, ${style.display}, ${style.width} x ${style.height}, ${style.backgroundColor}` : 'no title'}`)
+        if (shown.length === DESCRIBED_MAX) break
+      }
+    } catch (error) {
+      shown.push(`not readable: ${String(error)}`)
+    }
+    return `marks in the file explorer: ${rules === null ? 'not in the document' : `${rules} rules in the document`}; ${shown.length > 0 ? shown.join('; ') : 'none of what they mark is drawn now'}`
   }
 
   destroy(): void {

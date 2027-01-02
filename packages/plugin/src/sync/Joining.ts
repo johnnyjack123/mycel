@@ -369,6 +369,7 @@ export class Joining {
 
   private async apply(record: JoinRecord, plan: JoinPlan, resumed: boolean): Promise<boolean> {
     const { state, vaultId, host, store } = this.parts
+    store.metAtJoining([...plan.notes.same, ...plan.notes.different, ...plan.notes.unknown])
     let taken = 0
     let trashed = 0
     const notTaken: string[] = []

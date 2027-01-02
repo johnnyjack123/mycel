@@ -93,7 +93,15 @@ export const openIndexedDb: OpenLocalStore = (name, doc) => {
       return typeof value === 'string' ? value : null
     },
     set: async (key, value) => {
-      await persistence.set(key, value)
+      // Over the document's store as well, so that it is written behind every change of the document asked for before it:
+      // a place in the log that reached the disk ahead of its text would have left that text out for good.
+      const opened = await persistence._db
+      await new Promise<void>((resolve, reject) => {
+        const writing = opened.transaction(['custom', 'updates'], 'readwrite')
+        writing.objectStore('custom').put(value, key)
+        writing.oncomplete = () => resolve()
+        writing.onabort = () => reject(writing.error ?? new Error(`writing ${key} was aborted`))
+      })
     },
     del: async (key) => {
       await persistence.del(key)
@@ -495,6 +503,18 @@ export class DocHandle {
    */
   lastText(): string {
     return this.closedWith ?? this.text()
+  }
+
+  /**
+   * Whether this device ever had all of the note: caught up with its log once, or begun here and not sent yet. Until then
+   * it holds as much of the log as arrived so far, which is not the note: while a phone opened hundreds at once, the wait
+   * for the server ended half way, files were made of half a note, and a whole one merged into a half said everything
+   * twice on every device (1.2.3).
+   */
+  get whole(): boolean {
+    const cursor = this.cursor
+    if (!cursor) return false
+    return cursor.syncedAt > 0 || (cursor.lastSeq === 0 && (cursor.hasOutbox || cursor.sending !== null))
   }
 
   /**

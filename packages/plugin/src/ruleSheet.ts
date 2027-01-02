@@ -31,6 +31,11 @@ export class RuleSheet {
     }
   }
 
+  /** How many rules the document has from here; null: none of them reached it. */
+  get adopted(): number | null {
+    return this.sheet && this.doc.adoptedStyleSheets.includes(this.sheet) ? this.sheet.cssRules.length : null
+  }
+
   clear(): void {
     const sheet = this.sheet
     if (!sheet) return

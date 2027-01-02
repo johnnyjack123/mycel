@@ -563,4 +563,9 @@ export class StateStore {
     await this.ensureDir(this.path(BASE_DIR))
     await this.adapter.write(this.path(BASE_DIR, `${docId}.md`), text)
   }
+
+  async dropBaseText(docId: string): Promise<void> {
+    const file = this.path(BASE_DIR, `${docId}.md`)
+    if (await this.adapter.exists(file)) await this.adapter.remove(file)
+  }
 }

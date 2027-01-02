@@ -23,6 +23,11 @@ export interface JoinModalInfo {
 /** What was said about a move: the same as one of its candidates (by index), keeping a place, or different. */
 type MoveSaid = { same: number; keep: 'here' | 'server' } | 'different'
 
+function saidAlike(a: MoveSaid | undefined, b: MoveSaid): boolean {
+  if (a === undefined || a === 'different' || b === 'different') return a === b
+  return a.same === b.same && a.keep === b.keep
+}
+
 /** Paths listed per group; a vault of thousands lists the first ones. */
 const LISTED_MAX = 300
 /** Up to so many pairs of moves are shown at once; more are folded under the buttons that say for all of them. */
@@ -419,7 +424,12 @@ export class JoinModal extends Modal {
   private moves(containerEl: HTMLElement, questions: MoveQuestion[]): void {
     this.moveDropdowns.clear()
     const box = containerEl.createDiv({ cls: 'mycel-join-moves' })
-    const recount = (): void => this.renderCounts()
+    // Which of the buttons for all of them says what is chosen now, after a single pair was changed too (1.2.3).
+    const marks: Array<() => void> = []
+    const recount = (): void => {
+      for (const mark of marks) mark()
+      this.renderCounts()
+    }
     box.createDiv({ cls: 'mycel-join-summary-title', text: `Moved, most likely (${questions.length})` })
     box.createEl('p', {
       cls: 'setting-item-description',
@@ -427,21 +437,26 @@ export class JoinModal extends Modal {
     })
     const sure = questions.filter((q) => single(q) !== null)
     if (sure.length > 1) {
-      const all = (keep: 'here' | 'server'): void => {
-        for (const question of sure) this.setSaid(question, { same: 0, keep })
-        recount()
-      }
-      const setting = new Setting(box)
-        .setName(`${sure.length} with one of their name, at least half alike`)
-        .addButton((button) => button.setButtonText("All the same: this vault's places").onClick(() => all('here')))
-        .addButton((button) => button.setButtonText("All the same: the server's places").onClick(() => all('server')))
-        .addButton((button) =>
-          button.setButtonText('All different').onClick(() => {
-            for (const question of questions) this.setSaid(question, 'different')
+      const setting = new Setting(box).setName(`${sure.length} with one of their name, at least half alike`)
+      const forAll = (text: string, of: MoveQuestion[], said: MoveSaid): void => {
+        setting.addButton((button) => {
+          button.setButtonText(text).onClick(() => {
+            for (const question of of) this.setSaid(question, said)
             recount()
           })
-        )
+          marks.push(() => {
+            const chosen = of.every((question) => saidAlike(this.said.get(question.id), said))
+            button.buttonEl.toggleClass('is-active', chosen)
+            button.buttonEl.setAttr('aria-pressed', String(chosen))
+          })
+        })
+      }
+      forAll("All the same: this vault's places", sure, { same: 0, keep: 'here' })
+      forAll("All the same: the server's places", sure, { same: 0, keep: 'server' })
+      forAll('All different', questions, 'different')
       setting.settingEl.addClass('mycel-wrap-buttons')
+      setting.settingEl.addClass('mycel-join-for-all')
+      for (const mark of marks) mark()
     }
     // Folded when there are many, which the buttons above say for at once: on a phone the rows are a long way down to the
     // choices, and a list scrolling inside the scrolling window traps the finger.

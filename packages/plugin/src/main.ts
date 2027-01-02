@@ -769,6 +769,7 @@ export default class MycelPlugin extends Plugin {
 
   /** The recent log, onto the clipboard - for a bug report. */
   async copyLog(): Promise<void> {
+    log.info(this.reviewMarks.describe())
     const header = `Mycel ${this.manifest.version}${Platform.isMobile ? ' on mobile' : ''}, log of today and yesterday (UTC)`
     await navigator.clipboard.writeText(withSummary(await log.recent(), header))
     new Notice('Mycel: the log of today and yesterday is on the clipboard.')

@@ -2191,6 +2191,12 @@ button.mycel-merge-grip:hover {
   white-space: normal;
 }
 
+/* The one that says what is chosen for all of them now. */
+.mycel-join-for-all button.is-active {
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
 /* A phone: the window scrolls as one - a list scrolling inside it traps the finger -, and a pair's choice is as wide
    as the window. */
 @media (max-width: 700px) {
